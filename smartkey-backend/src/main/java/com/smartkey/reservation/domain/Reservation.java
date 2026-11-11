@@ -1,5 +1,6 @@
 package com.smartkey.reservation.domain;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -52,6 +53,12 @@ public class Reservation {
     @Version
     private long version;
 
+    @Column(name = "total_price", precision = 10, scale = 2)
+    private BigDecimal totalPrice;
+
+    @Column(name = "price_currency", length = 3)
+    private String priceCurrency;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -98,6 +105,20 @@ public class Reservation {
 
     public StayPeriod stay() {
         return new StayPeriod(checkInAt, checkOutAt);
+    }
+
+    //price snapshot, later tariff changes do not touch old reservations
+    public void applyPrice(BigDecimal total, String currency) {
+        this.totalPrice = total;
+        this.priceCurrency = currency;
+    }
+
+    public BigDecimal getTotalPrice() {
+        return totalPrice;
+    }
+
+    public String getPriceCurrency() {
+        return priceCurrency;
     }
 
     public UUID getId() {

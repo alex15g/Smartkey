@@ -123,10 +123,7 @@ public class AuthService {
             return;
         }
         refreshTokens.findByTokenHashForUpdate(TokenHashing.sha256Hex(rawRefreshToken))
-                .ifPresent(token -> {
-                    token.revoke(clock.instant(), null);
-                    refreshTokens.save(token);
-                });
+                .ifPresent(token -> revokeFamily(token.getFamilyId(), clock.instant()));
     }
 
     private AuthResponse createSession(User user, UUID familyId) {

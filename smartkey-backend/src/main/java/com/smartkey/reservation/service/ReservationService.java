@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.cabin.service.CabinGateway;
 import com.smartkey.cabin.service.CabinView;
+import com.smartkey.pricing.service.PricingGateway;
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
 import com.smartkey.reservation.domain.ReservationStatus;
@@ -26,11 +27,14 @@ public class ReservationService {
 
     private final ReservationRepository reservations;
     private final CabinGateway cabins;
+    private final PricingGateway pricing;
     private final Clock clock;
 
-    public ReservationService(ReservationRepository reservations, CabinGateway cabins, Clock clock) {
+    public ReservationService(ReservationRepository reservations, CabinGateway cabins,
+                              PricingGateway pricing, Clock clock) {
         this.reservations = reservations;
         this.cabins = cabins;
+        this.pricing = pricing;
         this.clock = clock;
     }
 
@@ -59,6 +63,9 @@ public class ReservationService {
 
         Reservation reservation = Reservation.create(cabin.id(), command.guestName(), command.guestEmail(),
                 command.guestCount(), stay, command.source(), clock.instant());
+        //price is skipped when the cabin has no pricing yet
+        pricing.quote(cabin.id(), command.checkIn(), command.checkOut(), command.guestCount())
+                .ifPresent(quote -> reservation.applyPrice(quote.total(), quote.currency()));
         return saveOrConflict(reservation);
     }
 

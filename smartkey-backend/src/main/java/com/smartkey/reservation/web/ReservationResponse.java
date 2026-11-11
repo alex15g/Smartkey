@@ -1,5 +1,6 @@
 package com.smartkey.reservation.web;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -16,12 +17,15 @@ public record ReservationResponse(
         Instant checkIn,
         Instant checkOut,
         ReservationStatus status,
-        ReservationSource source) {
+        ReservationSource source,
+        BigDecimal totalPrice,
+        String currency) {
 
     public static ReservationResponse from(Reservation reservation) {
         return new ReservationResponse(reservation.getId(), reservation.getCabinId(),
                 reservation.getGuestName(), reservation.getGuestEmail(), reservation.getGuestCount(),
                 reservation.getCheckInAt(), reservation.getCheckOutAt(),
-                reservation.getStatus(), reservation.getSource());
+                reservation.getStatus(), reservation.getSource(),
+                reservation.getTotalPrice(), reservation.getPriceCurrency());
     }
 }

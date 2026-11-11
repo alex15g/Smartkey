@@ -24,6 +24,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health").permitAll()
                         // Public booking submission is intentionally available without an account.
                         .requestMatchers(HttpMethod.POST, "/api/reservations").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/public/**").permitAll()
                         .requestMatchers("/api/cabins", "/api/cabins/**", "/api/reservations", "/api/reservations/**").hasRole("OWNER")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer

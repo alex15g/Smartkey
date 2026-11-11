@@ -89,6 +89,12 @@ public class CabinService implements CabinGateway {
         return new CabinView(cabin.getId(), cabin.getCapacity());
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public void requireOwnedBy(UUID cabinId, UUID ownerId) {
+        cabins.findByIdAndPropertyOwnerId(cabinId, ownerId).orElseThrow(() -> notFound(cabinId));
+    }
+
     private NotFoundException notFound(UUID id) {
         return new NotFoundException("cabin not found: " + id);
     }

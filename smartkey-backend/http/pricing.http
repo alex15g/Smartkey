@@ -1,0 +1,90 @@
+@baseUrl = http://localhost:8080
+@cabinId = 93b113eb-7bf8-4227-8dc3-7632962193cd
+
+# @name loginOwnerA
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{$dotenv SMARTKEY_OWNER_A_EMAIL}}",
+  "password": "{{$dotenv SMARTKEY_OWNER_A_PASSWORD}}"
+}
+
+###
+
+@token = {{loginOwnerA.response.body.$.accessToken}}
+
+### 1. list cabins
+GET {{baseUrl}}/api/cabins
+Authorization: Bearer {{token}}
+
+### 2. set pricing
+PUT {{baseUrl}}/api/cabins/{{cabinId}}/pricing
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "currency": "RON",
+  "baseNightPrice": 200,
+  "weekendNightPrice": 250,
+  "cleaningFee": 100,
+  "extraGuestFee": 30,
+  "includedGuests": 2,
+  "minNights": 1,
+  "longStayNights": 5,
+  "longStayDiscountPercent": 10
+}
+
+### 3. add winter season
+#executa o singura data pentru aceasta perioada
+POST {{baseUrl}}/api/cabins/{{cabinId}}/seasons
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "winter",
+  "startDate": "2026-12-20",
+  "endDate": "2027-01-03",
+  "nightPrice": 300,
+  "weekendNightPrice": 400,
+  "minNights": 3
+}
+
+### 4. list seasons
+GET {{baseUrl}}/api/cabins/{{cabinId}}/seasons
+Authorization: Bearer {{token}}
+
+### 5. valid public quote
+GET {{baseUrl}}/api/public/cabins/{{cabinId}}/quote?checkIn=2026-12-25T14:00:00Z&checkOut=2026-12-28T11:00:00Z&guests=2
+
+### 6. invalid quote - minimum stay
+#asteptat: HTTP 422
+GET {{baseUrl}}/api/public/cabins/{{cabinId}}/quote?checkIn=2026-12-25T14:00:00Z&checkOut=2026-12-27T11:00:00Z&guests=2
+
+### 7. overlapping season
+#asteptat: HTTP 409
+POST {{baseUrl}}/api/cabins/{{cabinId}}/seasons
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "overlap-test",
+  "startDate": "2026-12-30",
+  "endDate": "2027-01-10",
+  "nightPrice": 350
+}
+
+### 8. manual reservation with calculated price
+#executa o singura data pentru aceasta rezervare
+POST {{baseUrl}}/api/reservations/manual
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "cabinId": "{{cabinId}}",
+  "guestName": "ion popescu",
+  "guestEmail": "ion@example.com",
+  "guestCount": 2,
+  "checkIn": "2026-12-25T14:00:00Z",
+  "checkOut": "2026-12-28T11:00:00Z"
+}
