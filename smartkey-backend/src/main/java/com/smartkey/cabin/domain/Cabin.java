@@ -9,6 +9,11 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+
+import com.smartkey.property.domain.Property;
 
 @Entity
 @Table(name = "cabins")
@@ -17,6 +22,10 @@ public class Cabin {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "property_id")
+    private Property property;
 
     @Column(nullable = false, length = 120)
     private String name;
@@ -38,6 +47,11 @@ public class Cabin {
     }
 
     public Cabin(String name, String description, int capacity, Instant createdAt) {
+        this(null, name, description, capacity, createdAt);
+    }
+
+    public Cabin(Property property, String name, String description, int capacity, Instant createdAt) {
+        this.property = property;
         this.name = name;
         this.description = description;
         this.capacity = capacity;
@@ -51,6 +65,10 @@ public class Cabin {
 
     public UUID getId() {
         return id;
+    }
+
+    public Property getProperty() {
+        return property;
     }
 
     public String getName() {

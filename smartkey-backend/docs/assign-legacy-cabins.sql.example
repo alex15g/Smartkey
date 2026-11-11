@@ -1,0 +1,30 @@
+-- EXAMPLE ONLY. Review before executing.
+-- Replace owner@example.com with the email of the account that should own
+-- all cabins created before SmartKey Step 2.
+-- This associates every currently unassigned cabin with that owner's first property.
+
+begin;
+
+update cabins c
+set property_id = p.id
+from properties p
+join users u on u.id = p.owner_id
+where lower(u.email) = lower('owner@example.com')
+  and c.property_id is null
+  and p.id = (
+      select p2.id
+      from properties p2
+      where p2.owner_id = u.id
+      order by p2.created_at
+      limit 1
+  );
+
+-- Verify before commit:
+select c.id, c.name, p.name as property_name, u.email as owner_email
+from cabins c
+left join properties p on p.id = c.property_id
+left join users u on u.id = p.owner_id
+order by c.created_at;
+
+-- If the result is correct, run COMMIT; otherwise run ROLLBACK;
+-- The transaction is intentionally left open for review.

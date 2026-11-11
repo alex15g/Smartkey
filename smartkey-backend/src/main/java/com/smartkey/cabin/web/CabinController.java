@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 import com.smartkey.cabin.domain.Cabin;
 import com.smartkey.cabin.service.CabinService;
@@ -28,24 +30,29 @@ public class CabinController {
     }
 
     @PostMapping
-    public ResponseEntity<CabinResponse> create(@Valid @RequestBody CabinRequest request) {
-        Cabin created = service.create(request.name(), request.description(), request.capacity());
+    public ResponseEntity<CabinResponse> create(@Valid @RequestBody CabinRequest request,
+                                                @AuthenticationPrincipal Jwt jwt) {
+        Cabin created = service.createForOwner(ownerId(jwt), request.name(), request.description(), request.capacity());
         return ResponseEntity.created(URI.create("/api/cabins/" + created.getId()))
                 .body(CabinResponse.from(created));
     }
 
     @GetMapping
-    public List<CabinResponse> list() {
-        return service.findAll().stream().map(CabinResponse::from).toList();
+    public List<CabinResponse> list(@AuthenticationPrincipal Jwt jwt) {
+        return service.findAllForOwner(ownerId(jwt)).stream().map(CabinResponse::from).toList();
     }
 
     @GetMapping("/{id}")
-    public CabinResponse get(@PathVariable UUID id) {
-        return CabinResponse.from(service.getById(id));
+    public CabinResponse get(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        return CabinResponse.from(service.getByIdForOwner(id, ownerId(jwt)));
     }
 
     @PostMapping("/{id}/deactivate")
-    public CabinResponse deactivate(@PathVariable UUID id) {
-        return CabinResponse.from(service.deactivate(id));
+    public CabinResponse deactivate(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        return CabinResponse.from(service.deactivateForOwner(id, ownerId(jwt)));
+    }
+
+    private UUID ownerId(Jwt jwt) {
+        return UUID.fromString(jwt.getSubject());
     }
 }

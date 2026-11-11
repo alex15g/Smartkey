@@ -36,11 +36,20 @@ public class ReservationService {
 
     @Transactional
     public Reservation create(CreateReservationCommand command) {
-        StayPeriod stay = new StayPeriod(command.checkIn(), command.checkOut());
-
-        // lock first, so concurrent requests for this cabin run one by one
+        // Public direct-booking submission: the cabin is active, but there is no logged-in owner.
         CabinView cabin = cabins.requireActiveForBooking(command.cabinId());
+        return createAfterCabinLock(command, cabin);
+    }
 
+    @Transactional
+    public Reservation createManualForOwner(CreateReservationCommand command, UUID ownerId) {
+        // Owner-portal booking validates ownership and locks the cabin in one query.
+        CabinView cabin = cabins.requireActiveForBooking(command.cabinId(), ownerId);
+        return createAfterCabinLock(command, cabin);
+    }
+
+    private Reservation createAfterCabinLock(CreateReservationCommand command, CabinView cabin) {
+        StayPeriod stay = new StayPeriod(command.checkIn(), command.checkOut());
         if (command.guestCount() > cabin.capacity()) {
             throw new BusinessRuleException("too many guests for this cabin");
         }
@@ -53,9 +62,18 @@ public class ReservationService {
         return saveOrConflict(reservation);
     }
 
+    // Legacy service methods remain for existing Step 1 tests and internal workflows.
+    // Administrative HTTP endpoints use the owner-scoped variants below.
     @Transactional
     public Reservation cancel(UUID id) {
         Reservation reservation = get(id);
+        reservation.cancel();
+        return reservation;
+    }
+
+    @Transactional
+    public Reservation cancelForOwner(UUID id, UUID ownerId) {
+        Reservation reservation = getForOwner(id, ownerId);
         reservation.cancel();
         return reservation;
     }
@@ -67,10 +85,22 @@ public class ReservationService {
     }
 
     @Transactional(readOnly = true)
+    public Reservation getForOwner(UUID id, UUID ownerId) {
+        return reservations.findOwnedById(id, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
+    }
+
+    @Transactional(readOnly = true)
     public List<Reservation> findInRange(UUID cabinId, Instant from, Instant to) {
         // same validation as a stay: from must be before to
         StayPeriod range = new StayPeriod(from, to);
         return reservations.findInRange(cabinId, range.checkIn(), range.checkOut());
+    }
+
+    @Transactional(readOnly = true)
+    public List<Reservation> findInRangeForOwner(UUID cabinId, Instant from, Instant to, UUID ownerId) {
+        StayPeriod range = new StayPeriod(from, to);
+        return reservations.findOwnedInRange(cabinId, ownerId, range.checkIn(), range.checkOut());
     }
 
     private boolean isTaken(UUID cabinId, StayPeriod stay) {

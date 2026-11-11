@@ -20,8 +20,14 @@ public record CreateReservationRequest(
         @NotNull Instant checkIn,
         @NotNull Instant checkOut) {
 
-    // owner portal creates manual reservations
+    // Public website booking is a request and therefore starts as PENDING.
     public CreateReservationCommand toCommand() {
+        return new CreateReservationCommand(cabinId, guestName, guestEmail, guestCount,
+                checkIn, checkOut, ReservationSource.DIRECT);
+    }
+
+    // Authenticated owner-portal booking is confirmed immediately.
+    public CreateReservationCommand toManualCommand() {
         return new CreateReservationCommand(cabinId, guestName, guestEmail, guestCount,
                 checkIn, checkOut, ReservationSource.MANUAL);
     }

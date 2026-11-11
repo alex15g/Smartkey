@@ -3,6 +3,7 @@ package com.smartkey.reservation.domain;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -33,4 +34,26 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
     List<Reservation> findInRange(@Param("cabinId") UUID cabinId,
                                   @Param("from") Instant from,
                                   @Param("to") Instant to);
+
+    @Query(value = """
+            select r.* from reservations r
+            join cabins c on c.id = r.cabin_id
+            join properties p on p.id = c.property_id
+            where r.id = :reservationId and p.owner_id = :ownerId
+            """, nativeQuery = true)
+    Optional<Reservation> findOwnedById(@Param("reservationId") UUID reservationId,
+                                        @Param("ownerId") UUID ownerId);
+
+    @Query(value = """
+            select r.* from reservations r
+            join cabins c on c.id = r.cabin_id
+            join properties p on p.id = c.property_id
+            where c.id = :cabinId and p.owner_id = :ownerId
+              and r.check_in_at < :to and r.check_out_at > :from
+            order by r.check_in_at
+            """, nativeQuery = true)
+    List<Reservation> findOwnedInRange(@Param("cabinId") UUID cabinId,
+                                       @Param("ownerId") UUID ownerId,
+                                       @Param("from") Instant from,
+                                       @Param("to") Instant to);
 }

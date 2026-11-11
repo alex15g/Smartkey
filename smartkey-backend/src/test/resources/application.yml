@@ -1,0 +1,5 @@
+# Deterministic test-only JWT secret. Never use outside automated tests.
+smartkey:
+  security:
+    jwt:
+      secret: c21hcnRrZXktdGVzdC1zZWNyZXQtZm9yLWp1bml0LXRlc3RzLTIwMjY=

@@ -12,33 +12,55 @@ import com.smartkey.cabin.domain.Cabin;
 import com.smartkey.cabin.domain.CabinRepository;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.shared.error.NotFoundException;
+import com.smartkey.property.domain.Property;
+import com.smartkey.property.domain.PropertyRepository;
 
 @Service
 public class CabinService implements CabinGateway {
 
     private final CabinRepository cabins;
+    private final PropertyRepository properties;
     private final Clock clock;
 
-    public CabinService(CabinRepository cabins, Clock clock) {
+    public CabinService(CabinRepository cabins, PropertyRepository properties, Clock clock) {
         this.cabins = cabins;
+        this.properties = properties;
         this.clock = clock;
     }
 
+    // Legacy/test factory retained for Step 1 service tests and pre-owner fixtures.
+    // HTTP endpoints never call this method; owner-created cabins must use createForOwner.
     @Transactional
     public Cabin create(String name, String description, int capacity) {
         return cabins.save(new Cabin(name, description, capacity, clock.instant()));
     }
 
-    @Transactional(readOnly = true)
-    public List<Cabin> findAll() {
-        return cabins.findAll();
+    @Transactional
+    public Cabin createForOwner(UUID ownerId, String name, String description, int capacity) {
+        Property property = properties.findFirstByOwnerIdOrderByCreatedAtAsc(ownerId)
+                .orElseThrow(() -> new NotFoundException("property not found for owner"));
+        return cabins.save(new Cabin(property, name, description, capacity, clock.instant()));
     }
 
     @Transactional(readOnly = true)
-    public Cabin getById(UUID id) {
-        return cabins.findById(id).orElseThrow(() -> notFound(id));
+    public List<Cabin> findAllForOwner(UUID ownerId) {
+        return cabins.findAllByPropertyOwnerIdOrderByCreatedAtDesc(ownerId);
     }
 
+    @Transactional(readOnly = true)
+    public Cabin getByIdForOwner(UUID id, UUID ownerId) {
+        return cabins.findByIdAndPropertyOwnerId(id, ownerId).orElseThrow(() -> notFound(id));
+    }
+
+    @Transactional
+    public Cabin deactivateForOwner(UUID id, UUID ownerId) {
+        Cabin cabin = cabins.findByIdAndPropertyOwnerId(id, ownerId).orElseThrow(() -> notFound(id));
+        cabin.deactivate();
+        return cabin;
+    }
+
+    // Internal compatibility method used by the existing Step 1 service test.
+    // There is intentionally no unscoped HTTP endpoint for this operation.
     @Transactional
     public Cabin deactivate(UUID id) {
         Cabin cabin = cabins.findById(id).orElseThrow(() -> notFound(id));
@@ -51,6 +73,16 @@ public class CabinService implements CabinGateway {
     @Transactional(propagation = Propagation.MANDATORY)
     public CabinView requireActiveForBooking(UUID cabinId) {
         Cabin cabin = cabins.findByIdForUpdate(cabinId).orElseThrow(() -> notFound(cabinId));
+        if (!cabin.isActive()) {
+            throw new BusinessRuleException("cabin is not active");
+        }
+        return new CabinView(cabin.getId(), cabin.getCapacity());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CabinView requireActiveForBooking(UUID cabinId, UUID ownerId) {
+        Cabin cabin = cabins.findOwnedByIdForUpdate(cabinId, ownerId).orElseThrow(() -> notFound(cabinId));
         if (!cabin.isActive()) {
             throw new BusinessRuleException("cabin is not active");
         }

@@ -11,6 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MvcResult;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.smartkey.cabin.domain.Cabin;
@@ -26,6 +29,9 @@ class ReservationControllerIntegrationTest extends PostgresTestBase {
     @Autowired
     private CabinService cabinService;
 
+    @Autowired
+    private ObjectMapper objectMapper;
+
     @Test
     void createsReservationAndReturns201() throws Exception {
         Cabin cabin = cabinService.create("cabin " + UUID.randomUUID(), null, 4);
@@ -33,7 +39,7 @@ class ReservationControllerIntegrationTest extends PostgresTestBase {
         mvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON)
                         .content(body(cabin.getId(), "2027-02-01T14:00:00Z", "2027-02-03T11:00:00Z")))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+                .andExpect(jsonPath("$.status").value("PENDING"));
     }
 
     @Test
@@ -56,8 +62,18 @@ class ReservationControllerIntegrationTest extends PostgresTestBase {
     }
 
     @Test
-    void unknownReservationReturns404() throws Exception {
-        mvc.perform(get("/api/reservations/" + UUID.randomUUID()))
+    void unknownReservationReturns404ForAuthenticatedOwner() throws Exception {
+        MvcResult registration = mvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"a-very-strong-test-password","propertyName":"Test property"}
+                                """.formatted("owner-" + UUID.randomUUID() + "@example.com")))
+                .andExpect(status().isCreated()).andReturn();
+        JsonNode payload = objectMapper.readTree(registration.getResponse().getContentAsString());
+        String accessToken = payload.get("accessToken").asText();
+
+        mvc.perform(get("/api/reservations/" + UUID.randomUUID())
+                        .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isNotFound());
     }
 

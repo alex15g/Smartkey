@@ -1,40 +1,287 @@
-### create cabin (rest client extension in vs code)
-POST http://localhost:8080/api/cabins
-Content-Type: application/json
+@baseUrl = http://localhost:8080
 
-{ "name": "cabana lac", "description": "langa lac", "capacity": 4 }
+@ownerAEmail = {{$dotenv SMARTKEY_OWNER_A_EMAIL}}
+@ownerAPassword = {{$dotenv SMARTKEY_OWNER_A_PASSWORD}}
 
-### list cabins
-GET http://localhost:8080/api/cabins
+@ownerBEmail = {{$dotenv SMARTKEY_OWNER_B_EMAIL}}
+@ownerBPassword = {{$dotenv SMARTKEY_OWNER_B_PASSWORD}}
 
-### create reservation (put the cabin id from above)
-POST http://localhost:8080/api/reservations
-Content-Type: application/json
+@ownerACabinId = 93b113eb-7bf8-4227-8dc3-7632962193cd
+@cabinId = {{ownerACabinId}}
 
-{
-  "cabinId": "e407b835-890c-42b7-a9c7-4b78a3ef2197",
-  "guestName": "ion popescu",
-  "guestEmail": "ion@example.com",
-  "guestCount": 2,
-  "checkIn": "2026-12-01T14:00:00Z",
-  "checkOut": "2026-12-03T11:00:00Z"
-}
 
-### same dates again, must return 409
-POST http://localhost:8080/api/reservations
+###autentificare
+
+//login owner a
+# @name loginOwnerA
+POST {{baseUrl}}/api/auth/login
 Content-Type: application/json
 
 {
-  "cabinId": "PUNE-ID-CABANA",
-  "guestName": "maria ionescu",
-  "guestEmail": "maria@example.com",
-  "guestCount": 2,
-  "checkIn": "2026-12-02T14:00:00Z",
-  "checkOut": "2026-12-04T11:00:00Z"
+    "email": "{{ownerAEmail}}",
+    "password": "{{ownerAPassword}}"
 }
 
-### calendar of a cabin
-GET http://localhost:8080/api/reservations?cabinId=PUNE-ID-CABANA&from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z
+###
 
-### cancel
-POST http://localhost:8080/api/reservations/PUNE-ID-REZERVARE/cancel
+//login owner b
+# @name loginOwnerB
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+    "email": "{{ownerBEmail}}",
+    "password": "{{ownerBPassword}}"
+}
+
+###
+
+//extrage automat tokenurile din raspunsurile login
+@ownerAAccessToken = {{loginOwnerA.response.body.$.accessToken}}
+@ownerARefreshToken = {{loginOwnerA.response.body.$.refreshToken}}
+
+@ownerBAccessToken = {{loginOwnerB.response.body.$.accessToken}}
+@ownerBRefreshToken = {{loginOwnerB.response.body.$.refreshToken}}
+
+
+###verificari autentificare
+
+//login cu parola gresita
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+    "email": "{{ownerAEmail}}",
+    "password": "Wrong-Password-123!"
+}
+
+###
+
+//inregistrare cu email duplicat
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+    "email": "{{ownerAEmail}}",
+    "password": "{{ownerAPassword}}",
+    "propertyName": "Duplicate property"
+}
+
+
+###protectie endpointuri
+
+//acces fara autentificare
+GET {{baseUrl}}/api/cabins
+
+###
+
+//owner a listeaza cabanele proprii
+# @name listCabinsOwnerA
+GET {{baseUrl}}/api/cabins
+Authorization: Bearer {{ownerAAccessToken}}
+
+###
+
+//owner b listeaza cabanele proprii
+# @name listCabinsOwnerB
+GET {{baseUrl}}/api/cabins
+Authorization: Bearer {{ownerBAccessToken}}
+
+
+###izolare proprietari
+
+//owner a acceseaza propria cabana
+GET {{baseUrl}}/api/cabins/{{ownerACabinId}}
+Authorization: Bearer {{ownerAAccessToken}}
+
+###
+
+//owner b incearca sa acceseze cabana owner a
+GET {{baseUrl}}/api/cabins/{{ownerACabinId}}
+Authorization: Bearer {{ownerBAccessToken}}
+
+###
+
+//extrage id-ul primei cabane a owner b
+@ownerBCabinId = {{listCabinsOwnerB.response.body.$[0].id}}
+
+###
+
+//owner b incearca sa acceseze cabana owner a prin id
+GET {{baseUrl}}/api/cabins/{{ownerACabinId}}
+Authorization: Bearer {{ownerBAccessToken}}
+
+###
+
+//owner a incearca sa acceseze cabana owner b
+GET {{baseUrl}}/api/cabins/{{ownerBCabinId}}
+Authorization: Bearer {{ownerAAccessToken}}
+
+
+###creare cabane
+
+//creeaza o cabana pentru owner a
+# @name createCabinA
+POST {{baseUrl}}/api/cabins
+Authorization: Bearer {{ownerAAccessToken}}
+Content-Type: application/json
+
+{
+    "name": "Cabana lac",
+    "description": "Langa lac",
+    "capacity": 4
+}
+
+###
+
+//creeaza o cabana pentru owner b
+//executa o singura data
+# @name createCabinB
+POST {{baseUrl}}/api/cabins
+Authorization: Bearer {{ownerBAccessToken}}
+Content-Type: application/json
+
+{
+    "name": "Cabana munte",
+    "description": "Cabana in zona montana",
+    "capacity": 6
+}
+
+
+###refresh token
+
+//genereaza o sesiune noua pentru testul de refresh
+# @name loginForRefresh
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+    "email": "{{ownerAEmail}}",
+    "password": "{{ownerAPassword}}"
+}
+
+###
+
+@oldRefreshToken = {{loginForRefresh.response.body.$.refreshToken}}
+
+//roteste refresh tokenul
+# @name refreshOwnerA
+POST {{baseUrl}}/api/auth/refresh
+Content-Type: application/json
+
+{
+    "refreshToken": "{{oldRefreshToken}}"
+}
+
+###
+
+@newAccessToken = {{refreshOwnerA.response.body.$.accessToken}}
+@newRefreshToken = {{refreshOwnerA.response.body.$.refreshToken}}
+
+//incearca reutilizarea tokenului vechi
+//poate revoca intreaga familie de tokenuri
+POST {{baseUrl}}/api/auth/refresh
+Content-Type: application/json
+
+{
+    "refreshToken": "{{oldRefreshToken}}"
+}
+
+
+###logout
+
+//login separat pentru testul logout
+# @name loginForLogout
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+    "email": "{{ownerAEmail}}",
+    "password": "{{ownerAPassword}}"
+}
+
+###
+
+@logoutRefreshToken = {{loginForLogout.response.body.$.refreshToken}}
+
+//revoca refresh tokenul
+# @name logoutOwnerA
+POST {{baseUrl}}/api/auth/logout
+Content-Type: application/json
+
+{
+    "refreshToken": "{{logoutRefreshToken}}"
+}
+
+###
+
+//refresh dupa logout trebuie respins
+POST {{baseUrl}}/api/auth/refresh
+Content-Type: application/json
+
+{
+    "refreshToken": "{{logoutRefreshToken}}"
+}
+
+
+###rezervari publice
+
+//cerere de rezervare fara autentificare
+# @name createPublicReservation
+POST {{baseUrl}}/api/reservations
+Content-Type: application/json
+
+{
+    "cabinId": "{{cabinId}}",
+    "guestName": "Ion Popescu",
+    "guestEmail": "ion@example.com",
+    "guestCount": 2,
+    "checkIn": "2027-05-01T14:00:00Z",
+    "checkOut": "2027-05-03T11:00:00Z"
+}
+
+
+###rezervari manuale
+
+//owner a creeaza o rezervare manuala
+# @name createManualReservation
+POST {{baseUrl}}/api/reservations/manual
+Authorization: Bearer {{ownerAAccessToken}}
+Content-Type: application/json
+
+{
+    "cabinId": "{{cabinId}}",
+    "guestName": "Maria Ionescu",
+    "guestEmail": "maria@example.com",
+    "guestCount": 2,
+    "checkIn": "2027-06-01T14:00:00Z",
+    "checkOut": "2027-06-03T11:00:00Z"
+}
+
+###
+
+//owner a listeaza rezervarile propriei cabane
+GET {{baseUrl}}/api/reservations?cabinId={{cabinId}}&from=2027-05-01T00:00:00Z&to=2027-07-01T00:00:00Z
+Authorization: Bearer {{ownerAAccessToken}}
+
+###
+
+//owner b incearca sa creeze rezervare pentru cabana owner a
+POST {{baseUrl}}/api/reservations/manual
+Authorization: Bearer {{ownerBAccessToken}}
+Content-Type: application/json
+
+{
+    "cabinId": "{{ownerACabinId}}",
+    "guestName": "Test Isolation",
+    "guestEmail": "test@example.com",
+    "guestCount": 1,
+    "checkIn": "2027-07-01T14:00:00Z",
+    "checkOut": "2027-07-03T11:00:00Z"
+}
+
+
+###health check
+
+//verifica starea backendului
+GET {{baseUrl}}/actuator/health

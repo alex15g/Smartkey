@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.service.ReservationService;
@@ -36,20 +38,34 @@ public class ReservationController {
                 .body(ReservationResponse.from(created));
     }
 
+    @PostMapping("/manual")
+    public ResponseEntity<ReservationResponse> createManual(@Valid @RequestBody CreateReservationRequest request,
+                                                             @AuthenticationPrincipal Jwt jwt) {
+        Reservation created = service.createManualForOwner(request.toManualCommand(), ownerId(jwt));
+        return ResponseEntity.created(URI.create("/api/reservations/" + created.getId()))
+                .body(ReservationResponse.from(created));
+    }
+
     @GetMapping("/{id}")
-    public ReservationResponse get(@PathVariable UUID id) {
-        return ReservationResponse.from(service.get(id));
+    public ReservationResponse get(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        return ReservationResponse.from(service.getForOwner(id, ownerId(jwt)));
     }
 
     @PostMapping("/{id}/cancel")
-    public ReservationResponse cancel(@PathVariable UUID id) {
-        return ReservationResponse.from(service.cancel(id));
+    public ReservationResponse cancel(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        return ReservationResponse.from(service.cancelForOwner(id, ownerId(jwt)));
     }
 
     @GetMapping
     public List<ReservationResponse> list(@RequestParam UUID cabinId,
                                           @RequestParam Instant from,
-                                          @RequestParam Instant to) {
-        return service.findInRange(cabinId, from, to).stream().map(ReservationResponse::from).toList();
+                                          @RequestParam Instant to,
+                                          @AuthenticationPrincipal Jwt jwt) {
+        return service.findInRangeForOwner(cabinId, from, to, ownerId(jwt))
+                .stream().map(ReservationResponse::from).toList();
+    }
+
+    private UUID ownerId(Jwt jwt) {
+        return UUID.fromString(jwt.getSubject());
     }
 }

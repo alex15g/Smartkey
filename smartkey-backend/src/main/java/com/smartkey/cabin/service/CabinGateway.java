@@ -7,4 +7,7 @@ public interface CabinGateway {
 
     // locks the cabin row until the caller transaction ends
     CabinView requireActiveForBooking(UUID cabinId);
+
+    // Owner-portal booking must validate ownership while locking the same cabin row.
+    CabinView requireActiveForBooking(UUID cabinId, UUID ownerId);
 }

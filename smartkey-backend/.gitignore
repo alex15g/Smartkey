@@ -3,4 +3,6 @@ target/
 *.iml
 .vscode/
 .env
+.env.*
+!.env.example
 *.log
