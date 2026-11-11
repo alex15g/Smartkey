@@ -1,0 +1,10 @@
+package com.smartkey.cabin.service;
+
+import java.util.UUID;
+
+// what other modules are allowed to ask from the cabin module
+public interface CabinGateway {
+
+    // locks the cabin row until the caller transaction ends
+    CabinView requireActiveForBooking(UUID cabinId);
+}

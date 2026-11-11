@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: smartkey
+  datasource:
+    url: ${SMARTKEY_DB_URL:jdbc:postgresql://localhost:5433/smartkey}
+    username: ${SMARTKEY_DB_USER:smartkey}
+    password: ${SMARTKEY_DB_PASSWORD:smartkey}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

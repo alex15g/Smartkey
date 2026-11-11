@@ -1,0 +1,40 @@
+### create cabin (rest client extension in vs code)
+POST http://localhost:8080/api/cabins
+Content-Type: application/json
+
+{ "name": "cabana lac", "description": "langa lac", "capacity": 4 }
+
+### list cabins
+GET http://localhost:8080/api/cabins
+
+### create reservation (put the cabin id from above)
+POST http://localhost:8080/api/reservations
+Content-Type: application/json
+
+{
+  "cabinId": "e407b835-890c-42b7-a9c7-4b78a3ef2197",
+  "guestName": "ion popescu",
+  "guestEmail": "ion@example.com",
+  "guestCount": 2,
+  "checkIn": "2026-12-01T14:00:00Z",
+  "checkOut": "2026-12-03T11:00:00Z"
+}
+
+### same dates again, must return 409
+POST http://localhost:8080/api/reservations
+Content-Type: application/json
+
+{
+  "cabinId": "PUNE-ID-CABANA",
+  "guestName": "maria ionescu",
+  "guestEmail": "maria@example.com",
+  "guestCount": 2,
+  "checkIn": "2026-12-02T14:00:00Z",
+  "checkOut": "2026-12-04T11:00:00Z"
+}
+
+### calendar of a cabin
+GET http://localhost:8080/api/reservations?cabinId=PUNE-ID-CABANA&from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z
+
+### cancel
+POST http://localhost:8080/api/reservations/PUNE-ID-REZERVARE/cancel
