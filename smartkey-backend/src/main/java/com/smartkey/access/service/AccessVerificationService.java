@@ -12,8 +12,11 @@ import com.smartkey.access.domain.AccessAttempt;
 import com.smartkey.access.domain.AccessAttemptRepository;
 import com.smartkey.access.domain.AccessCodeRepository;
 import com.smartkey.access.domain.AccessDecision;
+import com.smartkey.access.domain.AccessPhase;
 import com.smartkey.access.domain.AccessOutcome;
 import com.smartkey.cabin.service.CabinGateway;
+import com.smartkey.reservation.domain.ReservationStatus;
+import com.smartkey.reservation.service.ReservationGateway;
 
 @Service
 public class AccessVerificationService implements AccessGateway {
@@ -21,17 +24,22 @@ public class AccessVerificationService implements AccessGateway {
     private final AccessCodeRepository codes;
     private final AccessAttemptRepository attempts;
     private final CabinGateway cabins;
+    private final ReservationGateway reservations;
     private final CodeHasher hasher;
+    private final CanonicalDeviceIdentityProvider deviceIdentity;
     private final AccessProperties properties;
     private final Clock clock;
 
     public AccessVerificationService(AccessCodeRepository codes, AccessAttemptRepository attempts,
-                                     CabinGateway cabins, CodeHasher hasher,
+                                     CabinGateway cabins, ReservationGateway reservations, CodeHasher hasher,
+                                     CanonicalDeviceIdentityProvider deviceIdentity,
                                      AccessProperties properties, Clock clock) {
         this.codes = codes;
         this.attempts = attempts;
         this.cabins = cabins;
+        this.reservations = reservations;
         this.hasher = hasher;
+        this.deviceIdentity = deviceIdentity;
         this.properties = properties;
         this.clock = clock;
     }
@@ -52,9 +60,36 @@ public class AccessVerificationService implements AccessGateway {
         if (isLockedOut(cabinId, now)) {
             return AccessDecision.lockedOut();
         }
-        return codes.findUsableForUpdate(cabinId, hasher.hash(cabinId, code), now)
-                .map(found -> AccessDecision.granted(found.consume(now)))
+        String deviceId = deviceIdentity.requireDeviceIdForCabin(cabinId);
+        String hmac = hasher.hash(cabinId, deviceId, code);
+        return codes.findActiveByCabinIdAndHmac(cabinId, hmac)
+                .map(candidate -> {
+                    AccessPhase phase = candidate.phaseForHmac(hmac).orElse(null);
+                    ReservationStatus status = reservations.statusForAccess(candidate.getReservationId());
+                    if (!permits(status, phase) || !candidate.isUsable(phase, now)) {
+                        return AccessDecision.denied();
+                    }
+                    return codes.findActiveByCabinIdAndHmacForUpdate(cabinId, hmac)
+                            .filter(locked -> locked.getReservationId().equals(candidate.getReservationId()))
+                            .map(locked -> locked.phaseForHmac(hmac)
+                                    .filter(phase::equals)
+                                    .filter(lockedPhase -> locked.isUsable(lockedPhase, now))
+                                    .map(lockedPhase -> AccessDecision.granted(locked.consume(lockedPhase, now)))
+                                    .orElseGet(AccessDecision::denied))
+                            .orElseGet(AccessDecision::denied);
+                })
                 .orElseGet(AccessDecision::denied);
+    }
+
+    private boolean permits(ReservationStatus status, AccessPhase phase) {
+        if (phase == null || status == null) {
+            return false;
+        }
+        return switch (status) {
+            case CONFIRMED -> phase == AccessPhase.ARRIVAL;
+            case CHECKED_IN, OVERDUE -> phase == AccessPhase.DEPARTURE;
+            default -> false;
+        };
     }
 
     //too many recent failures, even the right code waits

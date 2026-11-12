@@ -13,11 +13,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
+import java.sql.Timestamp;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.MvcResult;
 
 import com.smartkey.device.domain.CommandStatus;
 import com.smartkey.device.domain.CommandType;
@@ -74,10 +76,21 @@ class DeviceFlowIntegrationTest extends DeviceTestSupport {
     }
 
     @Test
+    void arrivalCodeIsDeniedAfterPhysicalCheckIn() throws Exception {
+        Setup setup = setupAroundNow();
+        String arrivalCode = issueCode(setup);
+
+        sendEvent(setup, EventType.KEY_REMOVED, 1);
+        scan(setup, arrivalCode);
+
+        assertThat(latestCommand(setup).getType()).isEqualTo(CommandType.DENY);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+    }
+
+    @Test
     void departureEndsTheStayWhenTheKeyIsBack() throws Exception {
-        //the stay is almost over, so the departure window is open now
-        Setup setup = setupStay(Instant.now().minus(2, ChronoUnit.DAYS), Instant.now().plus(30, ChronoUnit.MINUTES));
-        String code = issueCode(setup);
+        Setup setup = setupStay(Instant.now().minus(2, ChronoUnit.DAYS), Instant.now().plus(3, ChronoUnit.HOURS));
+        String code = issueDepartureCode(setup);
         sendEvent(setup, EventType.KEY_REMOVED, 1);
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
 
@@ -149,6 +162,40 @@ class DeviceFlowIntegrationTest extends DeviceTestSupport {
     }
 
     @Test
+    void eventHistoryPersistsOnlyDocumentedSafeDetails() throws Exception {
+        Setup setup = setupAroundNow();
+        sendDetailedEvent(setup, EventType.TAMPER, "pin=123456");
+        sendDetailedEvent(setup, EventType.POWER_LOST, "mqtt-password=hidden");
+        sendDetailedEvent(setup, EventType.TAMPER, "arbitrary device supplied text");
+        sendDetailedEvent(setup, EventType.MODE_CHANGED, "credential=hidden");
+        sendDetailedEvent(setup, EventType.MODE_CHANGED, "DEGRADED");
+
+        UUID keyBoxId = UUID.fromString(setup.keyBoxId());
+        assertThat(jdbc.queryForObject("select count(*) from device_events where key_box_id = ? and detail is not null "
+                + "and not (type = 'MODE_CHANGED' and detail in ('ONLINE', 'DEGRADED'))", Integer.class, keyBoxId)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from device_events where key_box_id = ? "
+                + "and type = 'MODE_CHANGED' and detail = 'DEGRADED'", Integer.class, keyBoxId)).isEqualTo(1);
+
+        MvcResult history = mvc.perform(get("/api/key-boxes/" + setup.keyBoxId() + "/events")
+                        .header("Authorization", "Bearer " + setup.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].type", hasItem("TAMPER")))
+                .andExpect(jsonPath("$[*].type", hasItem("POWER_LOST")))
+                .andExpect(jsonPath("$[*].detail", hasItem("DEGRADED"))).andReturn();
+        String response = history.getResponse().getContentAsString();
+        assertThat(response).doesNotContain("123456", "mqtt-password", "arbitrary device supplied text", "credential=hidden");
+    }
+
+    private void sendDetailedEvent(Setup setup, EventType type, String detail) {
+        var message = objectMapper.createObjectNode();
+        message.put("messageId", UUID.randomUUID().toString());
+        message.put("type", type.name());
+        message.put("detail", detail);
+        message.put("occurredAt", Instant.now().toString());
+        router.route(Topics.of(setup.deviceId(), Channel.EVENTS), message.toString());
+    }
+
+    @Test
     void doorOpenedWithoutUnlockRaisesAnAlertEvent() throws Exception {
         Setup setup = setupAroundNow();
 
@@ -180,7 +227,31 @@ class DeviceFlowIntegrationTest extends DeviceTestSupport {
     }
 
     @Test
-    void brokerDownKeepsTheCommandPendingUntilItCanBeSent() throws Exception {
+    void keyReturnedWithoutKeyWithGuestIsRetainedButDoesNotChangeState() throws Exception {
+        Setup setup = setupAroundNow();
+
+        sendEvent(setup, EventType.KEY_RETURNED, 1);
+
+        assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.UNKNOWN);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
+        assertThat(eventTypesOf(setup)).contains(EventType.KEY_RETURNED);
+    }
+
+    @Test
+    void lateKeyReturnIsRetainedButDoesNotUndoTheNewerKeyRemoval() throws Exception {
+        Setup setup = setupAroundNow();
+        Instant removalAt = Instant.now();
+        sendEvent(setup, EventType.KEY_REMOVED, 1, removalAt);
+
+        sendEvent(setup, EventType.KEY_RETURNED, 1, removalAt.minusSeconds(1));
+
+        assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.WITH_GUEST);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+        assertThat(eventTypesOf(setup)).contains(EventType.KEY_REMOVED, EventType.KEY_RETURNED);
+    }
+
+    @Test
+    void uncertainPublishResultIsRetriedAfterTheAckTimeout() throws Exception {
         Setup setup = setupAroundNow();
         String code = issueCode(setup);
         doThrow(new PublishFailedException("broker down")).when(publisher).publish(anyString(), anyString());
@@ -188,10 +259,13 @@ class DeviceFlowIntegrationTest extends DeviceTestSupport {
         scan(setup, code);
 
         DeviceCommand command = latestCommand(setup);
-        assertThat(command.getStatus()).isEqualTo(CommandStatus.PENDING);
+        assertThat(command.getStatus()).isEqualTo(CommandStatus.SENT);
         assertThat(command.getAttempts()).isEqualTo(1);
 
         doNothing().when(publisher).publish(anyString(), anyString());
+        jdbc.update("update device_commands set last_publish_attempt_at = ? where id = ?",
+                Timestamp.from(Instant.now().minusSeconds(20)), command.getId());
+        dispatcher.requeueUnacked();
         dispatcher.dispatchPending();
 
         assertThat(reload(command).getStatus()).isEqualTo(CommandStatus.SENT);

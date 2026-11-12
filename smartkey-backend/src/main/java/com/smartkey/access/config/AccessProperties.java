@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 //pepper is base64 and comes from the environment, device key protects the scan endpoint
-//departure lead: how long before check-out the departure window opens
+//arrival cutoff lead: how long before check-out the arrival code stops working
 //departure grace: how long after check-out the departure still works
 @ConfigurationProperties(prefix = "smartkey.access")
 public record AccessProperties(

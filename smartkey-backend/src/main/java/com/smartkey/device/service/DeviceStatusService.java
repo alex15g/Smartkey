@@ -32,7 +32,7 @@ public class DeviceStatusService {
     public void handle(String deviceId, StatusMessage status) {
         boxes.findByDeviceId(deviceId).ifPresentOrElse(box -> {
             Instant now = clock.instant();
-            if (status.online()) {
+            if (Boolean.TRUE.equals(status.online())) {
                 boolean cameBack = box.heartbeat(now, status.firmware(), status.mode());
                 if (cameBack) {
                     recorder.record(box, null, EventType.DEVICE_ONLINE, now, "box is online");

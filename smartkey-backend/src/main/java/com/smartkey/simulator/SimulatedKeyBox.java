@@ -3,6 +3,7 @@ package com.smartkey.simulator;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,7 +27,7 @@ public class SimulatedKeyBox {
     private final SimulatorConfig config;
     private final SimulatorTransport transport;
     private final ObjectMapper mapper = new ObjectMapper();
-    private final Set<String> seenCommands = ConcurrentHashMap.newKeySet();
+    private final Map<String, AckResult> seenCommands = new ConcurrentHashMap<>();
     private final Set<Integer> unlocked = ConcurrentHashMap.newKeySet();
     private final Deque<Outgoing> offlineEvents = new ArrayDeque<>();
     private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -39,6 +40,9 @@ public class SimulatedKeyBox {
     private volatile String mode = "ONLINE";
 
     private record Outgoing(String topic, String payload) {
+    }
+
+    private record AckResult(String status, String reason) {
     }
 
     public SimulatedKeyBox(SimulatorConfig config, SimulatorTransport transport) {
@@ -161,7 +165,7 @@ public class SimulatedKeyBox {
     }
 
     //called by the transport for every command
-    void onCommand(String json) {
+    synchronized void onCommand(String json) {
         try {
             JsonNode command = mapper.readTree(json);
             String id = command.get("commandId").asText();
@@ -169,18 +173,19 @@ public class SimulatedKeyBox {
             int slot = command.path("slot").asInt();
             say("command " + type + " for slot " + slot + " (" + id + ")");
 
-            if (!seenCommands.add(id)) {
+            AckResult previous = seenCommands.get(id);
+            if (previous != null) {
                 say("repeated command, the action is not done again");
-                ack(id, "OK", null);
+                ack(id, previous);
                 return;
             }
-            if (Instant.parse(command.get("expiresAt").asText()).isBefore(Instant.now())) {
-                ack(id, "REJECTED", "expired");
+            if (!Instant.parse(command.get("expiresAt").asText()).isAfter(Instant.now())) {
+                rememberAndAck(id, new AckResult("REJECTED", "expired"));
                 return;
             }
             execute(id, type, slot, command);
         } catch (Exception ex) {
-            say("bad command: " + ex.getMessage());
+            say("invalid command received");
         }
     }
 
@@ -189,26 +194,31 @@ public class SimulatedKeyBox {
             case "UNLOCK" -> {
                 unlocked.add(slot);
                 say("slot " + slot + " unlocked, phase " + command.path("phase").asText("?"));
-                ack(id, "OK", null);
+                rememberAndAck(id, new AckResult("OK", null));
             }
             case "DENY" -> {
                 say("slot " + slot + " stays locked: " + command.path("reason").asText("?"));
-                ack(id, "OK", null);
+                rememberAndAck(id, new AckResult("OK", null));
             }
-            default -> ack(id, "REJECTED", "unsupported command " + type);
+            default -> rememberAndAck(id, new AckResult("REJECTED", "unsupported command " + type));
         }
     }
 
-    private void ack(String commandId, String status, String reason) {
+    private void rememberAndAck(String commandId, AckResult result) {
+        seenCommands.putIfAbsent(commandId, result);
+        ack(commandId, seenCommands.get(commandId));
+    }
+
+    private void ack(String commandId, AckResult result) {
         if (dropAcks) {
-            say("ack dropped for " + commandId);
+            say("ack dropped");
             return;
         }
         ObjectNode message = base();
         message.put("commandId", commandId);
-        message.put("status", status);
-        if (reason != null) {
-            message.put("reason", reason);
+        message.put("status", result.status());
+        if (result.reason() != null) {
+            message.put("reason", result.reason());
         }
         message.put("at", Instant.now().toString());
         send(Topics.of(config.deviceId(), Channel.ACKS), message, false);

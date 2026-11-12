@@ -146,7 +146,14 @@ abstract class DeviceTestSupport extends PostgresTestBase {
         MvcResult result = mvc.perform(post("/api/reservations/" + setup.reservationId() + "/access-code")
                         .header("Authorization", "Bearer " + setup.token()))
                 .andExpect(status().isCreated()).andReturn();
-        return readField(result, "code");
+        return readField(result, "arrivalCode");
+    }
+
+    protected String issueDepartureCode(Setup setup) throws Exception {
+        MvcResult result = mvc.perform(post("/api/reservations/" + setup.reservationId() + "/access-code")
+                        .header("Authorization", "Bearer " + setup.token()))
+                .andExpect(status().isCreated()).andReturn();
+        return readField(result, "departureCode");
     }
 
     //messages from the box

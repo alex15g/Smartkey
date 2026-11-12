@@ -20,12 +20,12 @@ public class DeviceScheduler {
     }
 
     //safety net for the commands that the immediate dispatch could not send
-    @Scheduled(fixedDelayString = "PT2S", initialDelayString = "PT10S")
+    @Scheduled(fixedDelayString = "PT1S", initialDelayString = "PT10S")
     public void dispatchPending() {
         dispatcher.dispatchPending();
     }
 
-    @Scheduled(fixedDelayString = "PT5S", initialDelayString = "PT10S")
+    @Scheduled(fixedDelayString = "PT1S", initialDelayString = "PT10S")
     public void requeueUnacked() {
         dispatcher.requeueUnacked();
     }

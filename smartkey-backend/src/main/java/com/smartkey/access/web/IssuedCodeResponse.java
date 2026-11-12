@@ -8,7 +8,8 @@ import com.smartkey.access.service.IssuedCode;
 
 public record IssuedCodeResponse(
         UUID reservationId,
-        String code,
+        String arrivalCode,
+        String departureCode,
         Instant arrivalFrom,
         Instant arrivalUntil,
         Instant departureFrom,
@@ -16,7 +17,7 @@ public record IssuedCodeResponse(
 
     public static IssuedCodeResponse from(IssuedCode issued) {
         AccessWindows windows = issued.windows();
-        return new IssuedCodeResponse(issued.reservationId(), issued.code(), windows.arrivalFrom(),
+        return new IssuedCodeResponse(issued.reservationId(), issued.arrivalCode(), issued.departureCode(), windows.arrivalFrom(),
                 windows.arrivalUntil(), windows.departureFrom(), windows.departureUntil());
     }
 }

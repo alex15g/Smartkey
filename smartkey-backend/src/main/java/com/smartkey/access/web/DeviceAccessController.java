@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.context.annotation.Profile;
 
 import com.smartkey.access.service.AccessVerificationService;
 import com.smartkey.access.service.DeviceKeyGuard;
@@ -13,6 +14,7 @@ import jakarta.validation.Valid;
 
 //called by the key box or by the simulator, every outcome is a normal 200 answer
 @RestController
+@Profile("development")
 @RequestMapping("/api/device/access")
 public class DeviceAccessController {
 

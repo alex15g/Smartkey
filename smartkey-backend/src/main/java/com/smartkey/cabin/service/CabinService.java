@@ -101,6 +101,12 @@ public class CabinService implements CabinGateway {
         requireActiveForBooking(cabinId);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockForUpdate(UUID cabinId) {
+        cabins.findByIdForUpdate(cabinId).orElseThrow(() -> notFound(cabinId));
+    }
+
     private NotFoundException notFound(UUID id) {
         return new NotFoundException("cabin not found: " + id);
     }

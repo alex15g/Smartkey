@@ -1,12 +1,43 @@
+#build
 target/
+build/
+out/
+
+#ide
 .idea/
 *.iml
 .vscode/
+
+#environment and local configuration
 .env
 .env.*
 !.env.example
+application-local.yml
+application-*.local.yml
+
+#private keys and certificates
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+secrets/
+
+#local databases and backups
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.backup
+/backups/
+
+#logs
 *.log
 
+#os
+.DS_Store
+Thumbs.db
 
 #local codex files
 /AGENTS.md

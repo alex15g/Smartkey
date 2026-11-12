@@ -61,8 +61,12 @@ public class CommandService {
 
     //the ack is idempotent, an old or repeated ack changes nothing
     @Transactional
-    public void onAck(AckMessage ack) {
+    public void onAck(String deviceId, AckMessage ack) {
         commands.findById(ack.commandId()).ifPresentOrElse(command -> {
+            if (!command.getDeviceId().equals(deviceId)) {
+                log.warn("ack from {} does not match command {}", deviceId, command.getId());
+                return;
+            }
             if (command.isTerminal()) {
                 return;
             }
@@ -70,7 +74,7 @@ public class CommandService {
                 command.acknowledge(clock.instant());
             } else {
                 command.reject(clock.instant());
-                log.warn("command {} rejected by the box: {}", command.getId(), ack.reason());
+                log.warn("command {} was rejected by the box", command.getId());
             }
         }, () -> log.warn("ack for unknown command {}", ack.commandId()));
     }

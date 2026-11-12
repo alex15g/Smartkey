@@ -1,6 +1,7 @@
 package com.smartkey.access.domain;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
@@ -24,8 +25,11 @@ public class AccessCode {
     @Column(name = "cabin_id", nullable = false, updatable = false)
     private UUID cabinId;
 
-    @Column(name = "code_hmac", nullable = false, updatable = false, length = 64)
-    private String codeHmac;
+    @Column(name = "arrival_code_hmac", updatable = false, length = 64)
+    private String arrivalCodeHmac;
+
+    @Column(name = "departure_code_hmac", updatable = false, length = 64)
+    private String departureCodeHmac;
 
     @Column(name = "arrival_from", nullable = false)
     private Instant arrivalFrom;
@@ -55,10 +59,12 @@ public class AccessCode {
         //for jpa
     }
 
-    public AccessCode(UUID reservationId, UUID cabinId, String codeHmac, AccessWindows windows, Instant createdAt) {
+    public AccessCode(UUID reservationId, UUID cabinId, String arrivalCodeHmac, String departureCodeHmac,
+                      AccessWindows windows, Instant createdAt) {
         this.reservationId = reservationId;
         this.cabinId = cabinId;
-        this.codeHmac = codeHmac;
+        this.arrivalCodeHmac = arrivalCodeHmac;
+        this.departureCodeHmac = departureCodeHmac;
         this.arrivalFrom = windows.arrivalFrom();
         this.arrivalUntil = windows.arrivalUntil();
         this.departureFrom = windows.departureFrom();
@@ -66,17 +72,50 @@ public class AccessCode {
         this.createdAt = createdAt;
     }
 
-    //each phase works once, the phase is decided by the time of the scan
-    public AccessPhase consume(Instant now) {
-        AccessPhase phase = windows()
-                .phaseAt(now, arrivalConsumedAt != null, departureConsumedAt != null)
-                .orElseThrow(() -> new IllegalStateException("the code is not usable now"));
+    public Optional<AccessPhase> phaseForHmac(String hmac) {
+        boolean arrival = arrivalCodeHmac != null && arrivalCodeHmac.equals(hmac);
+        boolean departure = departureCodeHmac != null && departureCodeHmac.equals(hmac);
+        if (arrival == departure) {
+            return Optional.empty();
+        }
+        return Optional.of(arrival ? AccessPhase.ARRIVAL : AccessPhase.DEPARTURE);
+    }
+
+    public boolean isUsable(AccessPhase phase, Instant now) {
+        if (phase == null || revokedAt != null) {
+            return false;
+        }
+        return switch (phase) {
+            case ARRIVAL -> arrivalCodeHmac != null && arrivalConsumedAt == null
+                    && inside(now, arrivalFrom, arrivalUntil);
+            case DEPARTURE -> departureCodeHmac != null && departureConsumedAt == null
+                    && inside(now, departureFrom, departureUntil);
+        };
+    }
+
+    //each phase works once; the hmac match identifies which phase is consumed
+    public AccessPhase consume(AccessPhase phase, Instant now) {
+        if (!isUsable(phase, now)) {
+            throw new IllegalStateException("the code phase is not usable now");
+        }
         if (phase == AccessPhase.ARRIVAL) {
             arrivalConsumedAt = now;
         } else {
             departureConsumedAt = now;
         }
         return phase;
+    }
+
+    private boolean inside(Instant now, Instant from, Instant until) {
+        return !now.isBefore(from) && now.isBefore(until);
+    }
+
+    public String getArrivalCodeHmac() {
+        return arrivalCodeHmac;
+    }
+
+    public String getDepartureCodeHmac() {
+        return departureCodeHmac;
     }
 
     public AccessWindows windows() {

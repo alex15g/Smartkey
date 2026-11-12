@@ -7,10 +7,35 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
 
 public interface ReservationRepository extends JpaRepository<Reservation, UUID> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Reservation r where r.id = :id")
+    Optional<Reservation> findByIdForUpdate(@Param("id") UUID id);
+
+    @Query(value = """
+            select r.* from reservations r
+            join cabins c on c.id = r.cabin_id
+            join properties p on p.id = c.property_id
+            where r.id = :reservationId and p.owner_id = :ownerId
+            for update of r
+            """, nativeQuery = true)
+    Optional<Reservation> findOwnedByIdForUpdate(@Param("reservationId") UUID reservationId,
+                                                 @Param("ownerId") UUID ownerId);
+
+    @Query(value = """
+            select r.cabin_id from reservations r
+            join cabins c on c.id = r.cabin_id
+            join properties p on p.id = c.property_id
+            where r.id = :reservationId and p.owner_id = :ownerId
+            """, nativeQuery = true)
+    Optional<UUID> findCabinIdByOwnedReservation(@Param("reservationId") UUID reservationId,
+                                                 @Param("ownerId") UUID ownerId);
 
     @Query("""
             select count(r) from Reservation r
@@ -45,11 +70,40 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
             """)
     Optional<Reservation> findCheckInCandidate(@Param("cabinId") UUID cabinId, @Param("at") Instant at);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r from Reservation r
+            where r.cabinId = :cabinId
+              and r.status = com.smartkey.reservation.domain.ReservationStatus.CONFIRMED
+              and r.checkInAt <= :at
+              and r.checkOutAt > :at
+            """)
+    Optional<Reservation> findCheckInCandidateForUpdate(@Param("cabinId") UUID cabinId,
+                                                        @Param("at") Instant at);
+
     //the latest stay that waits for its key
     Optional<Reservation> findFirstByCabinIdAndStatusInOrderByCheckInAtDesc(UUID cabinId,
                                                                            Collection<ReservationStatus> statuses);
 
+    @Query(value = """
+            select * from reservations
+            where cabin_id = :cabinId and status in (:statuses)
+            order by check_in_at desc
+            limit 1
+            for update
+            """, nativeQuery = true)
+    Optional<Reservation> findLatestWaitingForKeyForUpdate(@Param("cabinId") UUID cabinId,
+                                                           @Param("statuses") Collection<String> statuses);
+
     List<Reservation> findByStatusAndCheckOutAtBefore(ReservationStatus status, Instant before);
+
+    @Query(value = """
+            select * from reservations
+            where status = 'CHECKED_IN' and check_out_at < :before
+            order by check_out_at
+            for update skip locked
+            """, nativeQuery = true)
+    List<Reservation> lockOverdueBefore(@Param("before") Instant before);
 
     @Query(value = """
             select r.* from reservations r

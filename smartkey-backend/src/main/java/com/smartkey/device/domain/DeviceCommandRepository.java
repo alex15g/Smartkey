@@ -25,7 +25,7 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, UU
 
     @Query(value = """
             select * from device_commands
-            where status = 'SENT' and sent_at < :before
+            where status = 'SENT' and last_publish_attempt_at < :before
             order by created_at
             limit :limit
             for update skip locked
@@ -39,7 +39,7 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, UU
               and c.type = com.smartkey.device.domain.CommandType.UNLOCK
               and c.status in (com.smartkey.device.domain.CommandStatus.SENT,
                                com.smartkey.device.domain.CommandStatus.ACKED)
-              and c.sentAt > :since
+              and c.lastPublishAttemptAt > :since
             """)
     long countRecentUnlocks(@Param("keyBoxId") UUID keyBoxId,
                                @Param("slotNumber") int slotNumber,

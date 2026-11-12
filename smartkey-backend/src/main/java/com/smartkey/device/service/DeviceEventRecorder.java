@@ -31,7 +31,8 @@ public class DeviceEventRecorder {
         events.save(new DeviceEvent(box.getId(), slotNumber, type, when, now, detail));
         if (type.isAlert()) {
             publisher.publishEvent(new DeviceAlertEvent(box.getId(), box.getOwnerId(), box.getDeviceId(),
-                    type, detail == null ? type.name() : detail, when));
+                    type, slotNumber, when));
         }
     }
+
 }

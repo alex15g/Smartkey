@@ -19,7 +19,7 @@ class DeviceCommandTest {
 
     private DeviceCommand newCommand() {
         KeyBox box = new KeyBox(UUID.randomUUID(), "box-1", "main box", NOW);
-        return new DeviceCommand(UUID.randomUUID(), box, 1, CommandType.UNLOCK, "{}", NOW, NOW.plusSeconds(30));
+        return new DeviceCommand(UUID.randomUUID(), box, 1, CommandType.UNLOCK, "{}", NOW, NOW.plusSeconds(90));
     }
 
     @Test
@@ -35,15 +35,16 @@ class DeviceCommandTest {
     void expiresExactlyAtTheLimit() {
         DeviceCommand command = newCommand();
 
-        assertThat(command.isExpiredAt(NOW.plusSeconds(29))).isFalse();
-        assertThat(command.isExpiredAt(NOW.plusSeconds(30))).isTrue();
+        assertThat(command.isExpiredAt(NOW.plusSeconds(89))).isFalse();
+        assertThat(command.isExpiredAt(NOW.plusSeconds(90))).isTrue();
     }
 
     @Test
     void sendingCountsTheAttempt() {
         DeviceCommand command = newCommand();
 
-        command.markSent(NOW);
+        command.markPublishAttempt(NOW);
+        command.markPublished(NOW);
 
         assertThat(command.getStatus()).isEqualTo(CommandStatus.SENT);
         assertThat(command.getAttempts()).isEqualTo(1);
@@ -54,25 +55,24 @@ class DeviceCommandTest {
     void requeueGoesBackToPendingUntilTheAttemptsAreUsed() {
         DeviceCommand command = newCommand();
 
-        command.markSent(NOW);
+        command.markPublishAttempt(NOW);
         command.requeue(2);
         assertThat(command.getStatus()).isEqualTo(CommandStatus.PENDING);
 
-        command.markSent(NOW);
+        command.markPublishAttempt(NOW.plusSeconds(15));
         command.requeue(2);
         assertThat(command.getStatus()).isEqualTo(CommandStatus.FAILED);
         assertThat(command.isTerminal()).isTrue();
     }
 
     @Test
-    void failedPublishStaysPendingThenFails() {
+    void failedPublishAttemptStillWaitsForAckBeforeRetry() {
         DeviceCommand command = newCommand();
 
-        command.publishFailed(2);
-        assertThat(command.getStatus()).isEqualTo(CommandStatus.PENDING);
-
-        command.publishFailed(2);
-        assertThat(command.getStatus()).isEqualTo(CommandStatus.FAILED);
+        command.markPublishAttempt(NOW);
+        assertThat(command.getStatus()).isEqualTo(CommandStatus.SENT);
+        assertThat(command.getAttempts()).isEqualTo(1);
+        assertThat(command.getLastPublishAttemptAt()).isEqualTo(NOW);
     }
 
     @Test

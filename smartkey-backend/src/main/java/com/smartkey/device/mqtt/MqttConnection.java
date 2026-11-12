@@ -2,10 +2,12 @@ package com.smartkey.device.mqtt;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Set;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
 import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
@@ -18,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.core.env.Environment;
 
 import com.smartkey.device.protocol.Topics;
 import com.smartkey.device.service.DeviceMessageRouter;
@@ -37,22 +40,32 @@ public class MqttConnection implements MqttCallbackExtended {
 
     private final MqttProperties properties;
     private final DeviceMessageRouter router;
+    private final Environment environment;
     private final ScheduledExecutorService retryExecutor = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "mqtt-connect-retry");
         thread.setDaemon(true);
         return thread;
     });
+    private final AtomicBoolean reconnectScheduled = new AtomicBoolean();
     private MqttClient client;
+    private volatile boolean subscribed;
 
-    public MqttConnection(MqttProperties properties, DeviceMessageRouter router) {
+    public MqttConnection(MqttProperties properties, DeviceMessageRouter router, Environment environment) {
         this.properties = properties;
         this.router = router;
+        this.environment = environment;
     }
 
     @PostConstruct
     void start() throws MqttException {
+        if (!Set.of(environment.getActiveProfiles()).contains("development")
+                && (properties.username() == null || properties.username().isBlank()
+                || properties.password() == null || properties.password().isBlank())) {
+            throw new IllegalStateException("mqtt credentials are required outside the development profile");
+        }
         client = new MqttClient(properties.brokerUrl(), properties.clientId(), new MemoryPersistence());
         client.setTimeToWait(properties.publishTimeout().toMillis());
+        client.setManualAcks(true);
         client.setCallback(this);
         connect();
     }
@@ -84,11 +97,14 @@ public class MqttConnection implements MqttCallbackExtended {
     }
 
     private void connect() {
+        if (client.isConnected()) {
+            return;
+        }
         try {
             client.connect(options());
         } catch (MqttException ex) {
             log.warn("mqtt broker not reachable, retry in {}: {}", properties.retryInterval(), ex.getMessage());
-            retryExecutor.schedule(this::connect, properties.retryInterval().toMillis(), TimeUnit.MILLISECONDS);
+            scheduleReconnect(false);
         }
     }
 
@@ -96,7 +112,7 @@ public class MqttConnection implements MqttCallbackExtended {
     private MqttConnectOptions options() {
         MqttConnectOptions options = new MqttConnectOptions();
         options.setCleanSession(false);
-        options.setAutomaticReconnect(true);
+        options.setAutomaticReconnect(false);
         options.setConnectionTimeout(10);
         options.setKeepAliveInterval(30);
         if (properties.username() != null && !properties.username().isBlank()) {
@@ -110,24 +126,61 @@ public class MqttConnection implements MqttCallbackExtended {
     @Override
     public void connectComplete(boolean reconnect, String serverUri) {
         log.info("mqtt connected to {} (reconnect={})", serverUri, reconnect);
+        subscribed = false;
         try {
             List<String> filters = Topics.inboundFilters();
             int[] qos = new int[filters.size()];
             Arrays.fill(qos, QOS);
             client.subscribe(filters.toArray(new String[0]), qos);
+            subscribed = true;
         } catch (MqttException ex) {
             log.error("mqtt subscribe failed", ex);
+            scheduleReconnect(true);
         }
     }
 
     @Override
     public void connectionLost(Throwable cause) {
+        subscribed = false;
         log.warn("mqtt connection lost: {}", cause == null ? "unknown" : cause.getMessage());
+        scheduleReconnect(false);
+    }
+
+    boolean isSubscribed() {
+        return subscribed;
     }
 
     @Override
     public void messageArrived(String topic, MqttMessage message) {
-        router.route(topic, new String(message.getPayload(), StandardCharsets.UTF_8));
+        try {
+            router.route(topic, new String(message.getPayload(), StandardCharsets.UTF_8));
+            client.messageArrivedComplete(message.getId(), message.getQos());
+        } catch (RuntimeException ex) {
+            log.warn("mqtt message processing failed; delivery will be retried");
+            scheduleReconnect(true);
+        } catch (MqttException ex) {
+            log.warn("mqtt message acknowledgement failed");
+            scheduleReconnect(true);
+        }
+    }
+
+    private void scheduleReconnect(boolean disconnect) {
+        if (!reconnectScheduled.compareAndSet(false, true)) {
+            return;
+        }
+        retryExecutor.execute(() -> {
+            if (disconnect && client != null && client.isConnected()) {
+                try {
+                    client.disconnectForcibly(0, 0, false);
+                } catch (MqttException ex) {
+                    log.warn("mqtt disconnect failed after message processing error");
+                }
+            }
+            retryExecutor.schedule(() -> {
+                reconnectScheduled.set(false);
+                connect();
+            }, properties.retryInterval().toMillis(), TimeUnit.MILLISECONDS);
+        });
     }
 
     @Override

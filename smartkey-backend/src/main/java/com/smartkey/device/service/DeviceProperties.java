@@ -10,7 +10,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 //unlock grace: a door opening is expected this long after an unlock
 @ConfigurationProperties(prefix = "smartkey.device")
 public record DeviceProperties(
-        @DefaultValue("30s") Duration unlockTtl,
+        @DefaultValue("90s") Duration unlockTtl,
         @DefaultValue("15s") Duration ackTimeout,
         @DefaultValue("5") int maxAttempts,
         @DefaultValue("90s") Duration heartbeatTimeout,

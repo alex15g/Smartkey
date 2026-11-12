@@ -14,24 +14,34 @@ import jakarta.persistence.LockModeType;
 
 public interface AccessCodeRepository extends JpaRepository<AccessCode, UUID> {
 
-    boolean existsByCabinIdAndCodeHmacAndDepartureConsumedAtIsNullAndRevokedAtIsNull(UUID cabinId, String codeHmac);
+    boolean existsByCabinIdAndArrivalCodeHmacAndRevokedAtIsNull(UUID cabinId, String codeHmac);
+
+    boolean existsByCabinIdAndDepartureCodeHmacAndRevokedAtIsNull(UUID cabinId, String codeHmac);
+
+    @Query("""
+            select c from AccessCode c
+            where c.cabinId = :cabinId and c.revokedAt is null
+              and ((c.arrivalCodeHmac = :hmac and c.arrivalConsumedAt is null)
+                or (c.departureCodeHmac = :hmac and c.departureConsumedAt is null))
+            """)
+    Optional<AccessCode> findActiveByCabinIdAndHmac(@Param("cabinId") UUID cabinId,
+                                                    @Param("hmac") String hmac);
 
     //locked row: two scans with the same code can not both win
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select c from AccessCode c
-            where c.cabinId = :cabinId and c.codeHmac = :hmac and c.revokedAt is null
-              and ((c.arrivalConsumedAt is null and c.arrivalFrom <= :now and c.arrivalUntil > :now)
-                or (c.departureConsumedAt is null and c.departureFrom <= :now and c.departureUntil > :now))
+            where c.cabinId = :cabinId and c.revokedAt is null
+              and ((c.arrivalCodeHmac = :hmac and c.arrivalConsumedAt is null)
+                or (c.departureCodeHmac = :hmac and c.departureConsumedAt is null))
             """)
-    Optional<AccessCode> findUsableForUpdate(@Param("cabinId") UUID cabinId,
-                                             @Param("hmac") String hmac,
-                                             @Param("now") Instant now);
+    Optional<AccessCode> findActiveByCabinIdAndHmacForUpdate(@Param("cabinId") UUID cabinId,
+                                                             @Param("hmac") String hmac);
 
     @Modifying
     @Query("""
             update AccessCode c set c.revokedAt = :now
-            where c.reservationId = :reservationId and c.departureConsumedAt is null and c.revokedAt is null
+            where c.reservationId = :reservationId and c.revokedAt is null
             """)
     int revokeActiveForReservation(@Param("reservationId") UUID reservationId, @Param("now") Instant now);
 }

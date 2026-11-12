@@ -16,6 +16,8 @@ import jakarta.persistence.Table;
 @Table(name = "device_events")
 public class DeviceEvent {
 
+    public static final int MAX_DETAIL_LENGTH = 256;
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
@@ -45,12 +47,23 @@ public class DeviceEvent {
 
     public DeviceEvent(UUID keyBoxId, Integer slotNumber, EventType type, Instant occurredAt,
                        Instant receivedAt, String detail) {
+        String acceptedDetail = acceptedDetail(type, detail);
+        if (acceptedDetail != null && acceptedDetail.codePointCount(0, acceptedDetail.length()) > MAX_DETAIL_LENGTH) {
+            throw new IllegalArgumentException("event detail is too long");
+        }
         this.keyBoxId = keyBoxId;
         this.slotNumber = slotNumber;
         this.type = type;
         this.occurredAt = occurredAt;
         this.receivedAt = receivedAt;
-        this.detail = detail;
+        this.detail = acceptedDetail;
+    }
+
+    private static String acceptedDetail(EventType type, String detail) {
+        if (type == EventType.MODE_CHANGED && ("ONLINE".equals(detail) || "DEGRADED".equals(detail))) {
+            return detail;
+        }
+        return null;
     }
 
     public UUID getId() {

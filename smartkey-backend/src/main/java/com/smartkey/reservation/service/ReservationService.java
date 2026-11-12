@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -80,12 +81,20 @@ public class ReservationService implements ReservationGateway {
     // Administrative HTTP endpoints use the owner-scoped variants below.
     @Transactional
     public Reservation cancel(UUID id) {
-        return cancelAndNotify(get(id));
+        Reservation candidate = get(id);
+        cabins.lockForUpdate(candidate.getCabinId());
+        Reservation locked = reservations.findByIdForUpdate(id)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
+        return cancelAndNotify(locked);
     }
 
     @Transactional
     public Reservation cancelForOwner(UUID id, UUID ownerId) {
-        return cancelAndNotify(getForOwner(id, ownerId));
+        Reservation candidate = getForOwner(id, ownerId);
+        cabins.lockForUpdate(candidate.getCabinId());
+        Reservation locked = reservations.findOwnedByIdForUpdate(id, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
+        return cancelAndNotify(locked);
     }
 
     @Transactional(readOnly = true)
@@ -115,7 +124,10 @@ public class ReservationService implements ReservationGateway {
 
     @Transactional
     public Reservation confirmForOwner(UUID id, UUID ownerId) {
-        Reservation reservation = getForOwner(id, ownerId);
+        Reservation candidate = getForOwner(id, ownerId);
+        cabins.lockForUpdate(candidate.getCabinId());
+        Reservation reservation = reservations.findOwnedByIdForUpdate(id, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
         reservation.confirm();
         return reservation;
     }
@@ -124,36 +136,89 @@ public class ReservationService implements ReservationGateway {
     @Transactional(readOnly = true)
     public ReservationView viewForOwner(UUID id, UUID ownerId) {
         Reservation reservation = getForOwner(id, ownerId);
+        return toView(reservation);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UUID cabinIdForOwner(UUID id, UUID ownerId) {
+        return reservations.findCabinIdByOwnedReservation(id, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
+    }
+
+    @Override
+    @Transactional
+    public ReservationView viewForOwnerForUpdate(UUID id, UUID ownerId) {
+        return reservations.findOwnedByIdForUpdate(id, ownerId)
+                .map(this::toView)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
+    }
+
+    private ReservationView toView(Reservation reservation) {
         return new ReservationView(reservation.getId(), reservation.getCabinId(), reservation.getStatus(),
                 reservation.getCheckInAt(), reservation.getCheckOutAt());
     }
 
     @Override
     @Transactional
-    public boolean markCheckedIn(UUID cabinId, Instant at) {
-        return reservations.findCheckInCandidate(cabinId, at)
-                .map(reservation -> {
-                    reservation.markCheckedIn();
-                    return true;
-                })
-                .orElse(false);
+    public ReservationStatus statusForAccess(UUID reservationId) {
+        return reservations.findByIdForUpdate(reservationId)
+                .map(Reservation::getStatus)
+                .orElse(null);
     }
 
     @Override
     @Transactional
-    public boolean markCheckedOut(UUID cabinId) {
-        return reservations.findFirstByCabinIdAndStatusInOrderByCheckInAtDesc(cabinId, WAITING_FOR_KEY)
+    public Optional<UUID> lockCheckInCandidate(UUID cabinId, Instant at) {
+        return reservations.findCheckInCandidateForUpdate(cabinId, at).map(Reservation::getId);
+    }
+
+    @Override
+    @Transactional
+    public Optional<UUID> lockCheckOutCandidate(UUID cabinId) {
+        return reservations.findLatestWaitingForKeyForUpdate(cabinId,
+                        WAITING_FOR_KEY.stream().map(Enum::name).toList())
+                .map(Reservation::getId);
+    }
+
+    @Override
+    @Transactional
+    public boolean markCheckedInReservation(UUID reservationId) {
+        return reservations.findByIdForUpdate(reservationId)
+                .filter(reservation -> reservation.getStatus() == ReservationStatus.CONFIRMED)
+                .map(reservation -> {
+                    reservation.markCheckedIn();
+                    return true;
+                }).orElse(false);
+    }
+
+    @Override
+    @Transactional
+    public boolean markCheckedOutReservation(UUID reservationId) {
+        return reservations.findByIdForUpdate(reservationId)
+                .filter(reservation -> WAITING_FOR_KEY.contains(reservation.getStatus()))
                 .map(reservation -> {
                     reservation.markCheckedOut();
                     return true;
-                })
-                .orElse(false);
+                }).orElse(false);
+    }
+
+    @Transactional
+    public boolean markCheckedIn(UUID cabinId, Instant at) {
+        cabins.lockForUpdate(cabinId);
+        return lockCheckInCandidate(cabinId, at).map(this::markCheckedInReservation).orElse(false);
+    }
+
+    @Transactional
+    public boolean markCheckedOut(UUID cabinId) {
+        cabins.lockForUpdate(cabinId);
+        return lockCheckOutCandidate(cabinId).map(this::markCheckedOutReservation).orElse(false);
     }
 
     //checked-in stays that ended before the threshold and still have the key
     @Transactional
     public int markOverdue(Instant threshold) {
-        List<Reservation> late = reservations.findByStatusAndCheckOutAtBefore(ReservationStatus.CHECKED_IN, threshold);
+        List<Reservation> late = reservations.lockOverdueBefore(threshold);
         late.forEach(Reservation::markOverdue);
         return late.size();
     }
@@ -161,6 +226,7 @@ public class ReservationService implements ReservationGateway {
     //other modules (access codes) react to the event inside the same transaction
     private Reservation cancelAndNotify(Reservation reservation) {
         reservation.cancel();
+        reservations.flush();
         events.publishEvent(new ReservationCancelledEvent(reservation.getId(), reservation.getCabinId()));
         return reservation;
     }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -11,6 +12,11 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -87,11 +93,12 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
         doThrow(new PublishFailedException("broker down")).when(publisher).publish(anyString(), anyString());
         scan(setup, code);
         DeviceCommand command = latestCommand(setup);
-        assertThat(command.getStatus()).isEqualTo(CommandStatus.PENDING);
+        assertThat(command.getStatus()).isEqualTo(CommandStatus.SENT);
+        assertThat(command.getAttempts()).isEqualTo(1);
 
         jdbc.update("update device_commands set expires_at = ? where id = ?",
                 Timestamp.from(Instant.now().minusSeconds(5)), command.getId());
-        dispatcher.dispatchPending();
+        dispatcher.requeueUnacked();
 
         assertThat(reload(command).getStatus()).isEqualTo(CommandStatus.EXPIRED);
         //only the first failed try reached the publisher
@@ -105,11 +112,19 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
         doThrow(new PublishFailedException("broker down")).when(publisher).publish(anyString(), anyString());
         scan(setup, code);
 
-        dispatcher.dispatchPending();
-
         DeviceCommand command = latestCommand(setup);
-        assertThat(command.getStatus()).isEqualTo(CommandStatus.FAILED);
-        assertThat(command.getAttempts()).isEqualTo(2);
+        assertThat(command.getStatus()).isEqualTo(CommandStatus.SENT);
+        assertThat(command.getAttempts()).isEqualTo(1);
+        jdbc.update("update device_commands set last_publish_attempt_at = ? where id = ?",
+                Timestamp.from(Instant.now().minusSeconds(20)), command.getId());
+        dispatcher.requeueUnacked();
+        dispatcher.dispatchPending();
+        jdbc.update("update device_commands set last_publish_attempt_at = ? where id = ?",
+                Timestamp.from(Instant.now().minusSeconds(20)), command.getId());
+        dispatcher.requeueUnacked();
+
+        assertThat(reload(command).getStatus()).isEqualTo(CommandStatus.FAILED);
+        assertThat(reload(command).getAttempts()).isEqualTo(2);
         assertThat(eventTypesOf(setup)).contains(EventType.COMMAND_FAILED);
     }
 
@@ -131,6 +146,64 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
     }
 
     @Test
+    void concurrentWatchdogsMarkABoxOfflineOnlyOnce() throws Exception {
+        Setup setup = setupAroundNow();
+        sendStatus(setup, "{\"online\":true}");
+        jdbc.update("update key_boxes set last_seen_at = ? where id = ?",
+                Timestamp.from(Instant.now().minus(10, ChronoUnit.MINUTES)), UUID.fromString(setup.keyBoxId()));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<Integer> first = pool.submit(() -> {
+            ready.countDown();
+            go.await();
+            return watchdog.markSilentOffline();
+        });
+        Future<Integer> second = pool.submit(() -> {
+            ready.countDown();
+            go.await();
+            return watchdog.markSilentOffline();
+        });
+        ready.await();
+        go.countDown();
+
+        assertThat(first.get(30, TimeUnit.SECONDS) + second.get(30, TimeUnit.SECONDS)).isEqualTo(1);
+        pool.shutdown();
+        assertThat(boxOf(setup).isOnline()).isFalse();
+        assertThat(eventTypesOf(setup)).containsOnlyOnce(EventType.DEVICE_OFFLINE);
+    }
+
+    @Test
+    void concurrentDispatchersPublishOneClaimedOutboxCommandOnce() throws Exception {
+        Setup setup = setupAroundNow();
+        scan(setup, issueCode(setup));
+        DeviceCommand command = latestCommand(setup);
+        jdbc.update("update device_commands set status = 'PENDING', attempts = 0, sent_at = null, "
+                        + "last_publish_attempt_at = null where id = ?", command.getId());
+        clearInvocations(publisher);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<Integer> first = pool.submit(() -> {
+            ready.countDown();
+            go.await();
+            return dispatcher.dispatchPending();
+        });
+        Future<Integer> second = pool.submit(() -> {
+            ready.countDown();
+            go.await();
+            return dispatcher.dispatchPending();
+        });
+        ready.await();
+        go.countDown();
+
+        assertThat(first.get(30, TimeUnit.SECONDS) + second.get(30, TimeUnit.SECONDS)).isEqualTo(1);
+        pool.shutdown();
+        assertThat(reload(command).getAttempts()).isEqualTo(1);
+        verify(publisher, times(1)).publish(eq(Topics.commands(setup.deviceId())), eq(command.getPayload()));
+    }
+
+    @Test
     void stayThatKeepsTheKeyBecomesOverdueAndEndsWhenItIsReturned() throws Exception {
         Instant checkOut = Instant.now().minus(2, ChronoUnit.HOURS);
         Setup setup = setupStay(Instant.now().minus(3, ChronoUnit.HOURS), checkOut);
@@ -147,6 +220,32 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
 
         sendEvent(setup, EventType.KEY_RETURNED, 1);
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_OUT);
+    }
+
+    @Test
+    void concurrentOverdueJobsTransitionAStayOnlyOnce() throws Exception {
+        Instant checkOut = Instant.now().minus(2, ChronoUnit.HOURS);
+        Setup setup = setupStay(Instant.now().minus(3, ChronoUnit.HOURS), checkOut);
+        sendEvent(setup, EventType.KEY_REMOVED, 1, Instant.now().minus(150, ChronoUnit.MINUTES));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<Integer> first = pool.submit(() -> {
+            ready.countDown();
+            go.await();
+            return reservations.markOverdue(Instant.now().minus(1, ChronoUnit.HOURS));
+        });
+        Future<Integer> second = pool.submit(() -> {
+            ready.countDown();
+            go.await();
+            return reservations.markOverdue(Instant.now().minus(1, ChronoUnit.HOURS));
+        });
+        ready.await();
+        go.countDown();
+
+        assertThat(first.get(30, TimeUnit.SECONDS) + second.get(30, TimeUnit.SECONDS)).isEqualTo(1);
+        pool.shutdown();
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.OVERDUE);
     }
 
     @Test
@@ -170,6 +269,35 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
         assertThat(count("processed_messages", "message_id", oldId)).isZero();
         assertThat(count("processed_messages", "message_id", freshId)).isEqualTo(1);
         assertThat(commandRepository.findById(command.getId())).isEmpty();
+    }
+
+    @Test
+    void concurrentCleanupJobsCanRunAgainstTheSameRetentionRows() throws Exception {
+        UUID oldId = UUID.randomUUID();
+        jdbc.update("insert into processed_messages (message_id, received_at) values (?, ?)",
+                oldId, Timestamp.from(Instant.now().minus(8, ChronoUnit.DAYS)));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<?> first = pool.submit(() -> {
+            ready.countDown();
+            go.await();
+            cleanup.purge();
+            return null;
+        });
+        Future<?> second = pool.submit(() -> {
+            ready.countDown();
+            go.await();
+            cleanup.purge();
+            return null;
+        });
+        ready.await();
+        go.countDown();
+
+        first.get(30, TimeUnit.SECONDS);
+        second.get(30, TimeUnit.SECONDS);
+        pool.shutdown();
+        assertThat(count("processed_messages", "message_id", oldId)).isZero();
     }
 
     private int count(String table, String column, UUID id) {

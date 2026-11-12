@@ -3,6 +3,7 @@ package com.smartkey.device.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.device.domain.DeviceCommandRepository;
+import com.smartkey.device.domain.DeviceEventRepository;
 import com.smartkey.device.domain.EventType;
 import com.smartkey.device.domain.KeyBox;
 import com.smartkey.device.domain.KeyBoxMode;
@@ -17,6 +19,7 @@ import com.smartkey.device.domain.KeyBoxRepository;
 import com.smartkey.device.domain.Slot;
 import com.smartkey.device.domain.SlotRepository;
 import com.smartkey.device.protocol.EventMessage;
+import com.smartkey.cabin.service.CabinGateway;
 import com.smartkey.reservation.service.ReservationGateway;
 
 //physical events update the slot and the reservation, everything is also kept as history
@@ -29,19 +32,25 @@ public class DeviceEventService {
     private final KeyBoxRepository boxes;
     private final SlotRepository slots;
     private final DeviceCommandRepository commands;
+    private final DeviceEventRepository events;
     private final ReservationGateway reservations;
+    private final CabinGateway cabins;
     private final DeviceEventRecorder recorder;
     private final DeviceProperties properties;
     private final Clock clock;
 
     public DeviceEventService(MessageDeduplicator deduplicator, KeyBoxRepository boxes, SlotRepository slots,
-                              DeviceCommandRepository commands, ReservationGateway reservations,
+                              DeviceCommandRepository commands, DeviceEventRepository events,
+                              ReservationGateway reservations,
+                              CabinGateway cabins,
                               DeviceEventRecorder recorder, DeviceProperties properties, Clock clock) {
         this.deduplicator = deduplicator;
         this.boxes = boxes;
         this.slots = slots;
         this.commands = commands;
+        this.events = events;
         this.reservations = reservations;
+        this.cabins = cabins;
         this.recorder = recorder;
         this.properties = properties;
         this.clock = clock;
@@ -62,28 +71,81 @@ public class DeviceEventService {
         Instant now = clock.instant();
         Instant occurredAt = event.occurredAt() == null ? now : event.occurredAt();
         box.touch(now);
-        recorder.record(box, event.slot(), event.type(), occurredAt, event.detail());
-
         if (event.type() == EventType.MODE_CHANGED) {
+            recorder.record(box, event.slot(), event.type(), occurredAt, event.detail());
             changeMode(box, event.detail());
             return;
         }
-        findSlot(box, event.slot()).ifPresent(slot -> apply(box, slot, event.type(), occurredAt));
+        if (event.slot() == null) {
+            recorder.record(box, null, event.type(), occurredAt, event.detail());
+            if (requiresSlot(event.type())) warnInvalid(deviceId, event.type(), null, "missing slot");
+            return;
+        }
+        Optional<Slot> foundSlot;
+        UUID reservationId = null;
+        if (isKeyTransition(event.type())) {
+            Optional<Slot> candidate = slots.findByKeyBoxIdAndSlotNumber(box.getId(), event.slot());
+            if (candidate.isPresent()) {
+                UUID cabinId = candidate.get().getCabinId();
+                cabins.lockForUpdate(cabinId);
+                reservationId = event.type() == EventType.KEY_REMOVED
+                        ? reservations.lockCheckInCandidate(cabinId, occurredAt).orElse(null)
+                        : reservations.lockCheckOutCandidate(cabinId).orElse(null);
+                foundSlot = findSlot(box, event.slot());
+            } else {
+                foundSlot = Optional.empty();
+            }
+        } else {
+            foundSlot = findSlot(box, event.slot());
+        }
+        if (foundSlot.isEmpty()) {
+            recorder.record(box, event.slot(), event.type(), occurredAt, event.detail());
+            warnInvalid(deviceId, event.type(), event.slot(), "unknown slot");
+            return;
+        }
+        if (isStale(box.getId(), event.slot(), occurredAt)) {
+            recorder.record(box, event.slot(), event.type(), occurredAt, event.detail());
+            warnInvalid(deviceId, event.type(), event.slot(), "stale event");
+            return;
+        }
+        recorder.record(box, event.slot(), event.type(), occurredAt, event.detail());
+        apply(box, foundSlot.get(), event.type(), occurredAt, reservationId);
+    }
+
+    private void warnInvalid(String deviceId, EventType type, Integer slot, String reason) {
+        log.atWarn().addKeyValue("deviceId", deviceId).addKeyValue("eventType", type)
+                .addKeyValue("slot", slot).addKeyValue("reason", reason).log("invalid physical event retained");
+    }
+
+    private boolean requiresSlot(EventType type) {
+        return switch (type) {
+            case DOOR_OPENED, DOOR_CLOSED, KEY_REMOVED, KEY_RETURNED, SCAN_REJECTED -> true;
+            default -> false;
+        };
+    }
+
+    private boolean isKeyTransition(EventType type) {
+        return type == EventType.KEY_REMOVED || type == EventType.KEY_RETURNED;
     }
 
     private Optional<Slot> findSlot(KeyBox box, Integer slotNumber) {
         if (slotNumber == null) {
             return Optional.empty();
         }
-        return slots.findByKeyBoxIdAndSlotNumber(box.getId(), slotNumber);
+        return slots.findByKeyBoxIdAndSlotNumberForUpdate(box.getId(), slotNumber);
     }
 
-    private void apply(KeyBox box, Slot slot, EventType type, Instant occurredAt) {
+    private boolean isStale(UUID keyBoxId, int slotNumber, Instant occurredAt) {
+        return events.findFirstByKeyBoxIdAndSlotNumberOrderByOccurredAtDesc(keyBoxId, slotNumber)
+                .map(previous -> previous.getOccurredAt().isAfter(occurredAt)).orElse(false);
+    }
+
+    private void apply(KeyBox box, Slot slot, EventType type, Instant occurredAt, UUID reservationId) {
         switch (type) {
             case DOOR_OPENED -> onDoorOpened(box, slot, occurredAt);
             case DOOR_CLOSED -> slot.doorClosed();
-            case KEY_REMOVED -> onKeyRemoved(slot, occurredAt);
-            case KEY_RETURNED -> onKeyReturned(slot);
+            case KEY_REMOVED -> onKeyRemoved(slot, reservationId);
+            case KEY_RETURNED -> onKeyReturned(slot, reservationId);
             default -> {
                 //the other types are only history and alerts
             }
@@ -103,27 +165,34 @@ public class DeviceEventService {
         }
     }
 
-    private void onKeyRemoved(Slot slot, Instant occurredAt) {
+    private void onKeyRemoved(Slot slot, UUID reservationId) {
         slot.keyRemoved();
-        boolean updated = reservations.markCheckedIn(slot.getCabinId(), occurredAt);
+        boolean updated = reservationId != null && reservations.markCheckedInReservation(reservationId);
         if (!updated) {
             log.info("key removed from slot {} but no confirmed stay is running", slot.getSlotNumber());
         }
     }
 
-    private void onKeyReturned(Slot slot) {
-        slot.keyReturned();
-        boolean updated = reservations.markCheckedOut(slot.getCabinId());
-        if (!updated) {
-            log.info("key returned to slot {} but no stay is waiting for check-out", slot.getSlotNumber());
+    private void onKeyReturned(Slot slot, UUID reservationId) {
+        if (slot.getKeyState() != com.smartkey.device.domain.KeyState.WITH_GUEST) {
+            log.atWarn().addKeyValue("slot", slot.getSlotNumber()).addKeyValue("reason", "key was not with guest")
+                    .log("key return ignored");
+            return;
         }
+        boolean updated = reservationId != null && reservations.markCheckedOutReservation(reservationId);
+        if (!updated) {
+            log.atWarn().addKeyValue("slot", slot.getSlotNumber()).addKeyValue("reason", "no stay waiting for check-out")
+                    .log("key return ignored");
+            return;
+        }
+        slot.keyReturned();
     }
 
     private void changeMode(KeyBox box, String detail) {
         try {
             box.changeMode(KeyBoxMode.valueOf(detail));
         } catch (IllegalArgumentException | NullPointerException ex) {
-            log.warn("mode change with a wrong value from {}: {}", box.getDeviceId(), detail);
+            log.atWarn().addKeyValue("deviceId", box.getDeviceId()).log("invalid mode change ignored");
         }
     }
 }

@@ -13,6 +13,10 @@ public class LoggingAlertListener {
 
     @EventListener
     public void onAlert(DeviceAlertEvent alert) {
-        log.warn("device alert {} on {}: {}", alert.type(), alert.deviceId(), alert.message());
+        log.atWarn().addKeyValue("eventType", alert.type())
+                .addKeyValue("deviceId", alert.deviceId())
+                .addKeyValue("keyBoxId", alert.keyBoxId())
+                .addKeyValue("slotNumber", alert.slotNumber())
+                .log("device alert");
     }
 }

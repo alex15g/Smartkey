@@ -20,19 +20,28 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.context.ActiveProfiles;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smartkey.access.domain.AccessDecision;
 import com.smartkey.access.domain.AccessOutcome;
 import com.smartkey.access.service.AccessVerificationService;
+import com.smartkey.access.service.AccessCodeService;
+import com.smartkey.device.domain.EventType;
+import com.smartkey.device.protocol.EventMessage;
+import com.smartkey.device.service.DeviceEventService;
+import com.smartkey.reservation.service.ReservationService;
+import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.support.PostgresTestBase;
 
 @AutoConfigureMockMvc
+@ActiveProfiles("development")
 class AccessCodeIntegrationTest extends PostgresTestBase {
 
     private static final String DEVICE_KEY = "test-device-key";
@@ -46,6 +55,18 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
     @Autowired
     private AccessVerificationService verification;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private ReservationService reservations;
+
+    @Autowired
+    private AccessCodeService accessCodes;
+
+    @Autowired
+    private DeviceEventService deviceEvents;
+
     @Test
     void ownerIssuesCodeAndDeviceOpensOnlyOnce() throws Exception {
         Setup setup = confirmedStayAroundNow();
@@ -57,41 +78,91 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
     }
 
     @Test
-    void scanInsideTheDepartureWindowIsADepartureAndWorksOnce() throws Exception {
-        //check-out in 30 minutes: the departure window opened 90 minutes ago
-        Setup setup = confirmedStay(Instant.now().minus(1, ChronoUnit.DAYS), Instant.now().plus(30, ChronoUnit.MINUTES));
-        String code = issueCode(setup.token(), setup.reservationId());
+    void departureCodeRequiresPhysicalCheckInThenWorksBeforeItsOldLeadTime() throws Exception {
+        Instant checkOut = Instant.now().plus(3, ChronoUnit.HOURS);
+        Setup setup = confirmedStay(Instant.now().minus(1, ChronoUnit.DAYS), checkOut);
+        String code = issueDepartureCode(setup.token(), setup.reservationId());
 
+        verify(setup.cabinId(), code, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
+        String deviceId = jdbc.queryForObject("select device_id from key_boxes k join slots s on s.key_box_id = k.id "
+                + "where s.cabin_id = ?", String.class, UUID.fromString(setup.cabinId()));
+        deviceEvents.handle(deviceId, new EventMessage(UUID.randomUUID(), EventType.KEY_REMOVED, 1, Instant.now(), null));
+        assertThat(reservations.get(UUID.fromString(setup.reservationId())).getStatus())
+                .isEqualTo(com.smartkey.reservation.domain.ReservationStatus.CHECKED_IN);
         verify(setup.cabinId(), code, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("GRANTED"))
                 .andExpect(jsonPath("$.phase").value("DEPARTURE"));
         verify(setup.cabinId(), code, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
     }
 
     @Test
-    void issuedCodeHasSeparateNonOverlappingWindows() throws Exception {
-        Setup setup = confirmedStayAroundNow();
+    void checkedInReissueReturnsNullArrivalAndValidDeparture() throws Exception {
+        Setup setup = confirmedStay(Instant.now().minus(1, ChronoUnit.DAYS), Instant.now().plus(30, ChronoUnit.MINUTES));
+        assertThat(reservations.markCheckedIn(UUID.fromString(setup.cabinId()), Instant.now())).isTrue();
+
+        MvcResult result = issue(setup.token(), setup.reservationId()).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.arrivalCode").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.departureCode").isString()).andReturn();
+        String departureCode = readField(result, "departureCode");
+        assertThat(departureCode).matches("\\d{6}");
+        verify(setup.cabinId(), departureCode, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("GRANTED"))
+                .andExpect(jsonPath("$.phase").value("DEPARTURE"));
+    }
+
+    @Test
+    void ownerCanReissueTheDepartureCodeForAnOverdueStayThatStillNeedsAccess() throws Exception {
+        Setup setup = confirmedStay(Instant.now().minus(2, ChronoUnit.DAYS), Instant.now().minus(30, ChronoUnit.MINUTES));
+        UUID cabinId = UUID.fromString(setup.cabinId());
+        assertThat(reservations.markCheckedIn(cabinId, Instant.now().minus(1, ChronoUnit.DAYS))).isTrue();
+        assertThat(reservations.markOverdue(Instant.now())).isEqualTo(1);
+
+        MvcResult issued = issue(setup.token(), setup.reservationId()).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.arrivalCode").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.departureCode").isString()).andReturn();
+        String departureCode = readField(issued, "departureCode");
+
+        verify(setup.cabinId(), departureCode, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("GRANTED"))
+                .andExpect(jsonPath("$.phase").value("DEPARTURE"));
+    }
+
+    @Test
+    void issuedCodesHaveDistinctWindowsThatCanOverlap() throws Exception {
+        Instant checkIn = Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        Instant checkOut = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        Setup setup = confirmedStay(checkIn, checkOut);
 
         MvcResult result = issue(setup.token(), setup.reservationId()).andExpect(status().isCreated()).andReturn();
+        String arrivalCode = readField(result, "arrivalCode");
+        String departureCode = readField(result, "departureCode");
+        assertThat(arrivalCode).matches("\\d{6}").isNotEqualTo(departureCode);
+        assertThat(departureCode).matches("\\d{6}");
+        var hashes = jdbc.queryForMap("select arrival_code_hmac, departure_code_hmac from access_codes where reservation_id = ?",
+                UUID.fromString(setup.reservationId()));
+        assertThat(hashes.get("arrival_code_hmac")).isNotEqualTo(arrivalCode);
+        assertThat(hashes.get("departure_code_hmac")).isNotEqualTo(departureCode);
         Instant arrivalFrom = Instant.parse(readField(result, "arrivalFrom"));
         Instant arrivalUntil = Instant.parse(readField(result, "arrivalUntil"));
         Instant departureFrom = Instant.parse(readField(result, "departureFrom"));
         Instant departureUntil = Instant.parse(readField(result, "departureUntil"));
 
         assertThat(arrivalUntil).isAfter(arrivalFrom);
-        assertThat(departureFrom).isEqualTo(arrivalUntil);
-        assertThat(Duration.between(departureFrom, departureUntil)).isEqualTo(Duration.ofHours(4));
+        assertThat(departureFrom).isEqualTo(arrivalFrom);
+        assertThat(arrivalUntil).isAfter(departureFrom);
+        assertThat(departureUntil).isEqualTo(checkOut.plus(Duration.ofHours(2)));
     }
 
     @Test
     void cancelledReservationLosesItsCode() throws Exception {
         Setup setup = confirmedStayAroundNow();
-        String code = issueCode(setup.token(), setup.reservationId());
+        MvcResult issued = issue(setup.token(), setup.reservationId()).andExpect(status().isCreated()).andReturn();
+        String arrivalCode = readField(issued, "arrivalCode");
+        String departureCode = readField(issued, "departureCode");
 
         mvc.perform(post("/api/reservations/" + setup.reservationId() + "/cancel")
                         .header("Authorization", "Bearer " + setup.token()))
                 .andExpect(status().isOk());
 
-        verify(setup.cabinId(), code, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
+        verify(setup.cabinId(), arrivalCode, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
+        verify(setup.cabinId(), departureCode, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
         issue(setup.token(), setup.reservationId()).andExpect(status().isUnprocessableEntity());
     }
 
@@ -101,6 +172,43 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
         String code = issueCode(setup.token(), setup.reservationId());
 
         verify(setup.cabinId(), differentCode(code), DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
+    }
+
+    @Test
+    void codeHashIsBoundToTheCanonicalDeviceAssignedToTheCabin() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+        MvcResult issued = issue(setup.token(), setup.reservationId()).andExpect(status().isCreated()).andReturn();
+        String arrivalCode = readField(issued, "arrivalCode");
+        String departureCode = readField(issued, "departureCode");
+        MvcResult secondBox = mvc.perform(post("/api/key-boxes").header("Authorization", "Bearer " + setup.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"deviceId\":\"box-" + UUID.randomUUID() + "\",\"name\":\"replacement box\"}"))
+                .andExpect(status().isCreated()).andReturn();
+
+        jdbc.update("update slots set key_box_id = ? where cabin_id = ?",
+                UUID.fromString(readField(secondBox, "id")), UUID.fromString(setup.cabinId()));
+
+        verify(setup.cabinId(), arrivalCode, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
+        verify(setup.cabinId(), departureCode, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
+    }
+
+    @Test
+    void codesAreBoundToTheirOriginalCabin() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+        MvcResult issued = issue(setup.token(), setup.reservationId()).andExpect(status().isCreated()).andReturn();
+        String arrivalCode = readField(issued, "arrivalCode");
+        String departureCode = readField(issued, "departureCode");
+        UUID keyBoxId = jdbc.queryForObject("select key_box_id from slots where cabin_id = ?", UUID.class,
+                UUID.fromString(setup.cabinId()));
+        String secondCabinId = createCabin(setup.token());
+        mvc.perform(post("/api/key-boxes/" + keyBoxId + "/slots")
+                        .header("Authorization", "Bearer " + setup.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"slotNumber\":2,\"cabinId\":\"" + secondCabinId + "\"}"))
+                .andExpect(status().isCreated());
+
+        verify(secondCabinId, arrivalCode, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
+        verify(secondCabinId, departureCode, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
     }
 
     @Test
@@ -127,6 +235,15 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
     void pendingReservationGetsNoCodeUntilConfirmed() throws Exception {
         String token = registerAndGetToken();
         String cabinId = createCabin(token);
+        String boxDeviceId = "box-" + UUID.randomUUID().toString().substring(0, 8);
+        MvcResult box = mvc.perform(post("/api/key-boxes").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"deviceId\":\"" + boxDeviceId + "\",\"name\":\"test box\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        mvc.perform(post("/api/key-boxes/" + readField(box, "id") + "/slots")
+                        .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"slotNumber\":1,\"cabinId\":\"" + cabinId + "\"}"))
+                .andExpect(status().isCreated());
         MvcResult request = mvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON)
                         .content(reservationBody(cabinId, Instant.now().minus(1, ChronoUnit.HOURS),
                                 Instant.now().plus(1, ChronoUnit.DAYS))))
@@ -143,13 +260,43 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
     @Test
     void issuingAgainReplacesThePreviousCode() throws Exception {
         Setup setup = confirmedStayAroundNow();
-        String first = issueCode(setup.token(), setup.reservationId());
+        MvcResult firstResult = issue(setup.token(), setup.reservationId()).andExpect(status().isCreated()).andReturn();
+        String first = readField(firstResult, "arrivalCode");
+        String firstDeparture = readField(firstResult, "departureCode");
         String second = issueCode(setup.token(), setup.reservationId());
 
         if (!first.equals(second)) {
             verify(setup.cabinId(), first, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
         }
+        verify(setup.cabinId(), firstDeparture, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
         verify(setup.cabinId(), second, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("GRANTED"));
+    }
+
+    @Test
+    void overdueCannotReissueAfterDepartureWindowExpires() throws Exception {
+        Setup setup = confirmedStay(Instant.now().minus(1, ChronoUnit.DAYS), Instant.now().plus(1, ChronoUnit.DAYS));
+        String oldDeparture = issueDepartureCode(setup.token(), setup.reservationId());
+        jdbc.update("update reservations set check_out_at = ?, status = 'OVERDUE' where id = ?",
+                java.sql.Timestamp.from(Instant.now().minus(3, ChronoUnit.HOURS)), UUID.fromString(setup.reservationId()));
+
+        issue(setup.token(), setup.reservationId()).andExpect(status().isUnprocessableEntity());
+        assertThat(jdbc.queryForObject("select count(*) from access_codes where reservation_id = ? and revoked_at is null",
+                Integer.class, UUID.fromString(setup.reservationId()))).isEqualTo(1);
+        assertThat(oldDeparture).matches("\\d{6}");
+    }
+
+    @Test
+    void checkedOutReservationCannotUseAnIssuedCode() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+        MvcResult issued = issue(setup.token(), setup.reservationId()).andExpect(status().isCreated()).andReturn();
+        String arrivalCode = readField(issued, "arrivalCode");
+        String departureCode = readField(issued, "departureCode");
+        assertThat(reservations.markCheckedIn(UUID.fromString(setup.cabinId()), Instant.now())).isTrue();
+        assertThat(reservations.markCheckedOut(UUID.fromString(setup.cabinId()))).isTrue();
+
+        verify(setup.cabinId(), arrivalCode, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
+        verify(setup.cabinId(), departureCode, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
+        issue(setup.token(), setup.reservationId()).andExpect(status().isUnprocessableEntity());
     }
 
     @Test
@@ -214,6 +361,157 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
         assertThat(granted).isEqualTo(1);
     }
 
+    @Test
+    void onlyOneOfManyConcurrentDepartureScansWinsAfterCheckIn() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+        String code = issueDepartureCode(setup.token(), setup.reservationId());
+        UUID cabinId = UUID.fromString(setup.cabinId());
+        assertThat(reservations.markCheckedIn(cabinId, Instant.now())).isTrue();
+
+        int threads = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch go = new CountDownLatch(1);
+        List<Future<AccessDecision>> results = new ArrayList<>();
+        try {
+            for (int i = 0; i < threads; i++) {
+                results.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    return verification.verify(cabinId, code);
+                }));
+            }
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            long granted = 0;
+            for (Future<AccessDecision> result : results) {
+                if (result.get(30, TimeUnit.SECONDS).outcome() == AccessOutcome.GRANTED) {
+                    granted++;
+                }
+            }
+            assertThat(granted).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void scanAndKeyRemovalAreSerializedForTheSameCabin() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+        String arrivalCode = issueCode(setup.token(), setup.reservationId());
+        String deviceId = jdbc.queryForObject("select device_id from key_boxes k join slots s on s.key_box_id = k.id "
+                + "where s.cabin_id = ?", String.class, UUID.fromString(setup.cabinId()));
+        UUID cabinId = UUID.fromString(setup.cabinId());
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Future<AccessDecision> scan = pool.submit(() -> {
+            ready.countDown();
+            go.await();
+            return verification.verify(cabinId, arrivalCode);
+        });
+        Future<?> keyRemoved = pool.submit(() -> {
+            ready.countDown();
+            go.await();
+            deviceEvents.handle(deviceId, new EventMessage(UUID.randomUUID(), EventType.KEY_REMOVED, 1,
+                    Instant.now(), null));
+            return null;
+        });
+        ready.await();
+        go.countDown();
+
+        scan.get(30, TimeUnit.SECONDS);
+        keyRemoved.get(30, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertThat(reservations.get(UUID.fromString(setup.reservationId())).getStatus())
+                .isEqualTo(com.smartkey.reservation.domain.ReservationStatus.CHECKED_IN);
+        assertThat(verification.verify(cabinId, arrivalCode).outcome()).isEqualTo(AccessOutcome.DENIED);
+    }
+
+    @Test
+    void cancellationAndScanFinishWithoutDeadlockAndCancellationRevokesCode() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+        String code = issueCode(setup.token(), setup.reservationId());
+        UUID cabinId = UUID.fromString(setup.cabinId());
+        UUID reservationId = UUID.fromString(setup.reservationId());
+        UUID ownerId = jdbc.queryForObject("select p.owner_id from cabins c join properties p on p.id = c.property_id where c.id = ?",
+                UUID.class, cabinId);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> cancellation = pool.submit(() -> {
+                ready.countDown();
+                start.await();
+                reservations.cancelForOwner(reservationId, ownerId);
+                return null;
+            });
+            Future<AccessDecision> scan = pool.submit(() -> {
+                ready.countDown();
+                start.await();
+                return verification.verify(cabinId, code);
+            });
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            cancellation.get(30, TimeUnit.SECONDS);
+            assertThat(scan.get(30, TimeUnit.SECONDS).outcome())
+                    .isIn(AccessOutcome.GRANTED, AccessOutcome.DENIED);
+        } finally {
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        assertThat(reservations.get(reservationId).getStatus())
+                .isEqualTo(com.smartkey.reservation.domain.ReservationStatus.CANCELLED);
+        assertThat(jdbc.queryForObject("select count(*) from access_codes where reservation_id = ? and revoked_at is null",
+                Integer.class, reservationId)).isZero();
+        assertThat(verification.verify(cabinId, code).outcome()).isEqualTo(AccessOutcome.DENIED);
+    }
+
+    @Test
+    void cancellationAndIssuanceFinishWithCancelledReservationAndNoActiveCodes() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+        UUID cabinId = UUID.fromString(setup.cabinId());
+        UUID reservationId = UUID.fromString(setup.reservationId());
+        UUID ownerId = jdbc.queryForObject("select p.owner_id from cabins c join properties p on p.id = c.property_id where c.id = ?",
+                UUID.class, cabinId);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> cancellation = pool.submit(() -> {
+                ready.countDown();
+                start.await();
+                reservations.cancelForOwner(reservationId, ownerId);
+                return null;
+            });
+            Future<Boolean> issuance = pool.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    accessCodes.issue(reservationId, ownerId);
+                    return true;
+                } catch (BusinessRuleException expectedWhenCancellationWins) {
+                    return false;
+                }
+            });
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            cancellation.get(30, TimeUnit.SECONDS);
+            assertThat(issuance.get(30, TimeUnit.SECONDS)).isIn(true, false);
+        } finally {
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        assertThat(reservations.get(reservationId).getStatus())
+                .isEqualTo(com.smartkey.reservation.domain.ReservationStatus.CANCELLED);
+        assertThat(jdbc.queryForObject("select count(*) from access_codes where reservation_id = ? and revoked_at is null",
+                Integer.class, reservationId)).isZero();
+    }
+
     private record Setup(String token, String cabinId, String reservationId) {
     }
 
@@ -224,6 +522,16 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
     private Setup confirmedStay(Instant checkIn, Instant checkOut) throws Exception {
         String token = registerAndGetToken();
         String cabinId = createCabin(token);
+        String deviceId = "box-" + UUID.randomUUID().toString().substring(0, 8);
+        MvcResult box = mvc.perform(post("/api/key-boxes").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"deviceId\":\"" + deviceId + "\",\"name\":\"test box\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        String boxId = readField(box, "id");
+        mvc.perform(post("/api/key-boxes/" + boxId + "/slots").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"slotNumber\":1,\"cabinId\":\"" + cabinId + "\"}"))
+                .andExpect(status().isCreated());
         MvcResult created = mvc.perform(post("/api/reservations/manual").header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON).content(reservationBody(cabinId, checkIn, checkOut)))
                 .andExpect(status().isCreated()).andReturn();
@@ -244,10 +552,15 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
 
     private String issueCode(String token, String reservationId) throws Exception {
         MvcResult result = issue(token, reservationId).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.code").isString()).andReturn();
-        String code = readField(result, "code");
+                .andExpect(jsonPath("$.arrivalCode").isString()).andReturn();
+        String code = readField(result, "arrivalCode");
         assertThat(code).matches("\\d{6}");
         return code;
+    }
+
+    private String issueDepartureCode(String token, String reservationId) throws Exception {
+        MvcResult result = issue(token, reservationId).andExpect(status().isCreated()).andReturn();
+        return readField(result, "departureCode");
     }
 
     private ResultActions verify(String cabinId, String code, String deviceKey) throws Exception {

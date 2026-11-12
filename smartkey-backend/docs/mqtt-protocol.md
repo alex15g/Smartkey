@@ -30,6 +30,7 @@ ambele parti folosesc sesiune persistenta (`cleanSession=false`) cu `clientId` s
 { "messageId": "6f1c...", "slot": 1, "code": "123456", "scannedAt": "2026-11-12T10:00:00Z" }
 ```
 cutia nu stie cabana, doar compartimentul. backend-ul gaseste cabana din compartiment.
+codul de scanare este unul dintre cele doua coduri numerice de 6 cifre emise separat pentru sosire si plecare; fiecare este one-time si legat criptografic de cabana si device-ul asociat.
 
 ### ack: raspuns la o comanda
 ```json
@@ -48,13 +49,15 @@ cutia nu stie cabana, doar compartimentul. backend-ul gaseste cabana din compart
 | `DOOR_OPENED` | da | usa devine OPEN. fara un unlock recent (2 minute) apare si `UNAUTHORIZED_DOOR_OPEN` (nu in mod DEGRADED) |
 | `DOOR_CLOSED` | da | usa devine CLOSED |
 | `KEY_REMOVED` | da | cheia WITH_GUEST, rezervarea confirmata care ruleaza trece in CHECKED_IN |
-| `KEY_RETURNED` | da | cheia IN_BOX, ultima rezervare CHECKED_IN sau OVERDUE trece in CHECKED_OUT |
+| `KEY_RETURNED` | da | se aplica doar daca starea anterioara a cheii este WITH_GUEST; altfel evenimentul ramane in istoric si nu schimba starea |
 | `SCAN_REJECTED` | da | doar istoric |
 | `TAMPER` | nu | istoric + alerta |
 | `POWER_LOST` | nu | istoric + alerta |
 | `POWER_RESTORED` | nu | istoric |
 | `BATTERY_LOW` | nu | istoric + alerta |
 | `MODE_CHANGED` | nu | `detail` = `ONLINE` sau `DEGRADED`, schimba modul cutiei |
+
+`detail` este păstrat numai pentru `MODE_CHANGED` când valoarea este exact `ONLINE` sau `DEGRADED`. Pentru orice alt tip de eveniment sau valoare, istoricul păstrează tipul și identificatorii evenimentului, iar `detail` este `null`. Valorile istorice arbitrare sunt eliminate de migrarea V12. Detaliul nu este inclus în loguri.
 
 ### status: heartbeat
 trimis la conectare si la fiecare 30 de secunde, retained.
@@ -72,11 +75,11 @@ daca nu vine nimic 90 de secunde, backend-ul marcheaza cutia offline singur (o c
 ### commands
 ```json
 { "commandId": "94d6...", "type": "UNLOCK", "slot": 1, "phase": "ARRIVAL",
-  "issuedAt": "2026-11-12T10:00:00Z", "expiresAt": "2026-11-12T10:00:30Z" }
+  "issuedAt": "2026-11-12T10:00:00Z", "expiresAt": "2026-11-12T10:01:30Z" }
 ```
 ```json
 { "commandId": "77aa...", "type": "DENY", "slot": 1, "reason": "DENIED",
-  "issuedAt": "2026-11-12T10:00:00Z", "expiresAt": "2026-11-12T10:00:30Z" }
+  "issuedAt": "2026-11-12T10:00:00Z", "expiresAt": "2026-11-12T10:01:30Z" }
 ```
 | type | campuri | actiune |
 |:--|:--|:--|
@@ -87,17 +90,19 @@ daca nu vine nimic 90 de secunde, backend-ul marcheaza cutia offline singur (o c
 
 ## livrare si fiabilitate
 1. scanarea si comanda se salveaza in aceeasi tranzactie (outbox, tabela `device_commands`). daca ceva pica, codul ramane valid si nu exista comanda
-2. dupa commit, dispatcher-ul publica imediat. un job la 2 secunde publica ce a ramas (broker cazut)
-3. comanda publicata are status `SENT`. `ACKED` apare doar cand vine ack de la cutie
-4. fara ack in 15 secunde comanda se retrimite (acelasi payload, acelasi `commandId`), maxim 5 incercari, apoi `FAILED` si alerta `COMMAND_FAILED`
-5. o comanda care a trecut de `expiresAt` devine `EXPIRED` si nu se mai trimite
-6. mesajele duplicate de la cutie se ignora dupa `messageId` (retinute 7 zile)
+2. `expiresAt` este `createdAt + 90 secunde`; timpul TTL curge din crearea comenzii, inclusiv cat asteapta dispatcher-ul
+3. dispatcher-ul persista numarul tentativei inainte de fiecare apel MQTT. Orice apel inceput consuma o incercare, chiar daca rezultatul publish-ului este incert
+4. prima publicare este imediata; fara ACK, retry-urile sunt la 15, 30, 45 si 60 secunde de la prima incercare. Dupa timeout-ul de 15 secunde al celei de-a cincea transmiteri, comanda devine `FAILED` si se inregistreaza `COMMAND_FAILED`
+5. o comanda expirata devine `EXPIRED` si nu se publica. Cutia verifica `expiresAt` inainte de executie si refuza o comanda expirata
+6. ACK-ul MQTT QoS 1 se confirma numai dupa commit-ul handlerului. Erorile tranzitorii de persistenta lasa mesajul neconfirmat pentru redelivery; inserarea `messageId` si efectul handlerului sunt in aceeasi tranzactie
+7. mesajele duplicate de la cutie se ignora dupa `messageId` (retinute 7 zile)
 
 ## securitate
 - brokerul din `docker-compose.yml` accepta conexiuni anonime, doar pentru dezvoltare
-- in productie: `password_file` si `acl_file` in mosquitto, fiecare cutie are propriul utilizator si poate publica doar pe `smartkey/devices/{id}/#` al ei, TLS pe 8883
+- pentru hardware: broker autentificat cu utilizator separat pentru fiecare cutie si ACL care limiteaza dispozitivul la propriile topicuri; backend-ul foloseste credentalele sale. Exemplele sunt in `mosquitto/production.conf.example` si `mosquitto/acl.example`; fisierul activ din compose ramane exclusiv development
+- in exemplul ACL, numele de utilizator MQTT al cutiei trebuie sa fie identic cu `deviceId`-ul canonic inregistrat in baza de date
 - fara ACL, oricine poate publica pe topicul altei cutii, iar scanarea nu are alta autentificare pe cale mqtt
 
 ## limitari cunoscute
-- evenimentele sosite tarziu (dupa o deconectare) se aplica in ordinea sosirii, nu dupa `occurredAt`. cutia le trimite in ordine la reconectare
+- evenimentele pentru slot sosite cu `occurredAt` mai vechi decat ultimul eveniment al slotului sunt pastrate in istoric, dar nu schimba starea
 - scanarea pentru o cabana dezactivata nu primeste raspuns (se logheaza eroarea), cutia afiseaza "fara raspuns" dupa timeout

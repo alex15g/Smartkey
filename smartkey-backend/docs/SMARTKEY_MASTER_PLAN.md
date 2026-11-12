@@ -13,7 +13,7 @@ Statut: prototip educațional, nevalidat pe piață, un singur compartiment real
 1. Cutia rămâne încuiată în orice stare incertă. Singura excepție controlată este modul degradat (secțiunea 7).
 2. Încuietoarea trebuie să fie **fail-secure** (rămâne încuiată fără curent). Tipul încuietorii se verifică înainte de montaj, prin măsurare.
 3. Două rezervări active nu se suprapun niciodată (blocare + constrângere de excludere în PostgreSQL). Excepție: rezervările importate din iCal se marchează cu conflict, nu se resping.
-4. Codul de acces: numeric, 6 cifre, generat criptografic, stocat ca HMAC-SHA256 cu secret din variabile de mediu (identificatorul dispozitivului intră în calcul), afișat o singură dată, folosit o singură dată (UPDATE condiționat atomic), cu încercări limitate.
+4. Codurile de acces sunt două PIN-uri distincte, numerice, de 6 cifre, generate criptografic și stocate exclusiv ca HMAC-SHA256 cu secret din variabile de mediu; HMAC-ul include identificatorul canonic al dispozitivului. HMAC-ul care corespunde PIN-ului determină faza (`ARRIVAL` sau `DEPARTURE`), iar ferestrele temporale se pot suprapune. Pentru `CONFIRMED`, răspunsul API include `arrivalCode` și `departureCode`; este acceptat doar Arrival PIN. Pentru `CHECKED_IN`, răspunsul include `arrivalCode: null` și `departureCode`; este acceptat numai Departure PIN, imediat după confirmarea fizică prin `KEY_REMOVED`, inclusiv înainte de ora programată de checkout. Pentru `OVERDUE`, este acceptat numai Departure PIN până la `checkOut + departureGrace`. După `CHECKED_OUT` ambele coduri sunt invalide, iar la `CANCELLED` sunt revocate. Fiecare PIN este afișat o singură dată și consumat o singură dată.
 5. Starea rezervării se schimbă doar după evenimentele fizice raportate de dispozitiv (KEY_REMOVED, KEY_RETURNED, DOOR_CLOSED).
 6. Consumarea codului și crearea comenzii de deschidere se scriu în aceeași tranzacție (Transactional Outbox).
 7. Fără secrete în cod. Fără stocarea codurilor în clar. Fără recunoaștere facială.
@@ -30,14 +30,16 @@ Oaspete (fără cont, link unic și cod), Proprietar, Personal (roluri și permi
 1. **Configurare:** proprietarul adaugă cabane (conținut, poze, facilități), tarife (sezoane, weekend, ședere minimă, reducere de ședere lungă, taxe, extra-uri), cutia și compartimentul fiecărei cabane, șabloane de mesaje, linkurile iCal.
 2. **Rezervare directă:** oaspetele caută după date și persoane, vede prețul calculat, completează formularul, acceptă politica de anulare, alege metoda de plată (numerar, transfer, Revolut) și primește email de confirmare. Rezervarea primește stare de plată (neplătit, avans, plătit); proprietarul confirmă plata manual.
 3. **Airbnb:** cererile rămân în Airbnb. Proprietarul folosește **verificatorul de cerere** (liber sau conflict), acceptă în Airbnb și adaugă rezervarea la noi (blochează imediat). Importul iCal (aprox. la 3 ore pe partea Airbnb) se potrivește cu rezervarea existentă după sursă și date, fără duplicat. Calendarul propriu se exportă prin iCal cu token secret. Conflictele dau alertă. Opțional: hold temporar cu expirare.
-4. **Înainte de sosire:** mesaje programate (confirmare, instrucțiuni, cod în ziua sosirii), check-in online, ghid digital al casei.
-5. **Sosire:** oaspetele introduce codul de sosire pe cutie, cutia se deschide, cheia e scoasă, camera face poză, rezervarea devine CHECKED_IN. Proprietarul vede în timp real.
+4. **Înainte de sosire:** sunt planificate mesajul de confirmare, instrucțiunile și mesajele D4/D5 descrise mai jos; check-in online și ghid digital al casei.
+5. **Sosire:** oaspetele folosește Arrival PIN pentru ridicarea inițială a cheii. Numai după evenimentul fizic `KEY_REMOVED` procesat de backend rezervarea devine `CHECKED_IN`; din acel moment Departure PIN poate fi folosit.
 6. **Early check-in și late check-out:** cerere din pagina rezervării, aprobare de proprietar, ajustarea ferestrei codurilor.
 7. **Sejur:** alerte (TAMPER, dispozitiv offline, pană de curent, baterie scăzută, încercări greșite repetate).
-8. **Plecare:** cod de plecare, cheia returnată, poză, CHECKED_OUT, sarcină de curățenie. Dacă cheia nu revine până la ora de plecare plus toleranță: OVERDUE și alertă.
+8. **Plecare:** după `CHECKED_IN`, oaspetele poate folosi Departure PIN pentru checkout anticipat sau la ora planificată. Returnarea cheii cu acest PIN încheie definitiv șederea; pentru o plecare temporară, oaspetele păstrează cheia. `KEY_RETURNED` confirmat duce la `CHECKED_OUT`, poză și sarcină de curățenie. Dacă cheia nu revine până la `checkOut + departureGrace`, rezervarea devine `OVERDUE`; PIN-ul de plecare rămâne utilizabil numai până la acea limită.
 9. **După:** mesaj de mulțumire și cerere de recenzie, statistici, costuri, profit net.
 
 Stări rezervare: PENDING (cerere) → CONFIRMED → CHECKED_IN → CHECKED_OUT; ramuri CANCELLED, OVERDUE (se poate încheia în CHECKED_OUT). Stări plată: UNPAID, DEPOSIT_PAID, PAID.
+
+**Mesaje D4 și D5 planificate:** D4 comunică împreună Arrival PIN și Departure PIN, explică ridicarea inițială a cheii, checkout-ul anticipat și faptul că returnarea cheii încheie definitiv șederea. D5 este un reminder cu instrucțiuni care face referire la Departure PIN deja primit și nu generează un PIN nou. Modulul de mesagerie pentru oaspeți nu este implementat. Trimiterea automată a codurilor cere o decizie arhitecturală separată despre păstrarea temporară și securizată a unor valori recuperabile; PIN-urile nu se stochează în clar.
 
 ## 4. Stack tehnic
 
@@ -62,7 +64,7 @@ Stări rezervare: PENDING (cerere) → CONFIRMED → CHECKED_IN → CHECKED_OUT;
 
 - Rezervare: `SELECT ... FOR UPDATE` pe cabană (ordine consistentă a blocărilor) + `EXCLUDE USING gist (cabin_id WITH =, stay_period WITH &&)` pentru rezervările active.
 - Idempotență: header `Idempotency-Key` pe creare rezervare, generare cod și acțiuni critice; răspunsul se salvează.
-- Coduri: generare, HMAC, `UPDATE ... SET consumed_at = now() WHERE id = ? AND consumed_at IS NULL AND now() BETWEEN valid_from AND valid_until`; succes = 1 rând; contor de încercări și blocare temporară per cod și per dispozitiv.
+- Coduri: două valori one-time generate criptografic, stocate numai ca HMAC; HMAC-ul găsit determină explicit faza. În tranzacția care blochează cabana, rezervarea este blocată și verificată înainte de blocarea și consumarea fazei codului. Arrival PIN respectă fereastra de sosire; Departure PIN este permis numai după `CHECKED_IN`, până la `checkOut + departureGrace`. Marcajul fazei consumate se scrie atomic cu comanda `UNLOCK`; contorul de încercări și blocarea temporară rămân active.
 - Outbox: tabel `outbox_events`; publisher îl citește și livrează (comenzi către MqttGateway, mesaje către canalul de email); reîncercări cu backoff; consumatori idempotenți.
 - Joburi (sigure pe mai multe instanțe, `FOR UPDATE SKIP LOCKED` sau ShedLock): OVERDUE, mesaje programate, sincronizare iCal, expirare hold, ștergere poze, reîncărcare comenzi neconfirmate.
 - iCal: import periodic, idempotent după UID extern, potrivire cu rezervări manuale, conflict marcat; export cu token secret per cabană.

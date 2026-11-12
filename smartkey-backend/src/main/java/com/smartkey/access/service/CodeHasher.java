@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import com.smartkey.access.config.AccessProperties;
 
 //hmac with a secret pepper, a stolen database does not reveal the codes
-//the cabin id is part of the input, so the same code hashes differently per cabin
+//cabin and device identity bind the code to its assigned lock
 @Component
 public class CodeHasher {
 
@@ -27,11 +27,11 @@ public class CodeHasher {
         this.key = new SecretKeySpec(decodePepper(properties.pepper()), ALGORITHM);
     }
 
-    public String hash(UUID cabinId, String code) {
+    public String hash(UUID cabinId, String deviceId, String code) {
         try {
             Mac mac = Mac.getInstance(ALGORITHM);
             mac.init(key);
-            byte[] digest = mac.doFinal((cabinId + ":" + code).getBytes(StandardCharsets.UTF_8));
+            byte[] digest = mac.doFinal((cabinId + ":" + deviceId + ":" + code).getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (GeneralSecurityException ex) {
             throw new IllegalStateException("hmac is not available", ex);

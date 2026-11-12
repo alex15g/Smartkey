@@ -1,0 +1,12 @@
+pattern read smartkey/devices/%u/commands
+pattern write smartkey/devices/%u/scan
+pattern write smartkey/devices/%u/acks
+pattern write smartkey/devices/%u/events
+pattern write smartkey/devices/%u/status
+
+user smartkey-backend
+topic read smartkey/devices/+/scan
+topic read smartkey/devices/+/acks
+topic read smartkey/devices/+/events
+topic read smartkey/devices/+/status
+topic write smartkey/devices/+/commands

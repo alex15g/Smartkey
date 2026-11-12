@@ -12,3 +12,6 @@ smartkey:
     enabled: false
   scheduling:
     enabled: false
+logging:
+  level:
+    org.springframework.web.servlet.mvc.method.annotation: INFO

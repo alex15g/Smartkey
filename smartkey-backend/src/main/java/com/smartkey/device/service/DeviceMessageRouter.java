@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.smartkey.device.protocol.AckMessage;
 import com.smartkey.device.protocol.DeviceTopic;
 import com.smartkey.device.protocol.EventMessage;
@@ -15,7 +16,6 @@ import com.smartkey.device.protocol.StatusMessage;
 import com.smartkey.device.protocol.Topics;
 
 //the single entry of every inbound message, it knows nothing about mqtt itself
-//it never throws, a bad message must not kill the connection
 @Component
 public class DeviceMessageRouter {
 
@@ -43,20 +43,29 @@ public class DeviceMessageRouter {
             return;
         }
         DeviceTopic target = parsed.get();
-        try {
-            dispatch(target, payload);
-        } catch (Exception ex) {
-            log.error("could not process the {} message of {}", target.channel(), target.deviceId(), ex);
-        }
+        dispatch(target, payload);
     }
 
-    private void dispatch(DeviceTopic target, String payload) throws Exception {
+    private void dispatch(DeviceTopic target, String payload) {
         String deviceId = target.deviceId();
+        Object message;
+        try {
+            message = switch (target.channel()) {
+                case SCAN -> mapper.readValue(payload, ScanMessage.class);
+                case ACKS -> mapper.readValue(payload, AckMessage.class);
+                case EVENTS -> mapper.readValue(payload, EventMessage.class);
+                case STATUS -> mapper.readValue(payload, StatusMessage.class);
+                case COMMANDS -> null;
+            };
+        } catch (JsonProcessingException ex) {
+            log.warn("invalid {} message from {}", target.channel(), deviceId);
+            return;
+        }
         switch (target.channel()) {
-            case SCAN -> scans.handle(deviceId, mapper.readValue(payload, ScanMessage.class));
-            case ACKS -> commands.onAck(mapper.readValue(payload, AckMessage.class));
-            case EVENTS -> events.handle(deviceId, mapper.readValue(payload, EventMessage.class));
-            case STATUS -> statuses.handle(deviceId, mapper.readValue(payload, StatusMessage.class));
+            case SCAN -> scans.handle(deviceId, (ScanMessage) message);
+            case ACKS -> commands.onAck(deviceId, (AckMessage) message);
+            case EVENTS -> events.handle(deviceId, (EventMessage) message);
+            case STATUS -> statuses.handle(deviceId, (StatusMessage) message);
             case COMMANDS -> log.debug("own command message ignored");
         }
     }

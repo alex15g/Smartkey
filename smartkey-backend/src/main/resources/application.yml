@@ -19,6 +19,10 @@ management:
       exposure:
         include: health,info
 
+logging:
+  level:
+    org.springframework.web.servlet.mvc.method.annotation: INFO
+
 smartkey:
   security:
     jwt:
@@ -41,7 +45,7 @@ smartkey:
     username: ${SMARTKEY_MQTT_USER:}
     password: ${SMARTKEY_MQTT_PASSWORD:}
   device:
-    unlock-ttl: 30s
+    unlock-ttl: 90s
     ack-timeout: 15s
     max-attempts: 5
     heartbeat-timeout: 90s

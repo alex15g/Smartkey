@@ -23,20 +23,26 @@ class CodeHasherTest {
     void sameInputGivesTheSameHash() {
         CodeHasher hasher = hasher(PEPPER);
 
-        assertThat(hasher.hash(cabin, "123456")).isEqualTo(hasher.hash(cabin, "123456")).hasSize(64);
+        assertThat(hasher.hash(cabin, "box-a", "123456"))
+                .isEqualTo(hasher.hash(cabin, "box-a", "123456")).hasSize(64);
     }
 
     @Test
     void differentCodeOrCabinGivesDifferentHash() {
         CodeHasher hasher = hasher(PEPPER);
 
-        assertThat(hasher.hash(cabin, "123456")).isNotEqualTo(hasher.hash(cabin, "123457"));
-        assertThat(hasher.hash(cabin, "123456")).isNotEqualTo(hasher.hash(UUID.randomUUID(), "123456"));
+        assertThat(hasher.hash(cabin, "box-a", "123456"))
+                .isNotEqualTo(hasher.hash(cabin, "box-a", "123457"));
+        assertThat(hasher.hash(cabin, "box-a", "123456"))
+                .isNotEqualTo(hasher.hash(UUID.randomUUID(), "box-a", "123456"));
+        assertThat(hasher.hash(cabin, "box-a", "123456"))
+                .isNotEqualTo(hasher.hash(cabin, "box-b", "123456"));
     }
 
     @Test
     void differentPepperGivesDifferentHash() {
-        assertThat(hasher(PEPPER).hash(cabin, "123456")).isNotEqualTo(hasher(OTHER_PEPPER).hash(cabin, "123456"));
+        assertThat(hasher(PEPPER).hash(cabin, "box-a", "123456"))
+                .isNotEqualTo(hasher(OTHER_PEPPER).hash(cabin, "box-a", "123456"));
     }
 
     @Test

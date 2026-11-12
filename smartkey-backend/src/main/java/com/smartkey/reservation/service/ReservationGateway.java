@@ -1,7 +1,9 @@
 package com.smartkey.reservation.service;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
+import com.smartkey.reservation.domain.ReservationStatus;
 
 //what other modules are allowed to ask from the reservation module
 public interface ReservationGateway {
@@ -9,9 +11,20 @@ public interface ReservationGateway {
     //throws not found when the reservation belongs to another owner
     ReservationView viewForOwner(UUID reservationId, UUID ownerId);
 
-    //the key left the box: the confirmed stay that is running at that moment starts, false when there is none
-    boolean markCheckedIn(UUID cabinId, Instant at);
+    UUID cabinIdForOwner(UUID reservationId, UUID ownerId);
 
-    //the key is back: the latest running or overdue stay of the cabin ends, false when there is none
-    boolean markCheckedOut(UUID cabinId);
+    ReservationView viewForOwnerForUpdate(UUID reservationId, UUID ownerId);
+
+    //locks the reservation while reading its status for physical access
+    ReservationStatus statusForAccess(UUID reservationId);
+
+    //locks the reservation candidate before the slot is locked
+    Optional<UUID> lockCheckInCandidate(UUID cabinId, Instant at);
+
+    //locks the reservation candidate before the slot is locked
+    Optional<UUID> lockCheckOutCandidate(UUID cabinId);
+
+    boolean markCheckedInReservation(UUID reservationId);
+
+    boolean markCheckedOutReservation(UUID reservationId);
 }

@@ -52,6 +52,9 @@ public class DeviceCommand {
     @Column(name = "sent_at")
     private Instant sentAt;
 
+    @Column(name = "last_publish_attempt_at")
+    private Instant lastPublishAttemptAt;
+
     @Column(name = "acked_at")
     private Instant ackedAt;
 
@@ -76,23 +79,23 @@ public class DeviceCommand {
         return !expiresAt.isAfter(now);
     }
 
-    public void markSent(Instant now) {
+    public void markPublishAttempt(Instant now) {
         this.status = CommandStatus.SENT;
         this.attempts++;
-        this.sentAt = now;
+        this.lastPublishAttemptAt = now;
     }
 
-    //the broker did not take the message, it stays pending until the attempts are used
-    public void publishFailed(int maxAttempts) {
-        this.attempts++;
-        if (attempts >= maxAttempts) {
-            this.status = CommandStatus.FAILED;
-        }
+    public void markPublished(Instant now) {
+        this.sentAt = now;
     }
 
     //no ack in time, try again or give up
     public void requeue(int maxAttempts) {
         this.status = attempts >= maxAttempts ? CommandStatus.FAILED : CommandStatus.PENDING;
+    }
+
+    public void fail() {
+        this.status = CommandStatus.FAILED;
     }
 
     public void acknowledge(Instant now) {
@@ -155,6 +158,10 @@ public class DeviceCommand {
 
     public Instant getSentAt() {
         return sentAt;
+    }
+
+    public Instant getLastPublishAttemptAt() {
+        return lastPublishAttemptAt;
     }
 
     public Instant getAckedAt() {

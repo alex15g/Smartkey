@@ -16,4 +16,7 @@ public interface CabinGateway {
 
     //locks the cabin row for the caller transaction, used to serialize access scans
     void lockActive(UUID cabinId);
+
+    //locks an existing cabin row without requiring it to be active
+    void lockForUpdate(UUID cabinId);
 }

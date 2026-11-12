@@ -55,6 +55,9 @@ Authorization: Bearer {{loginOwnerA.response.body.$.accessToken}}
 
 ### 6. Issue access code
 # @name issueAccessCode
+#confirmed returns both arrivalCode and departureCode
+#checked_in returns arrivalCode as null and departureCode
+#overdue returns arrivalCode as null and departureCode only before departureUntil
 POST {{baseUrl}}/api/reservations/{{reservationId}}/access-code
 Authorization: Bearer {{loginOwnerA.response.body.$.accessToken}}
 
@@ -67,7 +70,7 @@ Content-Type: application/json
 
 {
   "cabinId": "{{cabinId}}",
-  "code": "{{issueAccessCode.response.body.$.code}}"
+  "code": "{{issueAccessCode.response.body.$.arrivalCode}}"
 }
 
 
@@ -78,7 +81,7 @@ Content-Type: application/json
 
 {
   "cabinId": "{{cabinId}}",
-  "code": "{{issueAccessCode.response.body.$.code}}"
+  "code": "{{issueAccessCode.response.body.$.arrivalCode}}"
 }
 
 
@@ -89,5 +92,5 @@ Content-Type: application/json
 
 {
   "cabinId": "{{cabinId}}",
-  "code": "{{issueAccessCode.response.body.$.code}}"
+  "code": "{{issueAccessCode.response.body.$.arrivalCode}}"
 }

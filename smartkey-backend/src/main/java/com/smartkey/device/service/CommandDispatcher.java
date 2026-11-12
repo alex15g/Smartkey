@@ -3,10 +3,14 @@ package com.smartkey.device.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,33 +32,53 @@ public class CommandDispatcher {
     private final DeviceEventRecorder recorder;
     private final DeviceProperties properties;
     private final Clock clock;
+    private final TransactionTemplate transactionTemplate;
 
     public CommandDispatcher(DeviceCommandRepository commands, KeyBoxRepository boxes, CommandPublisher publisher,
-                             DeviceEventRecorder recorder, DeviceProperties properties, Clock clock) {
+                             DeviceEventRecorder recorder, DeviceProperties properties, Clock clock,
+                             PlatformTransactionManager transactionManager) {
         this.commands = commands;
         this.boxes = boxes;
         this.publisher = publisher;
         this.recorder = recorder;
         this.properties = properties;
         this.clock = clock;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     //own transaction, it also runs right after the commit of the scan
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int dispatchPending() {
-        Instant now = clock.instant();
-        List<DeviceCommand> batch = commands.lockPending(properties.dispatchBatch());
         int sent = 0;
-        for (DeviceCommand command : batch) {
-            if (command.isExpiredAt(now)) {
-                command.expire();
-                continue;
-            }
-            if (publish(command, now)) {
-                sent++;
-            }
+        int handled = 0;
+        while (handled < properties.dispatchBatch()) {
+            Optional<PublishAttempt> attempt = claimNext();
+            if (attempt.isEmpty()) break;
+            handled++;
+            if (publish(attempt.get())) sent++;
         }
         return sent;
+    }
+
+    private Optional<PublishAttempt> claimNext() {
+        return transactionTemplate.execute(status -> {
+            List<DeviceCommand> pending = commands.lockPending(1);
+            if (pending.isEmpty()) return Optional.empty();
+            DeviceCommand command = pending.get(0);
+            Instant now = clock.instant();
+            if (command.isExpiredAt(now)) {
+                command.expire();
+                return Optional.of(PublishAttempt.skipped());
+            }
+            if (command.getAttempts() >= properties.maxAttempts()) {
+                command.fail();
+                reportFailure(command);
+                return Optional.of(PublishAttempt.skipped());
+            }
+            command.markPublishAttempt(now);
+            return Optional.of(new PublishAttempt(command.getId(), command.getDeviceId(), command.getPayload(),
+                    command.getExpiresAt()));
+        });
     }
 
     //sent commands without ack go back in the queue, or fail when the attempts are used
@@ -63,6 +87,11 @@ public class CommandDispatcher {
         Instant now = clock.instant();
         List<DeviceCommand> waiting = commands.lockSentBefore(now.minus(properties.ackTimeout()), properties.dispatchBatch());
         for (DeviceCommand command : waiting) {
+            if (command.getAttempts() >= properties.maxAttempts()) {
+                command.fail();
+                reportFailure(command);
+                continue;
+            }
             if (command.isExpiredAt(now)) {
                 command.expire();
                 continue;
@@ -75,18 +104,27 @@ public class CommandDispatcher {
         return waiting.size();
     }
 
-    private boolean publish(DeviceCommand command, Instant now) {
-        try {
-            publisher.publish(Topics.commands(command.getDeviceId()), command.getPayload());
-            command.markSent(now);
-            return true;
-        } catch (PublishFailedException ex) {
-            log.warn("command {} not published: {}", command.getId(), ex.getMessage());
-            command.publishFailed(properties.maxAttempts());
-            if (command.isTerminal()) {
-                reportFailure(command);
-            }
+    private boolean publish(PublishAttempt attempt) {
+        if (attempt.id() == null) return false;
+        if (!attempt.expiresAt().isAfter(clock.instant())) {
+            transactionTemplate.executeWithoutResult(status -> commands.findById(attempt.id())
+                    .filter(command -> !command.isTerminal()).ifPresent(DeviceCommand::expire));
             return false;
+        }
+        try {
+            publisher.publish(Topics.commands(attempt.deviceId()), attempt.payload());
+            transactionTemplate.executeWithoutResult(status -> commands.findById(attempt.id())
+                    .ifPresent(command -> command.markPublished(clock.instant())));
+            return true;
+        } catch (RuntimeException ex) {
+            log.warn("command publish result is uncertain for {}", attempt.id());
+            return false;
+        }
+    }
+
+    private record PublishAttempt(java.util.UUID id, String deviceId, String payload, Instant expiresAt) {
+        private static PublishAttempt skipped() {
+            return new PublishAttempt(null, null, null, null);
         }
     }
 

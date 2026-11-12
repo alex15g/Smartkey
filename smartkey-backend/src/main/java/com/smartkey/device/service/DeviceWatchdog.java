@@ -31,7 +31,7 @@ public class DeviceWatchdog {
     @Transactional
     public int markSilentOffline() {
         Instant now = clock.instant();
-        List<KeyBox> silent = boxes.findOnlineSilentSince(now.minus(properties.heartbeatTimeout()));
+        List<KeyBox> silent = boxes.lockOnlineSilentSince(now.minus(properties.heartbeatTimeout()));
         for (KeyBox box : silent) {
             box.markOffline();
             recorder.record(box, null, EventType.DEVICE_OFFLINE, now, "no heartbeat since " + box.getLastSeenAt());

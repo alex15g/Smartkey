@@ -25,4 +25,12 @@ public interface KeyBoxRepository extends JpaRepository<KeyBox, UUID> {
             where b.online = true and (b.lastSeenAt is null or b.lastSeenAt < :before)
             """)
     List<KeyBox> findOnlineSilentSince(@Param("before") Instant before);
+
+    @Query(value = """
+            select * from key_boxes
+            where online = true and (last_seen_at is null or last_seen_at < :before)
+            order by last_seen_at nulls first
+            for update skip locked
+            """, nativeQuery = true)
+    List<KeyBox> lockOnlineSilentSince(@Param("before") Instant before);
 }
