@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,20 +22,22 @@ import com.smartkey.shared.error.ConflictException;
 import com.smartkey.shared.error.NotFoundException;
 
 @Service
-public class ReservationService {
+public class ReservationService implements ReservationGateway {
 
     private static final String OVERLAP_MESSAGE = "the cabin is already booked in this period";
 
     private final ReservationRepository reservations;
     private final CabinGateway cabins;
     private final PricingGateway pricing;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     public ReservationService(ReservationRepository reservations, CabinGateway cabins,
-                              PricingGateway pricing, Clock clock) {
+                              PricingGateway pricing, ApplicationEventPublisher events, Clock clock) {
         this.reservations = reservations;
         this.cabins = cabins;
         this.pricing = pricing;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -73,16 +76,12 @@ public class ReservationService {
     // Administrative HTTP endpoints use the owner-scoped variants below.
     @Transactional
     public Reservation cancel(UUID id) {
-        Reservation reservation = get(id);
-        reservation.cancel();
-        return reservation;
+        return cancelAndNotify(get(id));
     }
 
     @Transactional
     public Reservation cancelForOwner(UUID id, UUID ownerId) {
-        Reservation reservation = getForOwner(id, ownerId);
-        reservation.cancel();
-        return reservation;
+        return cancelAndNotify(getForOwner(id, ownerId));
     }
 
     @Transactional(readOnly = true)
@@ -108,6 +107,28 @@ public class ReservationService {
     public List<Reservation> findInRangeForOwner(UUID cabinId, Instant from, Instant to, UUID ownerId) {
         StayPeriod range = new StayPeriod(from, to);
         return reservations.findOwnedInRange(cabinId, ownerId, range.checkIn(), range.checkOut());
+    }
+
+    @Transactional
+    public Reservation confirmForOwner(UUID id, UUID ownerId) {
+        Reservation reservation = getForOwner(id, ownerId);
+        reservation.confirm();
+        return reservation;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReservationView viewForOwner(UUID id, UUID ownerId) {
+        Reservation reservation = getForOwner(id, ownerId);
+        return new ReservationView(reservation.getId(), reservation.getCabinId(), reservation.getStatus(),
+                reservation.getCheckInAt(), reservation.getCheckOutAt());
+    }
+
+    //other modules (access codes) react to the event inside the same transaction
+    private Reservation cancelAndNotify(Reservation reservation) {
+        reservation.cancel();
+        events.publishEvent(new ReservationCancelledEvent(reservation.getId(), reservation.getCabinId()));
+        return reservation;
     }
 
     private boolean isTaken(UUID cabinId, StayPeriod stay) {

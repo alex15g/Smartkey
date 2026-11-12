@@ -95,6 +95,12 @@ public class CabinService implements CabinGateway {
         cabins.findByIdAndPropertyOwnerId(cabinId, ownerId).orElseThrow(() -> notFound(cabinId));
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockActive(UUID cabinId) {
+        requireActiveForBooking(cabinId);
+    }
+
     private NotFoundException notFound(UUID id) {
         return new NotFoundException("cabin not found: " + id);
     }

@@ -13,4 +13,7 @@ public interface CabinGateway {
 
     //throws not found when the cabin does not exist or belongs to someone else
     void requireOwnedBy(UUID cabinId, UUID ownerId);
+
+    //locks the cabin row for the caller transaction, used to serialize access scans
+    void lockActive(UUID cabinId);
 }

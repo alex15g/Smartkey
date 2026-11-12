@@ -1,0 +1,56 @@
+package com.smartkey.access.service;
+
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.UUID;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+import org.springframework.stereotype.Component;
+
+import com.smartkey.access.config.AccessProperties;
+
+//hmac with a secret pepper, a stolen database does not reveal the codes
+//the cabin id is part of the input, so the same code hashes differently per cabin
+@Component
+public class CodeHasher {
+
+    private static final String ALGORITHM = "HmacSHA256";
+    private static final int MIN_PEPPER_BYTES = 32;
+
+    private final SecretKeySpec key;
+
+    public CodeHasher(AccessProperties properties) {
+        this.key = new SecretKeySpec(decodePepper(properties.pepper()), ALGORITHM);
+    }
+
+    public String hash(UUID cabinId, String code) {
+        try {
+            Mac mac = Mac.getInstance(ALGORITHM);
+            mac.init(key);
+            byte[] digest = mac.doFinal((cabinId + ":" + code).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (GeneralSecurityException ex) {
+            throw new IllegalStateException("hmac is not available", ex);
+        }
+    }
+
+    private byte[] decodePepper(String base64) {
+        if (base64 == null || base64.isBlank()) {
+            throw new IllegalStateException("SMARTKEY_ACCESS_PEPPER is not set");
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(base64);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException("SMARTKEY_ACCESS_PEPPER must be valid base64", ex);
+        }
+        if (bytes.length < MIN_PEPPER_BYTES) {
+            throw new IllegalStateException("SMARTKEY_ACCESS_PEPPER must decode to at least 32 bytes");
+        }
+        return bytes;
+    }
+}

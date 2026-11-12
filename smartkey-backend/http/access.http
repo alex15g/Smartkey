@@ -1,0 +1,93 @@
+@baseUrl = http://localhost:8080
+@deviceKey = {{$dotenv SMARTKEY_DEVICE_KEY}}
+@cabinId = {{createTestCabin.response.body.$.id}}
+@reservationId = {{createTestReservation.response.body.$.id}}
+
+
+### 1. Login Owner A
+# @name loginOwnerA
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{$dotenv SMARTKEY_OWNER_A_EMAIL}}",
+  "password": "{{$dotenv SMARTKEY_OWNER_A_PASSWORD}}"
+}
+
+
+### 2. List cabins
+GET {{baseUrl}}/api/cabins
+Authorization: Bearer {{loginOwnerA.response.body.$.accessToken}}
+
+
+### 3. Create fresh test cabin
+# @name createTestCabin
+POST {{baseUrl}}/api/cabins
+Authorization: Bearer {{loginOwnerA.response.body.$.accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Cabana test access 12 nov",
+  "description": "cabana pentru testarea codurilor de acces",
+  "capacity": 4
+}
+
+
+### 4. Create reservation for today
+# @name createTestReservation
+POST {{baseUrl}}/api/reservations
+Content-Type: application/json
+
+{
+  "cabinId": "{{cabinId}}",
+  "guestName": "Ion Popescu",
+  "guestEmail": "access-test@example.com",
+  "guestCount": 2,
+  "checkIn": "2026-11-12T00:00:00Z",
+  "checkOut": "2026-11-13T12:00:00Z"
+}
+
+
+### 5. Confirm reservation
+POST {{baseUrl}}/api/reservations/{{reservationId}}/confirm
+Authorization: Bearer {{loginOwnerA.response.body.$.accessToken}}
+
+
+### 6. Issue access code
+# @name issueAccessCode
+POST {{baseUrl}}/api/reservations/{{reservationId}}/access-code
+Authorization: Bearer {{loginOwnerA.response.body.$.accessToken}}
+
+
+### 7. Verify code - first arrival attempt
+# @name verifyArrival
+POST {{baseUrl}}/api/device/access/verify
+X-Device-Key: {{deviceKey}}
+Content-Type: application/json
+
+{
+  "cabinId": "{{cabinId}}",
+  "code": "{{issueAccessCode.response.body.$.code}}"
+}
+
+
+### 8. Verify same code again - should be denied
+POST {{baseUrl}}/api/device/access/verify
+X-Device-Key: {{deviceKey}}
+Content-Type: application/json
+
+{
+  "cabinId": "{{cabinId}}",
+  "code": "{{issueAccessCode.response.body.$.code}}"
+}
+
+
+### 9. Verify with incorrect device key - should return 401
+POST {{baseUrl}}/api/device/access/verify
+X-Device-Key: cheie-gresita
+Content-Type: application/json
+
+{
+  "cabinId": "{{cabinId}}",
+  "code": "{{issueAccessCode.response.body.$.code}}"
+}

@@ -26,3 +26,10 @@ smartkey:
       secret: ${SMARTKEY_JWT_SECRET:}
       access-token-ttl: ${SMARTKEY_ACCESS_TOKEN_TTL:PT15M}
     refresh-token-ttl: ${SMARTKEY_REFRESH_TOKEN_TTL:P30D}
+  access:
+    #base64 secret with at least 32 bytes, used to hash the access codes
+    pepper: ${SMARTKEY_ACCESS_PEPPER:}
+    #shared key of the key box until each box has its own identity
+    device-key: ${SMARTKEY_DEVICE_KEY:}
+    max-failed-attempts: ${SMARTKEY_ACCESS_MAX_FAILED:5}
+    lockout-window: ${SMARTKEY_ACCESS_LOCKOUT:10m}

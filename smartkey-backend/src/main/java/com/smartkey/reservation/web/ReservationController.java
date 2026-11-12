@@ -51,6 +51,11 @@ public class ReservationController {
         return ReservationResponse.from(service.getForOwner(id, ownerId(jwt)));
     }
 
+    @PostMapping("/{id}/confirm")
+    public ReservationResponse confirm(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        return ReservationResponse.from(service.confirmForOwner(id, ownerId(jwt)));
+    }
+
     @PostMapping("/{id}/cancel")
     public ReservationResponse cancel(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
         return ReservationResponse.from(service.cancelForOwner(id, ownerId(jwt)));

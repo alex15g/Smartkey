@@ -3,3 +3,7 @@ smartkey:
   security:
     jwt:
       secret: c21hcnRrZXktdGVzdC1zZWNyZXQtZm9yLWp1bml0LXRlc3RzLTIwMjY=
+  access:
+    #test only values
+    pepper: c21hcnRrZXktdGVzdC1wZXBwZXItZm9yLWFjY2Vzcy1jb2RlLXRlc3RzLTIwMjY=
+    device-key: test-device-key
