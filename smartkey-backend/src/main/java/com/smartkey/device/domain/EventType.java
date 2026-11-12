@@ -7,6 +7,7 @@ public enum EventType {
     KEY_REMOVED,
     KEY_RETURNED,
     SCAN_REJECTED,
+    SCAN_ACCEPTED,
     TAMPER,
     POWER_LOST,
     POWER_RESTORED,
@@ -16,12 +17,15 @@ public enum EventType {
     UNAUTHORIZED_DOOR_OPEN,
     DEVICE_ONLINE,
     DEVICE_OFFLINE,
-    COMMAND_FAILED;
+    COMMAND_FAILED,
+    ACCESS_LOCKED_OUT,
+    KEY_NOT_RETURNED;
 
     //events that the owner must hear about
     public boolean isAlert() {
         return switch (this) {
-            case TAMPER, POWER_LOST, BATTERY_LOW, UNAUTHORIZED_DOOR_OPEN, DEVICE_OFFLINE, COMMAND_FAILED -> true;
+            case TAMPER, POWER_LOST, BATTERY_LOW, UNAUTHORIZED_DOOR_OPEN, DEVICE_OFFLINE, COMMAND_FAILED,
+                    ACCESS_LOCKED_OUT, KEY_NOT_RETURNED -> true;
             default -> false;
         };
     }

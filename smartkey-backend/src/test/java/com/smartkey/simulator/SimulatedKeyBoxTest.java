@@ -3,6 +3,8 @@ package com.smartkey.simulator;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -38,14 +40,51 @@ class SimulatedKeyBoxTest {
     @Test
     void expiredCommandIsRejectedAndNeverExecuted() throws Exception {
         List<String> acknowledgements = new ArrayList<>();
+        Instant now = Instant.parse("2026-11-12T10:00:00Z");
         SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null),
-                transport(acknowledgements));
+                transport(acknowledgements), Clock.fixed(now, ZoneOffset.UTC));
 
-        box.onCommand(command("command-2", "UNLOCK", Instant.now()));
+        box.onCommand(command("command-2", "UNLOCK", now));
 
         assertThat(field(acknowledgements.get(0), "status")).isEqualTo("REJECTED");
         assertThat(field(acknowledgements.get(0), "reason")).isEqualTo("expired");
         assertThat(box.describe()).contains("unlockedSlots=[]");
+        box.stop();
+    }
+
+    @Test
+    void physicalEventsAreBufferedDuringCrashAndSentAfterReconnect() throws Exception {
+        RecordingTransport transport = new RecordingTransport();
+        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null),
+                transport);
+        box.connect();
+        transport.messages.clear();
+
+        box.crash();
+        box.boxEvent("TAMPER", "cover opened");
+
+        assertThat(transport.messages).isEmpty();
+        box.connect();
+
+        assertThat(transport.messages).anySatisfy(message -> {
+            assertThat(message).contains("/events").contains("TAMPER").contains("cover opened");
+        });
+        box.stop();
+    }
+
+    @Test
+    void statusAndModeEventsIncludeTheCurrentDeviceState() throws Exception {
+        RecordingTransport transport = new RecordingTransport();
+        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null),
+                transport);
+        box.connect();
+        assertThat(transport.messages).anySatisfy(message ->
+                assertThat(message).contains("/status").contains("sim-1.0.0"));
+
+        box.changeMode("DEGRADED");
+        assertThat(box.describe()).contains("mode=DEGRADED");
+        assertThat(transport.messages).anySatisfy(message ->
+                assertThat(message).contains("/events").contains("MODE_CHANGED").contains("DEGRADED"));
         box.stop();
     }
 
@@ -76,6 +115,34 @@ class SimulatedKeyBoxTest {
                 return true;
             }
         };
+    }
+
+    private static class RecordingTransport implements SimulatorTransport {
+        private final List<String> messages = new ArrayList<>();
+        private Consumer<String> handler;
+
+        @Override
+        public void connect() {
+        }
+
+        @Override
+        public void crash() {
+        }
+
+        @Override
+        public void publish(String topic, String payload, boolean retained) {
+            messages.add(topic + " " + payload);
+        }
+
+        @Override
+        public void onCommand(Consumer<String> handler) {
+            this.handler = handler;
+        }
+
+        @Override
+        public boolean isConnected() {
+            return true;
+        }
     }
 
     private String command(String id, String type, Instant expiresAt) {

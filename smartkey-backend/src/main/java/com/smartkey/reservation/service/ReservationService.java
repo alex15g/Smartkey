@@ -23,6 +23,7 @@ import com.smartkey.reservation.domain.StayPeriod;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.shared.error.ConflictException;
 import com.smartkey.shared.error.NotFoundException;
+import com.smartkey.shared.idempotency.IdempotencyService;
 
 @Service
 public class ReservationService implements ReservationGateway {
@@ -36,14 +37,17 @@ public class ReservationService implements ReservationGateway {
     private final PricingGateway pricing;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final IdempotencyService idempotency;
 
     public ReservationService(ReservationRepository reservations, CabinGateway cabins,
-                              PricingGateway pricing, ApplicationEventPublisher events, Clock clock) {
+                              PricingGateway pricing, ApplicationEventPublisher events, Clock clock,
+                              IdempotencyService idempotency) {
         this.reservations = reservations;
         this.cabins = cabins;
         this.pricing = pricing;
         this.events = events;
         this.clock = clock;
+        this.idempotency = idempotency;
     }
 
     @Transactional
@@ -54,10 +58,43 @@ public class ReservationService implements ReservationGateway {
     }
 
     @Transactional
+    public Reservation create(CreateReservationCommand command, String idempotencyKey, String scope) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return create(command);
+        }
+        String fingerprint = idempotency.fingerprint(command);
+        var previous = idempotency.begin("reservation-create", scope, idempotencyKey, fingerprint);
+        if (previous.isPresent()) {
+            return get(previous.get());
+        }
+        CabinView cabin = cabins.requireActiveForBooking(command.cabinId());
+        Reservation created = createAfterCabinLock(command, cabin);
+        idempotency.complete("reservation-create", scope, idempotencyKey, created.getId());
+        return created;
+    }
+
+    @Transactional
     public Reservation createManualForOwner(CreateReservationCommand command, UUID ownerId) {
         // Owner-portal booking validates ownership and locks the cabin in one query.
         CabinView cabin = cabins.requireActiveForBooking(command.cabinId(), ownerId);
         return createAfterCabinLock(command, cabin);
+    }
+
+    @Transactional
+    public Reservation createManualForOwner(CreateReservationCommand command, UUID ownerId,
+                                            String idempotencyKey, String scope) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return createManualForOwner(command, ownerId);
+        }
+        String fingerprint = idempotency.fingerprint(command);
+        var previous = idempotency.begin("reservation-create", scope, idempotencyKey, fingerprint);
+        if (previous.isPresent()) {
+            return get(previous.get());
+        }
+        CabinView cabin = cabins.requireActiveForBooking(command.cabinId(), ownerId);
+        Reservation created = createAfterCabinLock(command, cabin);
+        idempotency.complete("reservation-create", scope, idempotencyKey, created.getId());
+        return created;
     }
 
     private Reservation createAfterCabinLock(CreateReservationCommand command, CabinView cabin) {
@@ -219,7 +256,10 @@ public class ReservationService implements ReservationGateway {
     @Transactional
     public int markOverdue(Instant threshold) {
         List<Reservation> late = reservations.lockOverdueBefore(threshold);
-        late.forEach(Reservation::markOverdue);
+        late.forEach(reservation -> {
+            reservation.markOverdue();
+            events.publishEvent(new ReservationOverdueEvent(reservation.getId(), reservation.getCabinId()));
+        });
         return late.size();
     }
 

@@ -13,6 +13,10 @@ import org.springframework.data.repository.query.Param;
 
 public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, UUID> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from DeviceCommand c where c.id = :id")
+    java.util.Optional<DeviceCommand> findByIdForUpdate(@Param("id") UUID id);
+
     //skip locked: two servers never take the same command
     @Query(value = """
             select * from device_commands

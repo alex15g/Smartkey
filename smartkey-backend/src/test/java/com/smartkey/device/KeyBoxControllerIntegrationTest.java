@@ -10,10 +10,14 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import com.fasterxml.jackson.databind.JsonNode;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.MvcResult;
 
 class KeyBoxControllerIntegrationTest extends DeviceTestSupport {
 
@@ -117,6 +121,28 @@ class KeyBoxControllerIntegrationTest extends DeviceTestSupport {
     @Test
     void endpointsNeedALogin() throws Exception {
         mvc.perform(get("/api/key-boxes")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void eventHistoryUsesKeysetCursorAndAlertsHaveTheirOwnEndpoint() throws Exception {
+        Setup setup = setupAroundNow();
+        sendEvent(setup, com.smartkey.device.domain.EventType.TAMPER, 1, Instant.now().minus(2, ChronoUnit.SECONDS));
+        sendEvent(setup, com.smartkey.device.domain.EventType.TAMPER, 1, Instant.now().minus(1, ChronoUnit.SECONDS));
+
+        MvcResult firstPage = mvc.perform(get("/api/key-boxes/" + setup.keyBoxId() + "/events")
+                        .header("Authorization", "Bearer " + setup.token()).param("limit", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(1))).andReturn();
+        JsonNode event = objectMapper.readTree(firstPage.getResponse().getContentAsString()).get(0);
+        mvc.perform(get("/api/key-boxes/" + setup.keyBoxId() + "/events")
+                        .header("Authorization", "Bearer " + setup.token()).param("limit", "1")
+                        .param("beforeAt", event.get("occurredAt").asText())
+                        .param("beforeId", event.get("eventId").asText()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].eventId").value(org.hamcrest.Matchers.not(event.get("eventId").asText())));
+
+        mvc.perform(get("/api/key-boxes/" + setup.keyBoxId() + "/alerts")
+                        .header("Authorization", "Bearer " + setup.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].type").value("TAMPER"));
     }
 
     private ResultActions postBox(String token, String deviceId) throws Exception {

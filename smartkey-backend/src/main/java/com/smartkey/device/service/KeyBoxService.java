@@ -1,6 +1,7 @@
 package com.smartkey.device.service;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
@@ -22,6 +23,8 @@ import com.smartkey.device.domain.Slot;
 import com.smartkey.device.domain.SlotRepository;
 import com.smartkey.shared.error.ConflictException;
 import com.smartkey.shared.error.NotFoundException;
+import com.smartkey.shared.error.BusinessRuleException;
+import com.smartkey.device.domain.EventType;
 
 //what the owner does with the boxes: register, assign cabins to slots, look at the history
 @Service
@@ -92,6 +95,23 @@ public class KeyBoxService {
     public List<DeviceEvent> events(UUID ownerId, UUID keyBoxId, int limit) {
         requireOwned(keyBoxId, ownerId);
         return events.findByKeyBoxIdOrderByOccurredAtDesc(keyBoxId, PageRequest.of(0, clamp(limit)));
+    }
+
+    @Transactional(readOnly = true)
+    public List<DeviceEvent> events(UUID ownerId, UUID keyBoxId, int limit, Instant beforeAt,
+                                    UUID beforeId, boolean alertsOnly) {
+        requireOwned(keyBoxId, ownerId);
+        if ((beforeAt == null) != (beforeId == null)) {
+            throw new BusinessRuleException("beforeAt and beforeId must be provided together");
+        }
+        var pageable = PageRequest.of(0, clamp(limit));
+        if (alertsOnly) {
+            var alertTypes = java.util.Arrays.stream(EventType.values()).filter(EventType::isAlert).toList();
+            return beforeAt == null ? events.findAlerts(keyBoxId, alertTypes, pageable)
+                    : events.findAlertsBefore(keyBoxId, alertTypes, beforeAt, beforeId, pageable);
+        }
+        return beforeAt == null ? events.findByKeyBoxIdOrderByOccurredAtDescIdDesc(keyBoxId, pageable)
+                : events.findPageBefore(keyBoxId, beforeAt, beforeId, pageable);
     }
 
     @Transactional(readOnly = true)

@@ -39,4 +39,9 @@ public class DeviceScheduler {
     public void cleanup() {
         cleanup.purge();
     }
+
+    @Scheduled(fixedDelayString = "PT5M", initialDelayString = "PT1M")
+    public void cleanupRateLimits() {
+        cleanup.purgeExpiredRateLimits();
+    }
 }

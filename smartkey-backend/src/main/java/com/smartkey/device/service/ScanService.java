@@ -17,6 +17,9 @@ import com.smartkey.device.domain.KeyBoxRepository;
 import com.smartkey.device.domain.Slot;
 import com.smartkey.device.domain.SlotRepository;
 import com.smartkey.device.protocol.ScanMessage;
+import com.smartkey.security.ratelimit.RateLimitProperties;
+import com.smartkey.security.ratelimit.RateLimitService;
+import com.smartkey.security.ratelimit.TooManyRequestsException;
 
 //a scan becomes an unlock or a deny command, saved in the same transaction as the code consumption
 //if the transaction fails the code stays valid and no command exists
@@ -32,9 +35,12 @@ public class ScanService {
     private final CommandService commands;
     private final DeviceEventRecorder recorder;
     private final Clock clock;
+    private final RateLimitService rateLimits;
+    private final RateLimitProperties rateLimitProperties;
 
     public ScanService(MessageDeduplicator deduplicator, KeyBoxRepository boxes, SlotRepository slots,
-                       AccessGateway access, CommandService commands, DeviceEventRecorder recorder, Clock clock) {
+                       AccessGateway access, CommandService commands, DeviceEventRecorder recorder, Clock clock,
+                       RateLimitService rateLimits, RateLimitProperties rateLimitProperties) {
         this.deduplicator = deduplicator;
         this.boxes = boxes;
         this.slots = slots;
@@ -42,6 +48,8 @@ public class ScanService {
         this.commands = commands;
         this.recorder = recorder;
         this.clock = clock;
+        this.rateLimits = rateLimits;
+        this.rateLimitProperties = rateLimitProperties;
     }
 
     @Transactional
@@ -64,16 +72,32 @@ public class ScanService {
             commands.enqueueDeny(box, scan.slot(), AccessOutcome.DENIED.name());
             return;
         }
+        try {
+            rateLimits.check("access-device", deviceId,
+                    rateLimitProperties.accessPerDevice(), rateLimitProperties.window());
+            rateLimits.check("access-cabin", slot.get().getCabinId().toString(),
+                    rateLimitProperties.accessPerCabin(), rateLimitProperties.window());
+        } catch (TooManyRequestsException ex) {
+            recorder.record(box, slot.get().getSlotNumber(), EventType.ACCESS_LOCKED_OUT,
+                    scan.scannedAt(), "access rate limit exceeded");
+            commands.enqueueDeny(box, slot.get().getSlotNumber(), "LOCKED_OUT");
+            return;
+        }
         decide(box, slot.get(), scan);
     }
 
     private void decide(KeyBox box, Slot slot, ScanMessage scan) {
         AccessDecision decision = access.verify(slot.getCabinId(), scan.code());
         if (decision.outcome() == AccessOutcome.GRANTED) {
+            recorder.record(box, slot.getSlotNumber(), EventType.SCAN_ACCEPTED, scan.scannedAt(), null);
             commands.enqueueUnlock(box, slot.getSlotNumber(), decision.phase());
             return;
         }
         recorder.record(box, slot.getSlotNumber(), EventType.SCAN_REJECTED, scan.scannedAt(), decision.outcome().name());
+        if (decision.outcome() == AccessOutcome.LOCKED_OUT) {
+            recorder.record(box, slot.getSlotNumber(), EventType.ACCESS_LOCKED_OUT, scan.scannedAt(),
+                    "access temporarily locked after repeated invalid attempts");
+        }
         commands.enqueueDeny(box, slot.getSlotNumber(), decision.outcome().name());
     }
 }

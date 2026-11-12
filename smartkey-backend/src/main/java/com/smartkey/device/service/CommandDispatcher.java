@@ -117,6 +117,9 @@ public class CommandDispatcher {
                     .ifPresent(command -> command.markPublished(clock.instant())));
             return true;
         } catch (RuntimeException ex) {
+            transactionTemplate.executeWithoutResult(status -> commands.findById(attempt.id())
+                    .filter(command -> !command.isTerminal())
+                    .ifPresent(command -> command.markPublishFailure("PUBLISH_FAILED_OR_UNCERTAIN")));
             log.warn("command publish result is uncertain for {}", attempt.id());
             return false;
         }

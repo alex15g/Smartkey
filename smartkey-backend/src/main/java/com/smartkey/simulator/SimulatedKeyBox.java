@@ -1,6 +1,7 @@
 package com.smartkey.simulator;
 
 import java.time.Instant;
+import java.time.Clock;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Map;
@@ -26,6 +27,7 @@ public class SimulatedKeyBox {
 
     private final SimulatorConfig config;
     private final SimulatorTransport transport;
+    private final Clock clock;
     private final ObjectMapper mapper = new ObjectMapper();
     private final Map<String, AckResult> seenCommands = new ConcurrentHashMap<>();
     private final Set<Integer> unlocked = ConcurrentHashMap.newKeySet();
@@ -46,8 +48,13 @@ public class SimulatedKeyBox {
     }
 
     public SimulatedKeyBox(SimulatorConfig config, SimulatorTransport transport) {
+        this(config, transport, Clock.systemUTC());
+    }
+
+    public SimulatedKeyBox(SimulatorConfig config, SimulatorTransport transport, Clock clock) {
         this.config = config;
         this.transport = transport;
+        this.clock = clock;
         this.transport.onCommand(this::onCommand);
     }
 
@@ -88,7 +95,7 @@ public class SimulatedKeyBox {
         ObjectNode message = base();
         message.put("slot", slot);
         message.put("code", code);
-        message.put("scannedAt", Instant.now().toString());
+        message.put("scannedAt", clock.instant().toString());
         send(Topics.of(config.deviceId(), Channel.SCAN), message, false);
         say("scan sent for slot " + slot);
     }
@@ -179,7 +186,7 @@ public class SimulatedKeyBox {
                 ack(id, previous);
                 return;
             }
-            if (!Instant.parse(command.get("expiresAt").asText()).isAfter(Instant.now())) {
+            if (!Instant.parse(command.get("expiresAt").asText()).isAfter(clock.instant())) {
                 rememberAndAck(id, new AckResult("REJECTED", "expired"));
                 return;
             }
@@ -220,7 +227,7 @@ public class SimulatedKeyBox {
         if (result.reason() != null) {
             message.put("reason", result.reason());
         }
-        message.put("at", Instant.now().toString());
+        message.put("at", clock.instant().toString());
         send(Topics.of(config.deviceId(), Channel.ACKS), message, false);
     }
 
@@ -230,7 +237,7 @@ public class SimulatedKeyBox {
         if (slot != null) {
             message.put("slot", slot);
         }
-        message.put("occurredAt", Instant.now().toString());
+        message.put("occurredAt", clock.instant().toString());
         if (detail != null) {
             message.put("detail", detail);
         }
@@ -266,7 +273,7 @@ public class SimulatedKeyBox {
         status.put("online", true);
         status.put("firmware", FIRMWARE);
         status.put("mode", mode);
-        status.put("at", Instant.now().toString());
+        status.put("at", clock.instant().toString());
         publish(Topics.of(config.deviceId(), Channel.STATUS), status.toString(), true);
     }
 

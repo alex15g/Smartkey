@@ -117,8 +117,24 @@ Testele de integrare folosesc Testcontainers (PostgreSQL 16). Dacă ai Docker De
 - Înregistrarea publică poate crea doar rolul OWNER; clientul nu poate alege rolul.
 - Există o proprietate inițială per proprietar. Gestionarea mai multor proprietăți va fi extinsă separat.
 - Rolurile STAFF și ADMIN sunt definite pentru evoluție, dar interfața de administrare a echipei și permisiunile granulare nu sunt încă implementate.
-- Rate limiting, email verification, resetarea parolei, refresh token cookie HttpOnly și invalidarea imediată a access tokenului la logout sunt etape ulterioare.
+- Email verification, resetarea parolei, refresh token cookie HttpOnly și invalidarea imediată a access tokenului la logout sunt etape ulterioare.
 - Pentru frontend web, refresh tokenul ar trebui mutat într-un cookie `HttpOnly`, `Secure`, `SameSite`; implementarea actuală returnează tokenurile în JSON pentru API și testare.
+
+## Backend security and reliability
+
+The backend now uses PostgreSQL-backed fixed-window rate limits for login, registration, refresh, public booking and access scans. Requests over a configured limit return HTTP 429 with an RFC 9457 Problem Details body and `Retry-After`. Login limits are applied by source IP and normalized account identifier. Public booking is limited by source IP and cabin. The existing failed-access lockout remains in place.
+
+The caller address is taken from the TCP peer by default. Configure `SMARTKEY_TRUSTED_PROXIES` as a comma-separated list of proxy CIDRs before enabling proxy forwarding. `X-Forwarded-For` is ignored unless the direct peer is in that list; only the rightmost untrusted hop is used. Do not set this variable to broad networks that can also reach the application directly.
+
+Public and owner reservation creation accepts an optional `Idempotency-Key` header. A repeated key and identical request returns the same reservation resource; a changed request returns 409. Keys and request fingerprints are stored as hashes, scoped to the normalized guest email for public requests or owner identity for manual requests, and retained for 24 hours. PIN issuance intentionally does not replay a successful response because that would display one-time PINs more than once; durable, recoverable PIN delivery needs a separate security decision.
+
+Device commands use `device_commands` as the transactional outbox. Command rows commit with the business transaction; dispatch runs after commit and as a scheduled recovery path. PostgreSQL `FOR UPDATE SKIP LOCKED` claims command, overdue-reservation, and offline-device work across instances. ACK updates lock the command row, ignore duplicates, and cannot revive an expired command. See [the MQTT protocol](docs/mqtt-protocol.md) for the retry and TTL contract.
+
+Owner device history is available at `/api/key-boxes/{id}/events` with a keyset cursor (`beforeAt` and `beforeId`); `/alerts` returns alert event types. Accepted scans are recorded without the submitted PIN. OpenAPI JSON is served at `/v3/api-docs` and Swagger UI at `/swagger-ui/index.html`.
+
+GitHub Actions runs `docker compose config --quiet` and `mvn --batch-mode --no-transfer-progress clean test` on pushes and pull requests. PostgreSQL and MQTT integration tests require Docker and use isolated Testcontainers. Leave `SMARTKEY_TEST_DB_URL` unset so `PostgresTestBase` starts PostgreSQL 16; never point it at the development or manual test database.
+
+The rate-limit counters are shared through PostgreSQL rather than an in-process cache, so limits apply consistently to multiple backend instances. Subject identifiers and idempotency fingerprints use domain-separated HMAC values derived from the existing access-code pepper; no new secret is introduced. Defaults are suitable for the prototype and should be reviewed against measured traffic before a public deployment. H7 guest-data retention and legal requirements remain outside this package.
 
 ## Documentare
 

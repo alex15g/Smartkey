@@ -1,0 +1,25 @@
+name: backend-ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    env:
+      SMARTKEY_TEST_DB_URL: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+      - name: Run unit and integration tests
+        run: mvn --batch-mode --no-transfer-progress clean test

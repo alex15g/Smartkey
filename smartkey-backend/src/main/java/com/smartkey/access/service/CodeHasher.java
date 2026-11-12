@@ -28,10 +28,19 @@ public class CodeHasher {
     }
 
     public String hash(UUID cabinId, String deviceId, String code) {
+        return hashValue(cabinId + ":" + deviceId + ":" + code);
+    }
+
+    //purpose keeps private identifiers separate from access-code hashes
+    public String hashPrivateIdentifier(String purpose, String value) {
+        return hashValue("smartkey:" + purpose + ":" + value);
+    }
+
+    private String hashValue(String value) {
         try {
             Mac mac = Mac.getInstance(ALGORITHM);
             mac.init(key);
-            byte[] digest = mac.doFinal((cabinId + ":" + deviceId + ":" + code).getBytes(StandardCharsets.UTF_8));
+            byte[] digest = mac.doFinal(value.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (GeneralSecurityException ex) {
             throw new IllegalStateException("hmac is not available", ex);

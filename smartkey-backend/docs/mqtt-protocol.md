@@ -106,3 +106,14 @@ daca nu vine nimic 90 de secunde, backend-ul marcheaza cutia offline singur (o c
 ## limitari cunoscute
 - evenimentele pentru slot sosite cu `occurredAt` mai vechi decat ultimul eveniment al slotului sunt pastrate in istoric, dar nu schimba starea
 - scanarea pentru o cabana dezactivata nu primeste raspuns (se logheaza eroarea), cutia afiseaza "fara raspuns" dupa timeout
+
+## completari de fiabilitate backend
+
+- Backend-ul persistă comanda în `device_commands` în tranzacția de business și încearcă prima publicare după commit. Polling-ul periodic recuperează rândurile `PENDING` rămase după restart.
+- Claim-urile pentru comenzi, dispozitive offline și rezervări overdue folosesc blocări de rând `FOR UPDATE SKIP LOCKED`. PostgreSQL este mecanismul comun de coordonare; nu este necesar un serviciu Redis pentru aceste joburi.
+- La fiecare apel început către publisher, `attempts` crește înainte de apel. Rezultatul incert al publicării rămâne `SENT` până la ACK timeout; dispatcherul reîncearcă după intervalul configurat. După cinci transmiteri și expirarea timeout-ului ultimei încercări, comanda devine `FAILED`. Expirarea absolută la `createdAt + 90s` are prioritate și produce `EXPIRED`.
+- Categoria `PUBLISH_FAILED_OR_UNCERTAIN` se persistă pe comandă fără mesajul brut al excepției; mesajul brut nu este necesar pentru diagnostic și poate conține informații sensibile.
+- Handler-ul ACK blochează comanda. ACK-urile duplicate sau terminale nu schimbă rezultatul; un ACK sosit după `expiresAt` nu poate marca o comandă expirată ca reușită.
+- JSON-ul invalid permanent este jurnalizat fără includerea payload-ului și confirmat, ca brokerul să nu retransmită la nesfârșit un mesaj imposibil de procesat. O eroare tranzitorie în persistență propagă excepția la callback, deci mesajul QoS 1 nu este confirmat și brokerul îl poate livra din nou.
+- Simulatorul păstrează evenimentele cât timp procesul rulează fără legătură și le trimite la reconnect. Coada este în memorie: o terminare reală a procesului pierde evenimentele nepublicate; aceasta rămâne limitare până la simularea persistenței firmware-ului.
+- CI-ul rulează testele PostgreSQL 16 și Mosquitto prin Testcontainers; niciun test nu folosește brokerul sau baza PostgreSQL din Compose.

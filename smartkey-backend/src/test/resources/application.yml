@@ -1,5 +1,18 @@
 # Deterministic test-only JWT secret. Never use outside automated tests.
 smartkey:
+  rate-limit:
+    window: 1m
+    login-per-ip: 100000
+    login-per-account: 100000
+    register-per-ip: 100000
+    refresh-per-ip: 100000
+    refresh-per-token: 100000
+    booking-per-ip: 100000
+    booking-per-cabin: 100000
+    access-per-device: 100000
+    access-per-ip: 100000
+    access-per-cabin: 100000
+    trusted-proxies: ""
   security:
     jwt:
       secret: c21hcnRrZXktdGVzdC1zZWNyZXQtZm9yLWp1bml0LXRlc3RzLTIwMjY=

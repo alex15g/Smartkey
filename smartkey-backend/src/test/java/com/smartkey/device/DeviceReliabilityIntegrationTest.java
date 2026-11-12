@@ -87,6 +87,35 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
     }
 
     @Test
+    void duplicateAndLateAcksCannotReviveOrChangeACommand() throws Exception {
+        Setup setup = setupAroundNow();
+        scan(setup, issueCode(setup));
+        DeviceCommand command = latestCommand(setup);
+        sendAck(setup, command.getId(), "OK");
+        sendAck(setup, command.getId(), "OK");
+        sendAck(setup, command.getId(), "REJECTED");
+        assertThat(reload(command).getStatus()).isEqualTo(CommandStatus.ACKED);
+
+        jdbc.update("update device_commands set status = 'SENT', expires_at = ? where id = ?",
+                Timestamp.from(Instant.now().minusSeconds(1)), command.getId());
+        sendAck(setup, command.getId(), "OK");
+        assertThat(reload(command).getStatus()).isEqualTo(CommandStatus.EXPIRED);
+    }
+
+    @Test
+    void acceptedScanIsPresentInOwnerHistoryWithoutThePin() throws Exception {
+        Setup setup = setupAroundNow();
+        String pin = issueCode(setup);
+        scan(setup, pin);
+
+        assertThat(eventTypesOf(setup)).contains(EventType.SCAN_ACCEPTED);
+        assertThat(jdbc.queryForObject("select detail from device_events where key_box_id = ? and type = 'SCAN_ACCEPTED'",
+                String.class, UUID.fromString(setup.keyBoxId()))).isNull();
+        assertThat(jdbc.queryForObject("select count(*) from device_events where key_box_id = ? and detail like ?",
+                Integer.class, UUID.fromString(setup.keyBoxId()), "%" + pin + "%")).isZero();
+    }
+
+    @Test
     void expiredCommandIsNeverSent() throws Exception {
         Setup setup = setupAroundNow();
         String code = issueCode(setup);
@@ -95,6 +124,7 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
         DeviceCommand command = latestCommand(setup);
         assertThat(command.getStatus()).isEqualTo(CommandStatus.SENT);
         assertThat(command.getAttempts()).isEqualTo(1);
+        assertThat(command.getLastPublishError()).isEqualTo("PUBLISH_FAILED_OR_UNCERTAIN");
 
         jdbc.update("update device_commands set expires_at = ? where id = ?",
                 Timestamp.from(Instant.now().minusSeconds(5)), command.getId());
@@ -217,9 +247,22 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
         int marked = reservations.markOverdue(Instant.now().minus(1, ChronoUnit.HOURS));
         assertThat(marked).isGreaterThanOrEqualTo(1);
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.OVERDUE);
+        assertThat(eventTypesOf(setup)).contains(EventType.KEY_NOT_RETURNED);
 
         sendEvent(setup, EventType.KEY_RETURNED, 1);
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_OUT);
+    }
+
+    @Test
+    void repeatedWrongPinsCreateAnOwnerAlertWithoutStoringThePin() throws Exception {
+        Setup setup = setupAroundNow();
+        for (int i = 0; i < 6; i++) {
+            scan(setup, "123456");
+        }
+
+        assertThat(eventTypesOf(setup)).contains(EventType.ACCESS_LOCKED_OUT);
+        assertThat(jdbc.queryForObject("select count(*) from device_events where key_box_id = ? and detail like ?",
+                Integer.class, UUID.fromString(setup.keyBoxId()), "%123456%")).isZero();
     }
 
     @Test

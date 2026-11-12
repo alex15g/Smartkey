@@ -174,3 +174,24 @@ QR, agent WhatsApp, plăți cu card, API oficiale Airbnb și Booking.com, multi-
 4. Nu folosi secrete în cod; folosește variabile de mediu.
 5. Nu declara că ceva funcționează dacă nu a fost rulat; spune ce nu s-a putut verifica.
 6. Explică deciziile de proiectare pe scurt, ca autorul să le poată apăra.
+
+## 15. Starea curentă a backend-ului de securitate și fiabilitate
+
+| Funcționalitate | Stare în cod | Observații |
+|:--|:--|:--|
+| H2 | implementată | Ferestre fixe atomice în PostgreSQL, pentru mai multe instanțe. Login și refresh sunt limitate după IP și cont/token; register după IP; rezervările publice după IP și cabină; scanările după device și cabină. HTTP 429 include Problem Details și `Retry-After`. `X-Forwarded-For` este ignorat până când peer-ul TCP aparține unui CIDR configurat în `SMARTKEY_TRUSTED_PROXIES`. |
+| H3 | parțial implementată | Rezervările publice și manuale acceptă `Idempotency-Key`; payload diferit produce 409, duplicate simultane returnează aceeași rezervare. Rezervările au și blocare pe cabină plus constrângere PostgreSQL EXCLUDE; PIN-urile sunt consumate atomic. Emiterea PIN-ului nu replay-uiește răspunsuri, deoarece ar afișa din nou secrete one-time; livrarea recuperabilă necesită proiectare separată. |
+| H4 | implementată în backend, testare incompletă pe restart | Outbox persistent, commandId, expiresAt, 5 încercări cu ACK timeout de 15 secunde, deduplicare, heartbeat, Last Will, reconectare și ACK protejat cu lock. Categoria erorii de publish este persistată fără textul excepției. Testele verifică TTL, retry, ACK-uri duplicate și redelivery MQTT; nu există încă un test dedicat care oprește și repornește containerul Mosquitto. |
+| H5 | implementată pentru comenzi dispozitiv | `device_commands` este outbox-ul unic. Scanarea, consumarea PIN-ului și comanda se salvează în aceeași tranzacție. Publicarea imediată este după commit, cu dispatcher periodic pentru recuperare și `SKIP LOCKED` la claim. PIN-urile nu intră în payload-ul outbox. D1–D5 nu sunt implementate. |
+| H6 | implementată pentru joburile existente | Overdue, offline watchdog, dispatch, retry și cleanup folosesc tranzacții și blocări/claim-uri de rând. Operațiile de update și ștergere sunt idempotente. Importul iCal și alte joburi planificate nu există încă. |
+| H7 | neimplementată în acest pachet | Rămâne P1; consimțământul, retenția și ștergerea datelor oaspeților cer o analiză distinctă. |
+| H8 | parțial implementată | GitHub Actions rulează testele și validarea Docker Compose; OpenAPI/Swagger este generat din Spring MVC. Testele validează migrările pe PostgreSQL 16 Testcontainers și MQTT pe Mosquitto izolat. Workflow-ul nu a fost executat de GitHub în acest workspace. |
+| C3 | implementată anterior | Reemiterea revocă PIN-urile active și salvează noua pereche tranzacțional; testele Access acoperă ciclul de emitere și revocare. Idempotency-Key nu este activat pentru această rută din motivul H3. |
+| C4 | implementată | Evenimentele fizice sincronizează cheia/ușa și rezervarea; evenimentele invalide sau întârziate sunt păstrate fără tranziții incorecte. |
+| C5 | implementată | Istoricul include scanări acceptate fără PIN, respingeri și evenimente fizice; endpoint-ul proprietar suportă keyset pagination cu `(occurredAt, eventId)` și indexuri compuse. |
+| C6 | parțial implementată | Alertele pentru TAMPER, offline, comandă eșuată, acces blocat și cheie nereturnată sunt evenimente de istoric vizibile proprietarului. Email/SMS/push și mesaje D1–D5 sunt în afara pachetului. |
+| C7 | implementată | Statusul include online/offline, `lastSeenAt`, firmware și mode; heartbeat, Last Will și watchdog actualizează starea. |
+
+Rate limiting folosește baza existentă pentru consistență între instanțe și nu adaugă Redis. Identificatorii de IP, cont, token, cabină, chei idempotente și fingerprints folosesc HMAC-SHA256 cu purpose separat, derivat din pepper-ul de acces existent. Curățarea ferestrelor expirate rulează la cinci minute; înregistrările de idempotency sunt păstrate 24 de ore.
+
+H2–H8 și C3–C7 sunt priorități din lista originală, nu declarații că fiecare flux extern/hardware este deja verificat. Înainte de hardware real, configurează utilizatori/ACL per dispozitiv și TLS pe broker; brokerul anonim din Compose rămâne exclusiv pentru development.

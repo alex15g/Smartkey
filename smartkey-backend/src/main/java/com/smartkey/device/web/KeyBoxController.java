@@ -2,6 +2,7 @@ package com.smartkey.device.web;
 
 import java.util.List;
 import java.util.UUID;
+import java.time.Instant;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -51,8 +52,21 @@ public class KeyBoxController {
     @GetMapping("/{keyBoxId}/events")
     public List<DeviceEventResponse> events(@PathVariable UUID keyBoxId,
                                             @RequestParam(defaultValue = "50") int limit,
+                                            @RequestParam(required = false) Instant beforeAt,
+                                            @RequestParam(required = false) UUID beforeId,
                                             @AuthenticationPrincipal Jwt jwt) {
-        return service.events(ownerId(jwt), keyBoxId, limit).stream().map(DeviceEventResponse::from).toList();
+        return service.events(ownerId(jwt), keyBoxId, limit, beforeAt, beforeId, false)
+                .stream().map(DeviceEventResponse::from).toList();
+    }
+
+    @GetMapping("/{keyBoxId}/alerts")
+    public List<DeviceEventResponse> alerts(@PathVariable UUID keyBoxId,
+                                            @RequestParam(defaultValue = "50") int limit,
+                                            @RequestParam(required = false) Instant beforeAt,
+                                            @RequestParam(required = false) UUID beforeId,
+                                            @AuthenticationPrincipal Jwt jwt) {
+        return service.events(ownerId(jwt), keyBoxId, limit, beforeAt, beforeId, true)
+                .stream().map(DeviceEventResponse::from).toList();
     }
 
     @GetMapping("/{keyBoxId}/commands")

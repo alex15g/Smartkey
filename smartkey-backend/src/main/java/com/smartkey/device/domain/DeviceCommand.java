@@ -55,6 +55,9 @@ public class DeviceCommand {
     @Column(name = "last_publish_attempt_at")
     private Instant lastPublishAttemptAt;
 
+    @Column(name = "last_publish_error", length = 80)
+    private String lastPublishError;
+
     @Column(name = "acked_at")
     private Instant ackedAt;
 
@@ -87,6 +90,11 @@ public class DeviceCommand {
 
     public void markPublished(Instant now) {
         this.sentAt = now;
+        this.lastPublishError = null;
+    }
+
+    public void markPublishFailure(String reason) {
+        this.lastPublishError = reason;
     }
 
     //no ack in time, try again or give up
@@ -162,6 +170,10 @@ public class DeviceCommand {
 
     public Instant getLastPublishAttemptAt() {
         return lastPublishAttemptAt;
+    }
+
+    public String getLastPublishError() {
+        return lastPublishError;
     }
 
     public Instant getAckedAt() {
