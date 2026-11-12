@@ -1,0 +1,28 @@
+package com.smartkey.device.domain;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface KeyBoxRepository extends JpaRepository<KeyBox, UUID> {
+
+    Optional<KeyBox> findByDeviceId(String deviceId);
+
+    Optional<KeyBox> findByIdAndOwnerId(UUID id, UUID ownerId);
+
+    List<KeyBox> findByOwnerIdOrderByCreatedAtDesc(UUID ownerId);
+
+    boolean existsByDeviceId(String deviceId);
+
+    //boxes that claim to be online but did not say anything for a while
+    @Query("""
+            select b from KeyBox b
+            where b.online = true and (b.lastSeenAt is null or b.lastSeenAt < :before)
+            """)
+    List<KeyBox> findOnlineSilentSince(@Param("before") Instant before);
+}

@@ -96,6 +96,21 @@ public class Reservation {
         moveTo(ReservationStatus.CANCELLED);
     }
 
+    //the guest took the key from the box
+    public void markCheckedIn() {
+        moveTo(ReservationStatus.CHECKED_IN);
+    }
+
+    //the key is back in the box
+    public void markCheckedOut() {
+        moveTo(ReservationStatus.CHECKED_OUT);
+    }
+
+    //the stay is over but the key was not returned
+    public void markOverdue() {
+        moveTo(ReservationStatus.OVERDUE);
+    }
+
     private void moveTo(ReservationStatus next) {
         if (!status.canMoveTo(next)) {
             throw new BusinessRuleException("cannot move reservation from " + status + " to " + next);

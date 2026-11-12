@@ -1,0 +1,41 @@
+### 1. login and copy accessToken into @token below
+POST http://localhost:8080/api/auth/login
+Content-Type: application/json
+
+{ "email": "PUNE-EMAIL", "password": "PUNE-PAROLA" }
+
+###
+@token = PUNE-ACCESS-TOKEN
+@cabinId = PUNE-ID-CABANA
+@reservationId = PUNE-ID-REZERVARE
+@keyBoxId = PUNE-ID-CUTIE-DIN-RASPUNSUL-DE-LA-PASUL-2
+
+### 2. register the key box, deviceId must be the same as --device of the simulator
+POST http://localhost:8080/api/key-boxes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "deviceId": "box-1", "name": "cutia de la intrare" }
+
+### 3. put the cabin in slot 1 (copy the id from step 2 into @keyBoxId)
+POST http://localhost:8080/api/key-boxes/{{keyBoxId}}/slots
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "slotNumber": 1, "cabinId": "{{cabinId}}" }
+
+### 4. list the boxes: online, mode, key and door state of every slot
+GET http://localhost:8080/api/key-boxes
+Authorization: Bearer {{token}}
+
+### 5. issue the access code for a confirmed reservation, type it in the simulator
+POST http://localhost:8080/api/reservations/{{reservationId}}/access-code
+Authorization: Bearer {{token}}
+
+### 6. history of events (door, key, alerts)
+GET http://localhost:8080/api/key-boxes/{{keyBoxId}}/events?limit=50
+Authorization: Bearer {{token}}
+
+### 7. history of commands: PENDING, SENT, ACKED, EXPIRED, FAILED
+GET http://localhost:8080/api/key-boxes/{{keyBoxId}}/commands?limit=50
+Authorization: Bearer {{token}}

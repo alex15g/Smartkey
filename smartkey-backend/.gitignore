@@ -6,3 +6,9 @@ target/
 .env.*
 !.env.example
 *.log
+
+
+#local codex files
+/AGENTS.md
+/CODEX_HANDOFF_SMARTKEY.md
+/PASUL5_README.md

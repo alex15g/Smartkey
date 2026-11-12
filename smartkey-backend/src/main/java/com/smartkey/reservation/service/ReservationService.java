@@ -2,7 +2,9 @@ package com.smartkey.reservation.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -25,6 +27,8 @@ import com.smartkey.shared.error.NotFoundException;
 public class ReservationService implements ReservationGateway {
 
     private static final String OVERLAP_MESSAGE = "the cabin is already booked in this period";
+    private static final Set<ReservationStatus> WAITING_FOR_KEY =
+            EnumSet.of(ReservationStatus.CHECKED_IN, ReservationStatus.OVERDUE);
 
     private final ReservationRepository reservations;
     private final CabinGateway cabins;
@@ -122,6 +126,36 @@ public class ReservationService implements ReservationGateway {
         Reservation reservation = getForOwner(id, ownerId);
         return new ReservationView(reservation.getId(), reservation.getCabinId(), reservation.getStatus(),
                 reservation.getCheckInAt(), reservation.getCheckOutAt());
+    }
+
+    @Override
+    @Transactional
+    public boolean markCheckedIn(UUID cabinId, Instant at) {
+        return reservations.findCheckInCandidate(cabinId, at)
+                .map(reservation -> {
+                    reservation.markCheckedIn();
+                    return true;
+                })
+                .orElse(false);
+    }
+
+    @Override
+    @Transactional
+    public boolean markCheckedOut(UUID cabinId) {
+        return reservations.findFirstByCabinIdAndStatusInOrderByCheckInAtDesc(cabinId, WAITING_FOR_KEY)
+                .map(reservation -> {
+                    reservation.markCheckedOut();
+                    return true;
+                })
+                .orElse(false);
+    }
+
+    //checked-in stays that ended before the threshold and still have the key
+    @Transactional
+    public int markOverdue(Instant threshold) {
+        List<Reservation> late = reservations.findByStatusAndCheckOutAtBefore(ReservationStatus.CHECKED_IN, threshold);
+        late.forEach(Reservation::markOverdue);
+        return late.size();
     }
 
     //other modules (access codes) react to the event inside the same transaction

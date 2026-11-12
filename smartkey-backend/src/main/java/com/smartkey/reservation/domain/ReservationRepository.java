@@ -35,6 +35,22 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
                                   @Param("from") Instant from,
                                   @Param("to") Instant to);
 
+    //the stay that is running at the moment the key left the box, dates never overlap so there is at most one
+    @Query("""
+            select r from Reservation r
+            where r.cabinId = :cabinId
+              and r.status = com.smartkey.reservation.domain.ReservationStatus.CONFIRMED
+              and r.checkInAt <= :at
+              and r.checkOutAt > :at
+            """)
+    Optional<Reservation> findCheckInCandidate(@Param("cabinId") UUID cabinId, @Param("at") Instant at);
+
+    //the latest stay that waits for its key
+    Optional<Reservation> findFirstByCabinIdAndStatusInOrderByCheckInAtDesc(UUID cabinId,
+                                                                           Collection<ReservationStatus> statuses);
+
+    List<Reservation> findByStatusAndCheckOutAtBefore(ReservationStatus status, Instant before);
+
     @Query(value = """
             select r.* from reservations r
             join cabins c on c.id = r.cabin_id

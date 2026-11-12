@@ -33,3 +33,19 @@ smartkey:
     device-key: ${SMARTKEY_DEVICE_KEY:}
     max-failed-attempts: ${SMARTKEY_ACCESS_MAX_FAILED:5}
     lockout-window: ${SMARTKEY_ACCESS_LOCKOUT:10m}
+  mqtt:
+    #off until a broker runs (docker compose up -d)
+    enabled: ${SMARTKEY_MQTT_ENABLED:false}
+    broker-url: ${SMARTKEY_MQTT_URL:tcp://localhost:1883}
+    client-id: ${SMARTKEY_MQTT_CLIENT_ID:smartkey-backend}
+    username: ${SMARTKEY_MQTT_USER:}
+    password: ${SMARTKEY_MQTT_PASSWORD:}
+  device:
+    unlock-ttl: 30s
+    ack-timeout: 15s
+    max-attempts: 5
+    heartbeat-timeout: 90s
+  reservation:
+    overdue-tolerance: 1h
+  scheduling:
+    enabled: true

@@ -7,3 +7,8 @@ smartkey:
     #test only values
     pepper: c21hcnRrZXktdGVzdC1wZXBwZXItZm9yLWFjY2Vzcy1jb2RlLXRlc3RzLTIwMjY=
     device-key: test-device-key
+  #no broker and no timers in tests, the jobs are called by hand
+  mqtt:
+    enabled: false
+  scheduling:
+    enabled: false

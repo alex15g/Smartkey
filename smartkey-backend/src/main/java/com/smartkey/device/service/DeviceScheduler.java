@@ -1,0 +1,42 @@
+package com.smartkey.device.service;
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+//only triggers, the work is in the services
+@Component
+@ConditionalOnProperty(prefix = "smartkey.scheduling", name = "enabled", havingValue = "true", matchIfMissing = true)
+public class DeviceScheduler {
+
+    private final CommandDispatcher dispatcher;
+    private final DeviceWatchdog watchdog;
+    private final DeviceCleanupService cleanup;
+
+    public DeviceScheduler(CommandDispatcher dispatcher, DeviceWatchdog watchdog, DeviceCleanupService cleanup) {
+        this.dispatcher = dispatcher;
+        this.watchdog = watchdog;
+        this.cleanup = cleanup;
+    }
+
+    //safety net for the commands that the immediate dispatch could not send
+    @Scheduled(fixedDelayString = "PT2S", initialDelayString = "PT10S")
+    public void dispatchPending() {
+        dispatcher.dispatchPending();
+    }
+
+    @Scheduled(fixedDelayString = "PT5S", initialDelayString = "PT10S")
+    public void requeueUnacked() {
+        dispatcher.requeueUnacked();
+    }
+
+    @Scheduled(fixedDelayString = "PT30S", initialDelayString = "PT30S")
+    public void checkHeartbeats() {
+        watchdog.markSilentOffline();
+    }
+
+    @Scheduled(cron = "0 30 3 * * *")
+    public void cleanup() {
+        cleanup.purge();
+    }
+}

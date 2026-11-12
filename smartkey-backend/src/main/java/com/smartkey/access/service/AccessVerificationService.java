@@ -16,7 +16,7 @@ import com.smartkey.access.domain.AccessOutcome;
 import com.smartkey.cabin.service.CabinGateway;
 
 @Service
-public class AccessVerificationService {
+public class AccessVerificationService implements AccessGateway {
 
     private final AccessCodeRepository codes;
     private final AccessAttemptRepository attempts;
@@ -36,6 +36,7 @@ public class AccessVerificationService {
         this.clock = clock;
     }
 
+    @Override
     @Transactional
     public AccessDecision verify(UUID cabinId, String code) {
         //one scan at a time per cabin, so the failure counter can not be bypassed

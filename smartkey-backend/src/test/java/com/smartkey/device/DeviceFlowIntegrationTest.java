@@ -1,0 +1,250 @@
+package com.smartkey.device;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import com.smartkey.device.domain.CommandStatus;
+import com.smartkey.device.domain.CommandType;
+import com.smartkey.device.domain.DeviceCommand;
+import com.smartkey.device.domain.DoorState;
+import com.smartkey.device.domain.EventType;
+import com.smartkey.device.domain.KeyBoxMode;
+import com.smartkey.device.domain.KeyState;
+import com.smartkey.device.protocol.Channel;
+import com.smartkey.device.protocol.Topics;
+import com.smartkey.device.service.CommandDispatcher;
+import com.smartkey.device.service.PublishFailedException;
+import com.smartkey.reservation.domain.ReservationStatus;
+
+class DeviceFlowIntegrationTest extends DeviceTestSupport {
+
+    @Autowired
+    private CommandDispatcher dispatcher;
+
+    @Test
+    void arrivalFromScanToCheckIn() throws Exception {
+        Setup setup = setupAroundNow();
+        String code = issueCode(setup);
+
+        scan(setup, code);
+
+        DeviceCommand unlock = latestCommand(setup);
+        assertThat(unlock.getType()).isEqualTo(CommandType.UNLOCK);
+        assertThat(unlock.getStatus()).isEqualTo(CommandStatus.SENT);
+        assertThat(unlock.getAttempts()).isEqualTo(1);
+        assertThat(unlock.getPayload()).contains("\"phase\":\"ARRIVAL\"").contains(unlock.getId().toString());
+        verify(publisher).publish(eq(Topics.commands(setup.deviceId())), eq(unlock.getPayload()));
+
+        sendAck(setup, unlock.getId(), "OK");
+        assertThat(reload(unlock).getStatus()).isEqualTo(CommandStatus.ACKED);
+
+        sendEvent(setup, EventType.DOOR_OPENED, 1);
+        assertThat(slotOf(setup).getDoorState()).isEqualTo(DoorState.OPEN);
+        assertThat(eventTypesOf(setup)).doesNotContain(EventType.UNAUTHORIZED_DOOR_OPEN);
+
+        sendEvent(setup, EventType.KEY_REMOVED, 1);
+        assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.WITH_GUEST);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+
+        sendEvent(setup, EventType.DOOR_CLOSED, 1);
+        assertThat(slotOf(setup).getDoorState()).isEqualTo(DoorState.CLOSED);
+
+        mvc.perform(get("/api/key-boxes/" + setup.keyBoxId() + "/events").header("Authorization", "Bearer " + setup.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].type", hasItem("KEY_REMOVED")));
+        mvc.perform(get("/api/key-boxes/" + setup.keyBoxId() + "/commands").header("Authorization", "Bearer " + setup.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("ACKED"));
+    }
+
+    @Test
+    void departureEndsTheStayWhenTheKeyIsBack() throws Exception {
+        //the stay is almost over, so the departure window is open now
+        Setup setup = setupStay(Instant.now().minus(2, ChronoUnit.DAYS), Instant.now().plus(30, ChronoUnit.MINUTES));
+        String code = issueCode(setup);
+        sendEvent(setup, EventType.KEY_REMOVED, 1);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+
+        scan(setup, code);
+
+        DeviceCommand unlock = latestCommand(setup);
+        assertThat(unlock.getType()).isEqualTo(CommandType.UNLOCK);
+        assertThat(unlock.getPayload()).contains("\"phase\":\"DEPARTURE\"");
+
+        sendEvent(setup, EventType.DOOR_OPENED, 1);
+        sendEvent(setup, EventType.KEY_RETURNED, 1);
+
+        assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.IN_BOX);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_OUT);
+    }
+
+    @Test
+    void wrongCodeGetsADenyAndNoUnlock() throws Exception {
+        Setup setup = setupAroundNow();
+        String code = issueCode(setup);
+
+        scan(setup, code.equals("000000") ? "000001" : "000000");
+
+        DeviceCommand deny = latestCommand(setup);
+        assertThat(deny.getType()).isEqualTo(CommandType.DENY);
+        assertThat(deny.getPayload()).contains("\"reason\":\"DENIED\"");
+        assertThat(commandsOf(setup)).noneMatch(command -> command.getType() == CommandType.UNLOCK);
+        assertThat(eventTypesOf(setup)).contains(EventType.SCAN_REJECTED);
+
+        //the good code still works, a wrong try does not burn it
+        scan(setup, code);
+        assertThat(latestCommand(setup).getType()).isEqualTo(CommandType.UNLOCK);
+    }
+
+    @Test
+    void unknownSlotGetsADeny() throws Exception {
+        Setup setup = setupAroundNow();
+
+        router.route(Topics.of(setup.deviceId(), Channel.SCAN), scanJson(7, "123456"));
+
+        assertThat(latestCommand(setup).getType()).isEqualTo(CommandType.DENY);
+        assertThat(eventTypesOf(setup)).contains(EventType.SCAN_REJECTED);
+    }
+
+    @Test
+    void sameScanDeliveredTwiceCreatesOneCommand() throws Exception {
+        Setup setup = setupAroundNow();
+        String code = issueCode(setup);
+        String message = scanJson(1, code);
+        String topic = Topics.of(setup.deviceId(), Channel.SCAN);
+
+        router.route(topic, message);
+        router.route(topic, message);
+
+        assertThat(commandsOf(setup)).hasSize(1);
+        assertThat(latestCommand(setup).getType()).isEqualTo(CommandType.UNLOCK);
+    }
+
+    @Test
+    void sameEventDeliveredTwiceIsAppliedOnce() throws Exception {
+        Setup setup = setupAroundNow();
+        String message = "{\"messageId\":\"" + UUID.randomUUID() + "\",\"type\":\"TAMPER\",\"detail\":\"opened\"}";
+        String topic = Topics.of(setup.deviceId(), Channel.EVENTS);
+
+        router.route(topic, message);
+        router.route(topic, message);
+
+        assertThat(eventTypesOf(setup)).containsOnlyOnce(EventType.TAMPER);
+    }
+
+    @Test
+    void doorOpenedWithoutUnlockRaisesAnAlertEvent() throws Exception {
+        Setup setup = setupAroundNow();
+
+        sendEvent(setup, EventType.DOOR_OPENED, 1);
+
+        assertThat(eventTypesOf(setup)).contains(EventType.DOOR_OPENED, EventType.UNAUTHORIZED_DOOR_OPEN);
+    }
+
+    @Test
+    void doorOpenedInDegradedModeIsNotSuspicious() throws Exception {
+        Setup setup = setupAroundNow();
+        router.route(Topics.of(setup.deviceId(), Channel.EVENTS), "{\"messageId\":\"" + UUID.randomUUID()
+                + "\",\"type\":\"MODE_CHANGED\",\"detail\":\"DEGRADED\"}");
+        assertThat(boxOf(setup).getMode()).isEqualTo(KeyBoxMode.DEGRADED);
+
+        sendEvent(setup, EventType.DOOR_OPENED, 1);
+
+        assertThat(eventTypesOf(setup)).doesNotContain(EventType.UNAUTHORIZED_DOOR_OPEN);
+    }
+
+    @Test
+    void keyRemovedWithoutAStayChangesOnlyTheSlot() throws Exception {
+        Setup setup = setupStay(Instant.now().plus(5, ChronoUnit.DAYS), Instant.now().plus(7, ChronoUnit.DAYS));
+
+        sendEvent(setup, EventType.KEY_REMOVED, 1);
+
+        assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.WITH_GUEST);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
+    }
+
+    @Test
+    void brokerDownKeepsTheCommandPendingUntilItCanBeSent() throws Exception {
+        Setup setup = setupAroundNow();
+        String code = issueCode(setup);
+        doThrow(new PublishFailedException("broker down")).when(publisher).publish(anyString(), anyString());
+
+        scan(setup, code);
+
+        DeviceCommand command = latestCommand(setup);
+        assertThat(command.getStatus()).isEqualTo(CommandStatus.PENDING);
+        assertThat(command.getAttempts()).isEqualTo(1);
+
+        doNothing().when(publisher).publish(anyString(), anyString());
+        dispatcher.dispatchPending();
+
+        assertThat(reload(command).getStatus()).isEqualTo(CommandStatus.SENT);
+        assertThat(reload(command).getAttempts()).isEqualTo(2);
+    }
+
+    @Test
+    void ackIsFinalAndRepeatedAcksChangeNothing() throws Exception {
+        Setup setup = setupAroundNow();
+        scan(setup, issueCode(setup));
+        DeviceCommand unlock = latestCommand(setup);
+
+        sendAck(setup, unlock.getId(), "OK");
+        sendAck(setup, unlock.getId(), "REJECTED");
+
+        assertThat(reload(unlock).getStatus()).isEqualTo(CommandStatus.ACKED);
+    }
+
+    @Test
+    void rejectedAckIsKept() throws Exception {
+        Setup setup = setupAroundNow();
+        scan(setup, issueCode(setup));
+        DeviceCommand unlock = latestCommand(setup);
+
+        sendAck(setup, unlock.getId(), "REJECTED");
+
+        assertThat(reload(unlock).getStatus()).isEqualTo(CommandStatus.REJECTED);
+    }
+
+    @Test
+    void heartbeatAndLastWillMoveTheBoxOnlineAndOffline() throws Exception {
+        Setup setup = setupAroundNow();
+
+        sendStatus(setup, "{\"online\":true,\"firmware\":\"1.2.0\",\"mode\":\"ONLINE\"}");
+        assertThat(boxOf(setup).isOnline()).isTrue();
+        assertThat(boxOf(setup).getFirmwareVersion()).isEqualTo("1.2.0");
+        assertThat(eventTypesOf(setup)).contains(EventType.DEVICE_ONLINE);
+
+        sendStatus(setup, "{\"online\":false}");
+        assertThat(boxOf(setup).isOnline()).isFalse();
+        assertThat(eventTypesOf(setup)).contains(EventType.DEVICE_OFFLINE);
+    }
+
+    @Test
+    void badMessagesAreIgnoredWithoutAnError() throws Exception {
+        Setup setup = setupAroundNow();
+
+        router.route(Topics.of(setup.deviceId(), Channel.SCAN), "this is not json");
+        router.route(Topics.of(setup.deviceId(), Channel.EVENTS), "{\"type\":\"TAMPER\"}");
+        router.route("smartkey/devices/" + setup.deviceId() + "/nonsense", "{}");
+        router.route(Topics.of("box-that-does-not-exist", Channel.SCAN), scanJson(1, "123456"));
+
+        assertThat(commandsOf(setup)).isEmpty();
+        verify(publisher, never()).publish(eq(Topics.commands("box-that-does-not-exist")), anyString());
+    }
+}

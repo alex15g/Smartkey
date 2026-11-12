@@ -1,0 +1,45 @@
+package com.smartkey.device.service;
+
+import java.time.Clock;
+import java.time.Instant;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.smartkey.device.domain.EventType;
+import com.smartkey.device.domain.KeyBoxRepository;
+import com.smartkey.device.protocol.StatusMessage;
+
+//heartbeat and last will, the status is idempotent so it needs no deduplication
+@Service
+public class DeviceStatusService {
+
+    private static final Logger log = LoggerFactory.getLogger(DeviceStatusService.class);
+
+    private final KeyBoxRepository boxes;
+    private final DeviceEventRecorder recorder;
+    private final Clock clock;
+
+    public DeviceStatusService(KeyBoxRepository boxes, DeviceEventRecorder recorder, Clock clock) {
+        this.boxes = boxes;
+        this.recorder = recorder;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public void handle(String deviceId, StatusMessage status) {
+        boxes.findByDeviceId(deviceId).ifPresentOrElse(box -> {
+            Instant now = clock.instant();
+            if (status.online()) {
+                boolean cameBack = box.heartbeat(now, status.firmware(), status.mode());
+                if (cameBack) {
+                    recorder.record(box, null, EventType.DEVICE_ONLINE, now, "box is online");
+                }
+            } else if (box.markOffline()) {
+                recorder.record(box, null, EventType.DEVICE_OFFLINE, now, "last will received");
+            }
+        }, () -> log.warn("status from unknown device {}", deviceId));
+    }
+}
