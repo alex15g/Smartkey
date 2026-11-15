@@ -15,6 +15,11 @@ public interface ReservationGateway {
 
     ReservationView viewForOwnerForUpdate(UUID reservationId, UUID ownerId);
 
+    //locks a reservation for an internal workflow after the cabin has been locked
+    ReservationView viewForMessagingForUpdate(UUID reservationId);
+
+    UUID cabinId(UUID reservationId);
+
     //locks the reservation while reading its status for physical access
     ReservationStatus statusForAccess(UUID reservationId);
 

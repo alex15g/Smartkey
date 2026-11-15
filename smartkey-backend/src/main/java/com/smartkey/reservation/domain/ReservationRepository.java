@@ -50,6 +50,16 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
                           @Param("statuses") Collection<ReservationStatus> statuses);
 
     @Query("""
+            select count(r) from Reservation r
+            where r.cabinId = :cabinId and r.id <> :reservationId
+              and r.status in :statuses
+              and r.checkInAt < :checkOut and r.checkOutAt > :checkIn
+            """)
+    long countOverlappingExcept(@Param("cabinId") UUID cabinId, @Param("reservationId") UUID reservationId,
+                                @Param("checkIn") Instant checkIn, @Param("checkOut") Instant checkOut,
+                                @Param("statuses") Collection<ReservationStatus> statuses);
+
+    @Query("""
             select r from Reservation r
             where r.cabinId = :cabinId
               and r.checkInAt < :to

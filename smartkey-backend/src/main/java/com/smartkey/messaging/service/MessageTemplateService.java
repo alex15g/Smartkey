@@ -1,0 +1,99 @@
+package com.smartkey.messaging.service;
+
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.smartkey.messaging.domain.MessageTemplateRecord;
+import com.smartkey.messaging.domain.MessageTemplateRepository;
+import com.smartkey.messaging.domain.MessageType;
+import com.smartkey.messaging.web.MessageTemplateRequest;
+import com.smartkey.messaging.web.MessageTemplateResponse;
+import com.smartkey.shared.error.ConflictException;
+import com.smartkey.shared.error.NotFoundException;
+
+@Service
+public class MessageTemplateService {
+
+    private final MessageTemplateRepository templates;
+    private final DefaultMessageTemplates defaults;
+    private final MessageTemplateRenderer renderer;
+    private final Clock clock;
+
+    public MessageTemplateService(MessageTemplateRepository templates, DefaultMessageTemplates defaults,
+                                  MessageTemplateRenderer renderer, Clock clock) {
+        this.templates = templates;
+        this.defaults = defaults;
+        this.renderer = renderer;
+        this.clock = clock;
+    }
+
+    @Transactional(readOnly = true)
+    public List<MessageTemplateResponse> list(UUID ownerId) {
+        List<MessageTemplateResponse> result = new ArrayList<>();
+        for (MessageType type : MessageType.values()) {
+            var custom = templates.findForOwnerAndType(ownerId, type);
+            if (custom.isPresent()) {
+                result.add(MessageTemplateResponse.custom(custom.get()));
+            } else {
+                DefaultMessageTemplates.TemplateText fallback = defaults.get(type);
+                result.add(MessageTemplateResponse.defaults(type, fallback.subject(), fallback.body()));
+            }
+        }
+        return result;
+    }
+
+    @Transactional
+    public MessageTemplateResponse create(UUID ownerId, MessageTemplateRequest request) {
+        validate(request);
+        if (templates.existsForOwnerAndType(ownerId, request.type())) {
+            throw new ConflictException("a template for this message type already exists");
+        }
+        try {
+            UUID id = templates.create(ownerId, request.type(), request.subjectTemplate(), request.bodyTemplate(),
+                    clock.instant());
+            return MessageTemplateResponse.custom(templates.findOwned(id, ownerId).orElseThrow());
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException("a template for this message type already exists");
+        }
+    }
+
+    @Transactional
+    public MessageTemplateResponse update(UUID id, UUID ownerId, MessageTemplateRequest request) {
+        MessageTemplateRecord existing = requireOwned(id, ownerId);
+        if (existing.type() != request.type()) {
+            throw new IllegalArgumentException("template type cannot be changed");
+        }
+        validate(request);
+        templates.update(id, ownerId, request.subjectTemplate(), request.bodyTemplate(), clock.instant());
+        return MessageTemplateResponse.custom(requireOwned(id, ownerId));
+    }
+
+    @Transactional
+    public MessageTemplateResponse setEnabled(UUID id, UUID ownerId, boolean enabled) {
+        requireOwned(id, ownerId);
+        templates.setEnabled(id, ownerId, enabled, clock.instant());
+        return MessageTemplateResponse.custom(requireOwned(id, ownerId));
+    }
+
+    public DefaultMessageTemplates.TemplateText effective(UUID ownerId, MessageType type) {
+        return templates.findForOwnerAndType(ownerId, type)
+                .filter(MessageTemplateRecord::enabled)
+                .map(template -> new DefaultMessageTemplates.TemplateText(
+                        template.subjectTemplate(), template.bodyTemplate()))
+                .orElseGet(() -> defaults.get(type));
+    }
+
+    private MessageTemplateRecord requireOwned(UUID id, UUID ownerId) {
+        return templates.findOwned(id, ownerId).orElseThrow(() -> new NotFoundException("message template not found"));
+    }
+
+    private void validate(MessageTemplateRequest request) {
+        renderer.validateTemplate(request.type(), request.subjectTemplate(), request.bodyTemplate());
+    }
+}

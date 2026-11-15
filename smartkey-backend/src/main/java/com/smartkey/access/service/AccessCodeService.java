@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
 
 import com.smartkey.access.config.AccessProperties;
 import com.smartkey.access.domain.AccessCode;
@@ -30,10 +31,11 @@ public class AccessCodeService {
     private final CanonicalDeviceIdentityProvider deviceIdentity;
     private final AccessProperties properties;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public AccessCodeService(AccessCodeRepository codes, ReservationGateway reservations, CabinGateway cabins,
                              CodeGenerator generator, CodeHasher hasher, CanonicalDeviceIdentityProvider deviceIdentity,
-                             AccessProperties properties, Clock clock) {
+                             AccessProperties properties, Clock clock, ApplicationEventPublisher events) {
         this.codes = codes;
         this.reservations = reservations;
         this.cabins = cabins;
@@ -42,6 +44,7 @@ public class AccessCodeService {
         this.deviceIdentity = deviceIdentity;
         this.properties = properties;
         this.clock = clock;
+        this.events = events;
     }
 
     //one arrival code and one departure code, each usable once in its own window
@@ -51,6 +54,25 @@ public class AccessCodeService {
         UUID cabinId = reservations.cabinIdForOwner(reservationId, ownerId);
         cabins.lockActive(cabinId);
         ReservationView reservation = reservations.viewForOwnerForUpdate(reservationId, ownerId);
+        IssuedCode issued = issueLocked(reservation);
+        if (issued.arrivalCode() != null) {
+            events.publishEvent(new AccessCodesIssuedEvent(reservationId, issued.arrivalCode(), issued.departureCode()));
+        }
+        return issued;
+    }
+
+    @Transactional
+    public IssuedCode issueForGuestDelivery(UUID reservationId) {
+        UUID cabinId = reservations.cabinId(reservationId);
+        cabins.lockActive(cabinId);
+        ReservationView reservation = reservations.viewForMessagingForUpdate(reservationId);
+        if (reservation.status() != ReservationStatus.CONFIRMED) {
+            throw new BusinessRuleException("both access codes can be generated only for a confirmed reservation");
+        }
+        return issueLocked(reservation);
+    }
+
+    private IssuedCode issueLocked(ReservationView reservation) {
         if (reservation.status() != ReservationStatus.CONFIRMED
                 && reservation.status() != ReservationStatus.CHECKED_IN
                 && reservation.status() != ReservationStatus.OVERDUE) {

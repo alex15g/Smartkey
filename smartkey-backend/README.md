@@ -139,3 +139,13 @@ The rate-limit counters are shared through PostgreSQL rather than an in-process 
 ## Documentare
 
 Consultă `PATCH_README.md` pentru inventarul exact ADD/MODIFY/TEST și `http/requests.http` pentru request-uri de verificare.
+
+## Guest messaging (Step 7)
+
+The backend implements D1–D6 and D8–D9. See [the API contract](docs/api.md#guest-messaging) and [messaging operations](docs/messaging.md) for owner endpoints, scheduling, retry behavior, encryption, and operational limits. D10 provides an SMTP adapter, but real-provider configuration and inbox delivery have not been validated. `SENT` records SMTP server acceptance only.
+
+For local email delivery, configure `SMARTKEY_SMTP_ENABLED`, `SMARTKEY_SMTP_HOST`, `SMARTKEY_SMTP_PORT`, `SMARTKEY_SMTP_USERNAME`, `SMARTKEY_SMTP_PASSWORD`, `SMARTKEY_SMTP_STARTTLS`, and `SMARTKEY_SMTP_FROM` through the process environment. Keep SMTP credentials out of `application.yml` and source control. SMTP defaults to disabled, so the application can start without an email service; pending messages become `FAILED` until configured.
+
+The encrypted message payload requires a dedicated 32-byte AES key, Base64 encoded, in `SMARTKEY_MESSAGE_ENCRYPTION_KEY`. Generate a fresh key outside the repository, for example with a system cryptographic random generator; do not reuse the JWT secret, access-code pepper, or MQTT device key. Set `SMARTKEY_MESSAGE_ENCRYPTION_KEY_ID` to identify that key. The current implementation supports one active key ID and does not retain a keyring: before rotating the key, drain or cancel pending encrypted messages and rotate the guest-link records, or they will fail closed and need to be regenerated. Configure `SMARTKEY_PUBLIC_BASE_URL` for the guest-facing frontend route.
+
+Scheduling defaults are D3 48 hours before check-in, D4 at 09:00 on check-in day, D5 24 hours before checkout, and D6 one hour after confirmed checkout. Set `SMARTKEY_MESSAGING_TIMEZONE` to the applicable IANA timezone and adjust `SMARTKEY_MESSAGING_INSTRUCTIONS_LEAD`, `SMARTKEY_MESSAGING_ARRIVAL_TIME`, `SMARTKEY_MESSAGING_DEPARTURE_LEAD`, and `SMARTKEY_MESSAGING_POST_CHECKOUT_DELAY` as needed. D6 uses the owner-customizable message template; there is currently no per-owner review URL setting. Retry uses exponential backoff from `SMARTKEY_MESSAGING_RETRY_BASE` and stops after `SMARTKEY_MESSAGING_MAX_ATTEMPTS`; a processing lease allows a later worker to recover a crashed attempt. The test suite leaves `SMARTKEY_TEST_DB_URL` unset and uses isolated PostgreSQL 16 Testcontainers. Do not point it at the development database.

@@ -59,23 +59,31 @@ class MqttConnectionIntegrationTest {
             environment.setActiveProfiles("development");
             MqttConnection backend = new MqttConnection(new MqttProperties(true, brokerUrl, "be-" + UUID.randomUUID().toString().substring(0, 8),
                     null, null, Duration.ofMillis(250), Duration.ofSeconds(2)), router, environment);
-            MqttClient device = new MqttClient(brokerUrl, "dev-" + UUID.randomUUID().toString().substring(0, 8));
+            MqttClient device = null;
             try {
                 backend.start();
+                device = new MqttClient(brokerUrl, "dev-" + UUID.randomUUID().toString().substring(0, 8));
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
                 while (!backend.isSubscribed() && System.nanoTime() < deadline) Thread.sleep(25);
                 assertThat(backend.isSubscribed()).isTrue();
                 device.connect(new MqttConnectOptions());
-                MqttMessage message = new MqttMessage("{\"messageId\":\"event-1\"}".getBytes());
+                MqttMessage message = new MqttMessage("{\"messageId\":\"event-1\"}"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 message.setQos(1);
                 device.publish("smartkey/devices/box-1/events", message);
 
                 assertThat(redelivered.await(15, TimeUnit.SECONDS)).isTrue();
                 assertThat(deliveries.get()).isGreaterThanOrEqualTo(2);
             } finally {
-                if (device.isConnected()) device.disconnect();
-                device.close();
-                backend.stop();
+                try {
+                    if (device != null && device.isConnected()) device.disconnect();
+                } finally {
+                    try {
+                        if (device != null) device.close();
+                    } finally {
+                        backend.stop();
+                    }
+                }
             }
         }
     }

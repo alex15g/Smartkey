@@ -1,0 +1,304 @@
+package com.smartkey.messaging.domain;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class GuestMessageRepository {
+
+    private final JdbcTemplate jdbc;
+
+    public GuestMessageRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public Optional<ReservationMessageData> reservationData(UUID reservationId) {
+        List<ReservationMessageData> result = jdbc.query("""
+                select r.id, r.cabin_id, p.owner_id, r.guest_name, r.guest_email, r.guest_count,
+                       c.name as cabin_name, r.check_in_at, r.check_out_at, r.status
+                from reservations r
+                join cabins c on c.id = r.cabin_id
+                join properties p on p.id = c.property_id
+                where r.id = ?
+                """, (rs, row) -> new ReservationMessageData(rs.getObject("id", UUID.class),
+                rs.getObject("cabin_id", UUID.class), rs.getObject("owner_id", UUID.class), rs.getString("guest_name"),
+                rs.getString("guest_email"), rs.getInt("guest_count"), rs.getString("cabin_name"),
+                rs.getTimestamp("check_in_at").toInstant(), rs.getTimestamp("check_out_at").toInstant(),
+                rs.getString("status")), reservationId);
+        return result.stream().findFirst();
+    }
+
+    public Optional<GuestLinkRecord> guestLink(UUID reservationId) {
+        List<GuestLinkRecord> rows = jdbc.query("""
+                select token_hash, encryption_key_id, nonce, token_ciphertext, expires_at, revoked_at
+                from reservation_guest_links where reservation_id = ?
+                """, (rs, row) -> new GuestLinkRecord(rs.getString("token_hash"),
+                rs.getString("encryption_key_id"), rs.getBytes("nonce"), rs.getBytes("token_ciphertext"),
+                rs.getTimestamp("expires_at").toInstant(), instant(rs.getTimestamp("revoked_at"))), reservationId);
+        return rows.stream().findFirst();
+    }
+
+    public void saveGuestLink(UUID reservationId, String tokenHash, EncryptedPayload payload, Instant expiresAt,
+                              Instant now) {
+        jdbc.update("""
+                insert into reservation_guest_links (reservation_id, token_hash, encryption_key_id, nonce,
+                    token_ciphertext, expires_at, created_at)
+                values (?, ?, ?, ?, ?, ?, ?)
+                on conflict (reservation_id) do update set token_hash = excluded.token_hash,
+                    encryption_key_id = excluded.encryption_key_id, nonce = excluded.nonce,
+                    token_ciphertext = excluded.token_ciphertext, expires_at = excluded.expires_at,
+                    revoked_at = null, created_at = excluded.created_at
+                """, reservationId, tokenHash, payload.keyId(), payload.nonce(), payload.ciphertext(),
+                Timestamp.from(expiresAt), Timestamp.from(now));
+    }
+
+    public Optional<GuestLinkRecord> guestLinkByHash(String tokenHash) {
+        List<GuestLinkRecord> rows = jdbc.query("""
+                select reservation_id, token_hash, encryption_key_id, nonce, token_ciphertext, expires_at, revoked_at
+                from reservation_guest_links where token_hash = ?
+                """, (rs, row) -> new GuestLinkRecord(rs.getObject("reservation_id", UUID.class),
+                rs.getString("token_hash"), rs.getString("encryption_key_id"), rs.getBytes("nonce"),
+                rs.getBytes("token_ciphertext"), rs.getTimestamp("expires_at").toInstant(),
+                instant(rs.getTimestamp("revoked_at"))), tokenHash);
+        return rows.stream().findFirst();
+    }
+
+    public void revokeGuestLink(UUID reservationId, Instant now) {
+        jdbc.update("update reservation_guest_links set revoked_at = ?, encryption_key_id = null, nonce = null, "
+                + "token_ciphertext = null where reservation_id = ? and revoked_at is null",
+                Timestamp.from(now), reservationId);
+    }
+
+    public int clearExpiredGuestLinks(Instant now) {
+        return jdbc.update("update reservation_guest_links set encryption_key_id = null, nonce = null, "
+                + "token_ciphertext = null where expires_at <= ? and token_ciphertext is not null",
+                Timestamp.from(now));
+    }
+
+    public boolean insert(UUID id, UUID reservationId, UUID ownerId, MessageType type, String email, int revision,
+                          MessageStatus status, Instant scheduledAt, Instant now, Instant payloadExpiresAt,
+                          boolean codesPrepared, String keyId, byte[] nonce, byte[] encryptedPayload,
+                          String lastError) {
+        return jdbc.update("""
+                insert into guest_messages (id, reservation_id, owner_id, message_type, recipient_email, revision,
+                    status, scheduled_at, next_attempt_at, attempts, codes_prepared, encryption_key_id, nonce,
+                    encrypted_payload, payload_expires_at, created_at, last_error)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
+                on conflict (reservation_id, message_type, revision) do nothing
+                """, id, reservationId, ownerId, type.name(), email, revision, status.name(),
+                Timestamp.from(scheduledAt), Timestamp.from(scheduledAt), codesPrepared, keyId, nonce,
+                encryptedPayload, Timestamp.from(payloadExpiresAt), Timestamp.from(now), lastError) == 1;
+    }
+
+    public Optional<GuestMessageRecord> findById(UUID id) {
+        List<GuestMessageRecord> rows = jdbc.query("""
+                select * from guest_messages where id = ?
+                """, (rs, row) -> map(rs), id);
+        return rows.stream().findFirst();
+    }
+
+    public Optional<GuestMessageRecord> findByIdForUpdate(UUID id) {
+        List<GuestMessageRecord> rows = jdbc.query("""
+                select * from guest_messages where id = ? for update
+                """, (rs, row) -> map(rs), id);
+        return rows.stream().findFirst();
+    }
+
+    public Optional<GuestMessageRecord> findLatestForReservationAndType(UUID reservationId, MessageType type) {
+        List<GuestMessageRecord> rows = jdbc.query("""
+                select * from guest_messages where reservation_id = ? and message_type = ?
+                order by revision desc limit 1
+                """, (rs, row) -> map(rs), reservationId, type.name());
+        return rows.stream().findFirst();
+    }
+
+    public boolean hasSentMessage(UUID reservationId, MessageType type) {
+        Boolean sent = jdbc.queryForObject("select exists(select 1 from guest_messages gm "
+                + "where reservation_id = ? and message_type = ? and status = 'SENT' "
+                + "and revision = (select max(revision) from guest_messages "
+                + "where reservation_id = gm.reservation_id and message_type = gm.message_type))",
+                Boolean.class, reservationId, type.name());
+        return Boolean.TRUE.equals(sent);
+    }
+
+    public int nextRevision(UUID reservationId, MessageType type) {
+        Integer revision = jdbc.queryForObject("""
+                select coalesce(max(revision) + 1, 0) from guest_messages
+                where reservation_id = ? and message_type = ?
+                """, Integer.class, reservationId, type.name());
+        return revision == null ? 0 : revision;
+    }
+
+    public void storePayload(UUID id, boolean codesPrepared, String keyId, byte[] nonce,
+                             byte[] ciphertext, Instant expiresAt) {
+        jdbc.update("""
+                update guest_messages set codes_prepared = ?, encryption_key_id = ?, nonce = ?,
+                    encrypted_payload = ?, payload_expires_at = ? where id = ?
+                """, codesPrepared, keyId, nonce, ciphertext, Timestamp.from(expiresAt), id);
+    }
+
+    public int cancelUnsent(UUID reservationId, MessageType type, Instant now) {
+        return jdbc.update("""
+                update guest_messages set status = 'CANCELLED', last_error = 'RESERVATION_CHANGED',
+                    encryption_key_id = null, nonce = null, encrypted_payload = null, payload_expires_at = null
+                where reservation_id = ? and message_type = ?
+                  and status in ('SCHEDULED', 'PENDING', 'RETRYING', 'PROCESSING')
+                """, reservationId, type.name());
+    }
+
+    public int cancelAllUnsent(UUID reservationId) {
+        return jdbc.update("""
+                update guest_messages set status = 'CANCELLED', last_error = 'RESERVATION_CANCELLED',
+                    encryption_key_id = null, nonce = null, encrypted_payload = null, payload_expires_at = null
+                where reservation_id = ? and status in ('SCHEDULED', 'PENDING', 'RETRYING', 'PROCESSING')
+                """, reservationId);
+    }
+
+    public List<UUID> lockDue(Instant now, Instant leaseBefore, int maxAttempts, int limit) {
+        return jdbc.query("""
+                select id from guest_messages
+                where ((status in ('SCHEDULED', 'PENDING', 'RETRYING') and scheduled_at <= ? and next_attempt_at <= ?)
+                    or (status = 'PROCESSING' and processing_started_at <= ?))
+                  and attempts < ?
+                  and (payload_expires_at is null or payload_expires_at > ?)
+                order by scheduled_at, created_at
+                limit ? for update skip locked
+                """, (rs, row) -> rs.getObject("id", UUID.class), Timestamp.from(now), Timestamp.from(now),
+                Timestamp.from(leaseBefore), maxAttempts, Timestamp.from(now), limit);
+    }
+
+    public void claim(UUID id, Instant now) {
+        jdbc.update("""
+                update guest_messages set status = 'PROCESSING', processing_started_at = ?, attempts = attempts + 1
+                where id = ?
+                """, Timestamp.from(now), id);
+    }
+
+    public void deferUntil(UUID id, Instant nextAttemptAt) {
+        jdbc.update("""
+                update guest_messages set status = 'RETRYING', next_attempt_at = ?,
+                    processing_started_at = null, attempts = greatest(attempts - 1, 0)
+                where id = ? and status = 'PROCESSING'
+                """, Timestamp.from(nextAttemptAt), id);
+    }
+
+    public void failBeforeDelivery(UUID id, String category) {
+        jdbc.update("""
+                update guest_messages set status = 'FAILED', last_error = ?, processing_started_at = null,
+                    attempts = greatest(attempts - 1, 0), encryption_key_id = null, nonce = null,
+                    encrypted_payload = null, payload_expires_at = null
+                where id = ? and status = 'PROCESSING'
+                """, category, id);
+    }
+
+    public int failExpiredOrExhausted(Instant now, Instant leaseBefore, int maxAttempts) {
+        return jdbc.update("""
+                update guest_messages set status = 'FAILED', last_error = case
+                    when attempts >= ? then 'RETRY_LIMIT_REACHED' else 'MESSAGE_EXPIRED' end,
+                    encryption_key_id = null, nonce = null, encrypted_payload = null, payload_expires_at = null
+                where status in ('SCHEDULED', 'PENDING', 'RETRYING', 'PROCESSING')
+                  and (attempts >= ? or (payload_expires_at is not null and payload_expires_at <= ?))
+                  and (status <> 'PROCESSING' or processing_started_at <= ?)
+                """, maxAttempts, maxAttempts, Timestamp.from(now), Timestamp.from(leaseBefore));
+    }
+
+    public void markSent(UUID id, Instant now) {
+        jdbc.update("""
+                update guest_messages set status = 'SENT', sent_at = ?, processing_started_at = null,
+                    last_error = null, encryption_key_id = null, nonce = null, encrypted_payload = null,
+                    payload_expires_at = null where id = ? and status = 'PROCESSING'
+                """, Timestamp.from(now), id);
+    }
+
+    public void cancelById(UUID id, String category) {
+        jdbc.update("""
+                update guest_messages set status = 'CANCELLED', processing_started_at = null, last_error = ?,
+                    encryption_key_id = null, nonce = null, encrypted_payload = null, payload_expires_at = null
+                where id = ? and status = 'PROCESSING'
+                """, category, id);
+    }
+
+    public void markFailure(UUID id, Instant now, String category, boolean retry, Instant retryAt) {
+        jdbc.update("""
+                update guest_messages set status = ?, next_attempt_at = ?, processing_started_at = null,
+                    last_error = ?, encryption_key_id = case when ? then encryption_key_id else null end,
+                    nonce = case when ? then nonce else null end,
+                    encrypted_payload = case when ? then encrypted_payload else null end,
+                    payload_expires_at = case when ? then payload_expires_at else null end
+                where id = ? and status = 'PROCESSING'
+                """, retry ? MessageStatus.RETRYING.name() : MessageStatus.FAILED.name(),
+                Timestamp.from(retryAt), category, retry, retry, retry, retry, id);
+    }
+
+    public List<GuestMessageView> findForOwner(UUID ownerId, Instant beforeAt, UUID beforeId, int limit) {
+        if (beforeAt == null) {
+            return jdbc.query("""
+                    select id, reservation_id, message_type, recipient_email, status, scheduled_at, sent_at,
+                           attempts, last_error, created_at
+                    from guest_messages where owner_id = ?
+                    order by created_at desc, id desc limit ?
+                    """, GuestMessageRepository::mapView, ownerId, limit);
+        }
+        return jdbc.query("""
+                select id, reservation_id, message_type, recipient_email, status, scheduled_at, sent_at,
+                       attempts, last_error, created_at
+                from guest_messages where owner_id = ? and (created_at, id) < (?, ?)
+                order by created_at desc, id desc limit ?
+                """, GuestMessageRepository::mapView, ownerId, Timestamp.from(beforeAt), beforeId, limit);
+    }
+
+    public Optional<GuestMessageView> findForOwner(UUID id, UUID ownerId) {
+        List<GuestMessageView> rows = jdbc.query("""
+                select id, reservation_id, message_type, recipient_email, status, scheduled_at, sent_at,
+                       attempts, last_error, created_at
+                from guest_messages where id = ? and owner_id = ?
+                """, GuestMessageRepository::mapView, id, ownerId);
+        return rows.stream().findFirst();
+    }
+
+    public boolean cancelForOwner(UUID id, UUID ownerId) {
+        return jdbc.update("""
+                update guest_messages set status = 'CANCELLED', last_error = 'CANCELLED_BY_OWNER',
+                    encryption_key_id = null, nonce = null, encrypted_payload = null, payload_expires_at = null
+                where id = ? and owner_id = ? and status in ('SCHEDULED', 'PENDING', 'RETRYING')
+                """, id, ownerId) == 1;
+    }
+
+    private GuestMessageRecord map(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new GuestMessageRecord(rs.getObject("id", UUID.class), rs.getObject("reservation_id", UUID.class),
+                rs.getObject("owner_id", UUID.class), MessageType.valueOf(rs.getString("message_type")),
+                rs.getString("recipient_email"), rs.getInt("revision"), MessageStatus.valueOf(rs.getString("status")),
+                rs.getTimestamp("scheduled_at").toInstant(), rs.getTimestamp("next_attempt_at").toInstant(),
+                rs.getInt("attempts"), instant(rs.getTimestamp("processing_started_at")),
+                instant(rs.getTimestamp("sent_at")), rs.getString("last_error"), rs.getBoolean("codes_prepared"),
+                rs.getString("encryption_key_id"), rs.getBytes("nonce"), rs.getBytes("encrypted_payload"),
+                instant(rs.getTimestamp("payload_expires_at")), rs.getTimestamp("created_at").toInstant());
+    }
+
+    private static GuestMessageView mapView(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        return new GuestMessageView(rs.getObject("id", UUID.class), rs.getObject("reservation_id", UUID.class),
+                MessageType.valueOf(rs.getString("message_type")), rs.getString("recipient_email"),
+                MessageStatus.valueOf(rs.getString("status")), rs.getTimestamp("scheduled_at").toInstant(),
+                instant(rs.getTimestamp("sent_at")), rs.getInt("attempts"), rs.getString("last_error"),
+                rs.getTimestamp("created_at").toInstant());
+    }
+
+    private static Instant instant(Timestamp timestamp) {
+        return timestamp == null ? null : timestamp.toInstant();
+    }
+
+    public record GuestLinkRecord(UUID reservationId, String tokenHash, String encryptionKeyId,
+                                  byte[] nonce, byte[] ciphertext, Instant expiresAt, Instant revokedAt) {
+        public GuestLinkRecord(String tokenHash, String encryptionKeyId, byte[] nonce, byte[] ciphertext,
+                               Instant expiresAt, Instant revokedAt) {
+            this(null, tokenHash, encryptionKeyId, nonce, ciphertext, expiresAt, revokedAt);
+        }
+    }
+
+}

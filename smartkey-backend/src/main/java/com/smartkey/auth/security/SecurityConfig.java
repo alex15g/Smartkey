@@ -29,7 +29,8 @@ public class SecurityConfig {
                         //the key box authenticates with its own header, checked in the controller
                         .requestMatchers("/api/device/**").permitAll()
                         .requestMatchers("/api/cabins", "/api/cabins/**", "/api/reservations", "/api/reservations/**",
-                                "/api/key-boxes", "/api/key-boxes/**").hasRole("OWNER")
+                                "/api/key-boxes", "/api/key-boxes/**", "/api/message-templates/**",
+                                "/api/messages/**").hasRole("OWNER")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))

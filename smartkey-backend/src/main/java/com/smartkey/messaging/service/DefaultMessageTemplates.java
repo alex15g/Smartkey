@@ -1,0 +1,54 @@
+package com.smartkey.messaging.service;
+
+import java.util.EnumMap;
+import java.util.Map;
+
+import org.springframework.stereotype.Component;
+
+import com.smartkey.messaging.domain.MessageType;
+
+@Component
+public class DefaultMessageTemplates {
+
+    private final Map<MessageType, TemplateText> templates = new EnumMap<>(MessageType.class);
+
+    public DefaultMessageTemplates() {
+        templates.put(MessageType.D2_CONFIRMATION, new TemplateText(
+                "Reservation confirmed: {{cabinName}}",
+                "<p>Hello {{guestName}},</p><p>Your reservation at {{cabinName}} is confirmed.</p>"
+                        + "<p>{{checkIn}} to {{checkOut}} for {{guestCount}} guest(s).</p>"
+                        + "<p><a href=\"{{reservationLink}}\">View reservation details</a></p>"));
+        templates.put(MessageType.D3_ARRIVAL_INSTRUCTIONS, new TemplateText(
+                "Arrival instructions for {{cabinName}}",
+                "<p>Hello {{guestName}},</p><p>{{checkInInstructions}}</p>"
+                        + "<p>{{cabinName}}</p><p><a href=\"{{reservationLink}}\">View reservation details</a></p>"));
+        templates.put(MessageType.D4_ACCESS_CODES, new TemplateText(
+                "Arrival and departure access for {{cabinName}}",
+                "<p>Hello {{guestName}},</p><p>Your Arrival PIN is {{arrivalCode}}. Use it once to collect the key.</p>"
+                        + "<p>Your Departure PIN is {{departureCode}}. It becomes usable after the key is removed."
+                        + " Returning the key with this PIN ends the stay; keep the key if leaving temporarily.</p>"
+                        + "<p>{{checkInInstructions}}</p>"
+                        + "<p><a href=\"{{reservationLink}}\">View reservation details</a></p>"));
+        templates.put(MessageType.D5_DEPARTURE_REMINDER, new TemplateText(
+                "Departure reminder for {{cabinName}}",
+                "<p>Hello {{guestName}},</p><p>Checkout is scheduled for {{checkOut}}.</p>"
+                        + "<p>{{checkOutInstructions}} Use the Departure PIN you received earlier."
+                        + " Do not return the key if you are leaving temporarily.</p>"
+                        + "<p><a href=\"{{reservationLink}}\">View reservation details</a></p>"));
+        templates.put(MessageType.D6_POST_STAY_REVIEW, new TemplateText(
+                "Thank you for staying at {{cabinName}}",
+                "<p>Hello {{guestName}}, thank you for your stay at {{cabinName}}.</p>"
+                        + "<p>We would appreciate it if you could leave us a review.</p>"));
+    }
+
+    public TemplateText get(MessageType type) {
+        return templates.get(type);
+    }
+
+    public Map<MessageType, TemplateText> all() {
+        return Map.copyOf(templates);
+    }
+
+    public record TemplateText(String subject, String body) {
+    }
+}

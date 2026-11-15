@@ -92,6 +92,17 @@ public class Reservation {
         moveTo(ReservationStatus.CONFIRMED);
     }
 
+    public void updateDetails(String guestName, String guestEmail, int guestCount, StayPeriod stay) {
+        if (status != ReservationStatus.PENDING && status != ReservationStatus.CONFIRMED) {
+            throw new BusinessRuleException("only pending or confirmed reservations can be changed");
+        }
+        this.guestName = guestName;
+        this.guestEmail = guestEmail;
+        this.guestCount = guestCount;
+        this.checkInAt = stay.checkIn();
+        this.checkOutAt = stay.checkOut();
+    }
+
     public void cancel() {
         moveTo(ReservationStatus.CANCELLED);
     }
@@ -174,5 +185,9 @@ public class Reservation {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public long getVersion() {
+        return version;
     }
 }

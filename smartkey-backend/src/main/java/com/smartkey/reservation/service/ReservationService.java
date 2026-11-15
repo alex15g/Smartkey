@@ -20,6 +20,7 @@ import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
 import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.domain.StayPeriod;
+import com.smartkey.reservation.service.ReservationConfirmedEvent;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.shared.error.ConflictException;
 import com.smartkey.shared.error.NotFoundException;
@@ -111,7 +112,11 @@ public class ReservationService implements ReservationGateway {
         //price is skipped when the cabin has no pricing yet
         pricing.quote(cabin.id(), command.checkIn(), command.checkOut(), command.guestCount())
                 .ifPresent(quote -> reservation.applyPrice(quote.total(), quote.currency()));
-        return saveOrConflict(reservation);
+        Reservation created = saveOrConflict(reservation);
+        if (created.getStatus() == ReservationStatus.CONFIRMED) {
+            events.publishEvent(new ReservationConfirmedEvent(created.getId()));
+        }
+        return created;
     }
 
     // Legacy service methods remain for existing Step 1 tests and internal workflows.
@@ -166,6 +171,32 @@ public class ReservationService implements ReservationGateway {
         Reservation reservation = reservations.findOwnedByIdForUpdate(id, ownerId)
                 .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
         reservation.confirm();
+        reservations.flush();
+        events.publishEvent(new ReservationConfirmedEvent(reservation.getId()));
+        return reservation;
+    }
+
+    @Transactional
+    public Reservation updateForOwner(UUID id, UUID ownerId, String guestName, String guestEmail,
+                                      int guestCount, Instant checkIn, Instant checkOut) {
+        Reservation candidate = getForOwner(id, ownerId);
+        CabinView cabin = cabins.requireActiveForBooking(candidate.getCabinId(), ownerId);
+        Reservation reservation = reservations.findOwnedByIdForUpdate(id, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
+        StayPeriod stay = new StayPeriod(checkIn, checkOut);
+        if (guestCount > cabin.capacity()) {
+            throw new BusinessRuleException("too many guests for this cabin");
+        }
+        if (reservations.countOverlappingExcept(candidate.getCabinId(), id, checkIn, checkOut,
+                ReservationStatus.blocking()) > 0) {
+            throw new ConflictException(OVERLAP_MESSAGE);
+        }
+        reservation.updateDetails(guestName, guestEmail, guestCount, stay);
+        reservation.applyPrice(null, null);
+        pricing.quote(candidate.getCabinId(), checkIn, checkOut, guestCount)
+                .ifPresent(quote -> reservation.applyPrice(quote.total(), quote.currency()));
+        reservations.flush();
+        events.publishEvent(new ReservationUpdatedEvent(reservation.getId(), (int) reservation.getVersion()));
         return reservation;
     }
 
@@ -188,6 +219,20 @@ public class ReservationService implements ReservationGateway {
     public ReservationView viewForOwnerForUpdate(UUID id, UUID ownerId) {
         return reservations.findOwnedByIdForUpdate(id, ownerId)
                 .map(this::toView)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
+    }
+
+    @Override
+    @Transactional
+    public ReservationView viewForMessagingForUpdate(UUID id) {
+        return reservations.findByIdForUpdate(id).map(this::toView)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UUID cabinId(UUID id) {
+        return reservations.findById(id).map(Reservation::getCabinId)
                 .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
     }
 
@@ -236,6 +281,8 @@ public class ReservationService implements ReservationGateway {
                 .filter(reservation -> WAITING_FOR_KEY.contains(reservation.getStatus()))
                 .map(reservation -> {
                     reservation.markCheckedOut();
+                    reservations.flush();
+                    events.publishEvent(new ReservationCheckedOutEvent(reservationId));
                     return true;
                 }).orElse(false);
     }

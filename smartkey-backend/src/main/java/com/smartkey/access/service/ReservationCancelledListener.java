@@ -3,10 +3,12 @@ package com.smartkey.access.service;
 import java.time.Clock;
 
 import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import com.smartkey.access.domain.AccessCodeRepository;
 import com.smartkey.reservation.service.ReservationCancelledEvent;
+import com.smartkey.reservation.service.ReservationUpdatedEvent;
 
 //runs in the transaction of the cancellation, both succeed or both roll back
 @Component
@@ -21,7 +23,14 @@ public class ReservationCancelledListener {
     }
 
     @EventListener
+    @Order(0)
     public void onCancelled(ReservationCancelledEvent event) {
+        codes.revokeActiveForReservation(event.reservationId(), clock.instant());
+    }
+
+    @EventListener
+    @Order(0)
+    public void onUpdated(ReservationUpdatedEvent event) {
         codes.revokeActiveForReservation(event.reservationId(), clock.instant());
     }
 }

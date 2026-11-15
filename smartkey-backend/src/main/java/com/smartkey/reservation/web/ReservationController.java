@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.PutMapping;
 import com.smartkey.security.ratelimit.ClientAddressResolver;
 import com.smartkey.security.ratelimit.RateLimitProperties;
 import com.smartkey.security.ratelimit.RateLimitService;
@@ -23,6 +24,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.service.ReservationService;
+import com.smartkey.reservation.web.UpdateReservationRequest;
 
 import jakarta.validation.Valid;
 
@@ -77,6 +79,13 @@ public class ReservationController {
     @PostMapping("/{id}/confirm")
     public ReservationResponse confirm(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
         return ReservationResponse.from(service.confirmForOwner(id, ownerId(jwt)));
+    }
+
+    @PutMapping("/{id}")
+    public ReservationResponse update(@PathVariable UUID id, @Valid @RequestBody UpdateReservationRequest request,
+                                      @AuthenticationPrincipal Jwt jwt) {
+        return ReservationResponse.from(service.updateForOwner(id, ownerId(jwt), request.guestName(),
+                request.guestEmail(), request.guestCount(), request.checkIn(), request.checkOut()));
     }
 
     @PostMapping("/{id}/cancel")
