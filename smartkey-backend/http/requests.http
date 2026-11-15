@@ -313,24 +313,3 @@ Content-Type: application/json
     "checkIn": "2027-05-10T14:00:00Z",
     "checkOut": "2027-05-12T11:00:00Z"
 }
-
-###rezervare pentru test SMTP - adresa reala
-
-# @name createRealSmtpReservation
-POST {{baseUrl}}/api/reservations
-Content-Type: application/json
-
-{
-    "cabinId": "81a768e8-868e-4e39-8f9b-ae2639adfef2",
-    "guestName": "SmartKey SMTP Test",
-    "guestEmail": "alexandrugavris1610@gmail.com",
-    "guestCount": 1,
-    "checkIn": "2027-05-13T14:00:00Z",
-    "checkOut": "2027-05-15T11:00:00Z"
-}
-
-###confirmare rezervare test SMTP
-
-# @name confirmRealSmtpReservation
-POST {{baseUrl}}/api/reservations/b7459d1b-2ffd-410c-8e7d-6c8803ea6c44/confirm
-Authorization: Bearer {{ownerAAccessToken}}
