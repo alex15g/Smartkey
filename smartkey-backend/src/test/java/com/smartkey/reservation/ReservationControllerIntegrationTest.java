@@ -20,8 +20,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.test.web.servlet.MockMvc;
 
-import com.smartkey.cabin.domain.Cabin;
-import com.smartkey.cabin.service.CabinService;
 import com.smartkey.support.PostgresTestBase;
 
 @AutoConfigureMockMvc
@@ -31,26 +29,23 @@ class ReservationControllerIntegrationTest extends PostgresTestBase {
     private MockMvc mvc;
 
     @Autowired
-    private CabinService cabinService;
-
-    @Autowired
     private ObjectMapper objectMapper;
 
     @Test
     void createsReservationAndReturns201() throws Exception {
-        Cabin cabin = cabinService.create("cabin " + UUID.randomUUID(), null, 4);
+        PublicCabinFixture cabin = publicCabin();
 
         mvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON)
-                        .content(body(cabin.getId(), "2027-02-01T14:00:00Z", "2027-02-03T11:00:00Z")))
+                        .content(body(cabin.slug(), cabin.id(), "2027-02-01T13:00:00Z", "2027-02-03T09:00:00Z")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING"));
     }
 
     @Test
     void overlapReturns409ProblemDetail() throws Exception {
-        Cabin cabin = cabinService.create("cabin " + UUID.randomUUID(), null, 4);
-        String first = body(cabin.getId(), "2027-03-01T14:00:00Z", "2027-03-03T11:00:00Z");
-        String second = body(cabin.getId(), "2027-03-02T14:00:00Z", "2027-03-04T11:00:00Z");
+        PublicCabinFixture cabin = publicCabin();
+        String first = body(cabin.slug(), cabin.id(), "2027-03-01T13:00:00Z", "2027-03-03T09:00:00Z");
+        String second = body(cabin.slug(), cabin.id(), "2027-03-02T13:00:00Z", "2027-03-04T09:00:00Z");
 
         mvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON).content(first))
                 .andExpect(status().isCreated());
@@ -67,9 +62,9 @@ class ReservationControllerIntegrationTest extends PostgresTestBase {
 
     @Test
     void sameIdempotencyKeyAndRequestReturnsTheCreatedReservation() throws Exception {
-        Cabin cabin = cabinService.create("idempotent " + UUID.randomUUID(), null, 4);
+        PublicCabinFixture cabin = publicCabin();
         String key = UUID.randomUUID().toString();
-        String request = body(cabin.getId(), "2027-04-01T14:00:00Z", "2027-04-03T11:00:00Z");
+        String request = body(cabin.slug(), cabin.id(), "2027-04-01T12:00:00Z", "2027-04-03T08:00:00Z");
 
         MvcResult first = mvc.perform(post("/api/reservations").header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(request))
@@ -82,25 +77,45 @@ class ReservationControllerIntegrationTest extends PostgresTestBase {
     }
 
     @Test
+    void manualReservationReplayedWithSameIdempotencyKeyDoesNotCreateDuplicate() throws Exception {
+        PublicCabinFixture cabin = publicCabin();
+        String key = UUID.randomUUID().toString();
+        String request = """
+                {"cabinId":"%s","guestName":"Manual guest","guestEmail":"manual@example.test",
+                 "guestCount":2,"checkIn":"2027-05-01T12:00:00Z","checkOut":"2027-05-03T08:00:00Z"}
+                """.formatted(cabin.id());
+
+        MvcResult first = mvc.perform(post("/api/reservations/manual").header("Authorization", "Bearer " + cabin.ownerToken())
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.source").value("MANUAL")).andReturn();
+        MvcResult replay = mvc.perform(post("/api/reservations/manual").header("Authorization", "Bearer " + cabin.ownerToken())
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isCreated()).andReturn();
+
+        org.assertj.core.api.Assertions.assertThat(id(first)).isEqualTo(id(replay));
+    }
+
+    @Test
     void sameIdempotencyKeyWithDifferentRequestReturnsConflict() throws Exception {
-        Cabin cabin = cabinService.create("idempotent " + UUID.randomUUID(), null, 4);
+        PublicCabinFixture cabin = publicCabin();
         String key = UUID.randomUUID().toString();
         mvc.perform(post("/api/reservations").header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(cabin.getId(), "2027-04-05T14:00:00Z", "2027-04-07T11:00:00Z")))
+                        .content(body(cabin.slug(), cabin.id(), "2027-04-05T12:00:00Z", "2027-04-07T08:00:00Z")))
                 .andExpect(status().isCreated());
 
         mvc.perform(post("/api/reservations").header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(cabin.getId(), "2027-04-10T14:00:00Z", "2027-04-12T11:00:00Z")))
+                        .content(body(cabin.slug(), cabin.id(), "2027-04-10T12:00:00Z", "2027-04-12T08:00:00Z")))
                 .andExpect(status().isConflict());
     }
 
     @Test
     void concurrentRequestsWithSameIdempotencyKeyCreateOneReservation() throws Exception {
-        Cabin cabin = cabinService.create("idempotent " + UUID.randomUUID(), null, 4);
+        PublicCabinFixture cabin = publicCabin();
         String key = UUID.randomUUID().toString();
-        String request = body(cabin.getId(), "2027-04-15T14:00:00Z", "2027-04-17T11:00:00Z");
+        String request = body(cabin.slug(), cabin.id(), "2027-04-15T12:00:00Z", "2027-04-17T08:00:00Z");
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
 
@@ -116,25 +131,50 @@ class ReservationControllerIntegrationTest extends PostgresTestBase {
 
     @Test
     void unknownReservationReturns404ForAuthenticatedOwner() throws Exception {
-        MvcResult registration = mvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"email":"%s","password":"a-very-strong-test-password","propertyName":"Test property"}
-                                """.formatted("owner-" + UUID.randomUUID() + "@example.com")))
-                .andExpect(status().isCreated()).andReturn();
-        JsonNode payload = objectMapper.readTree(registration.getResponse().getContentAsString());
-        String accessToken = payload.get("accessToken").asText();
+        String accessToken = createVerifiedOwnerToken();
 
         mvc.perform(get("/api/reservations/" + UUID.randomUUID())
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isNotFound());
     }
 
-    private String body(UUID cabinId, String in, String out) {
+    private String body(String slug, UUID cabinId, String in, String out) {
         return """
-                {"cabinId":"%s","guestName":"ion popescu","guestEmail":"ion@example.com",
-                 "guestCount":2,"checkIn":"%s","checkOut":"%s"}
-                """.formatted(cabinId, in, out);
+                {"propertySlug":"%s","cabinId":"%s","guestName":"ion popescu","guestEmail":"ion@example.com",
+                 "guestCount":2,"checkIn":"%s","checkOut":"%s","paymentMethod":"CASH",
+                 "termsVersion":"terms-1","cancellationPolicyVersion":"cancel-1",
+                 "termsAccepted":true,"cancellationPolicyAccepted":true}
+                """.formatted(slug, cabinId, in, out);
+    }
+
+    private record PublicCabinFixture(String slug, UUID id, String ownerToken) { }
+
+    private PublicCabinFixture publicCabin() throws Exception {
+        String token = createVerifiedOwnerToken();
+        MvcResult current = mvc.perform(get("/api/properties/me/public-profile").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andReturn();
+        String slug = objectMapper.readTree(current.getResponse().getContentAsString()).get("slug").asText();
+        String profile = """
+                {"slug":"%s","name":"Test property","description":"Public test stay","location":"Brasov",
+                 "publicEmail":"host@example.test","publicPhone":"","publicVisible":true,
+                 "checkInTime":"15:00:00","checkOutTime":"11:00:00","timezone":"Europe/Bucharest",
+                 "currency":"EUR","termsVersion":"terms-1","termsText":"Terms",
+                 "cancellationPolicyVersion":"cancel-1","cancellationPolicy":"Cancellation policy",
+                 "guestCancellationEnabled":true,"cancellationDeadlineHours":24,"paymentMethods":[
+                   {"method":"CASH","enabled":true,"instructions":"Pay at property"},
+                   {"method":"BANK_TRANSFER","enabled":false,"instructions":""},
+                   {"method":"REVOLUT","enabled":false,"instructions":""}]}
+                """.formatted(slug);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/properties/me/public-profile")
+                        .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(profile))
+                .andExpect(status().isOk());
+        MvcResult created = mvc.perform(post("/api/cabins").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Cabin\",\"description\":\"A cabin\",\"capacity\":4,"
+                                + "\"houseRules\":\"\",\"facilities\":[\"Wi-Fi\"],\"featured\":true}"))
+                .andExpect(status().isCreated()).andReturn();
+        UUID id = UUID.fromString(objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText());
+        return new PublicCabinFixture(slug, id, token);
     }
 
     private String createAtStart(String key, String body, CountDownLatch ready, CountDownLatch start) throws Exception {

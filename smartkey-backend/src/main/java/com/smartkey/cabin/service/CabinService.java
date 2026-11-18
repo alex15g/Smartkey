@@ -42,6 +42,27 @@ public class CabinService implements CabinGateway {
         return cabins.save(new Cabin(property, name, description, capacity, clock.instant()));
     }
 
+    @Transactional
+    public Cabin createForOwner(UUID ownerId, String name, String description, int capacity, String houseRules,
+                                List<String> facilities, boolean featured) {
+        Property property = properties.findFirstByOwnerIdOrderByCreatedAtAsc(ownerId)
+                .orElseThrow(() -> new NotFoundException("property not found for owner"));
+        Cabin cabin = new Cabin(property, name, description, capacity, clock.instant());
+        cabin.updatePublicContent(name, description, capacity, houseRules == null ? "" : houseRules,
+                facilities == null ? List.of() : facilities, featured);
+        return cabins.save(cabin);
+    }
+
+    @Transactional
+    public Cabin updateForOwner(UUID ownerId, UUID cabinId, String name, String description, int capacity,
+                                String houseRules, List<String> facilities, boolean featured) {
+        Cabin cabin = cabins.findByIdAndPropertyOwnerId(cabinId, ownerId)
+                .orElseThrow(() -> notFound(cabinId));
+        cabin.updatePublicContent(name, description, capacity, houseRules == null ? "" : houseRules,
+                facilities == null ? List.of() : facilities, featured);
+        return cabin;
+    }
+
     @Transactional(readOnly = true)
     public List<Cabin> findAllForOwner(UUID ownerId) {
         return cabins.findAllByPropertyOwnerIdOrderByCreatedAtDesc(ownerId);

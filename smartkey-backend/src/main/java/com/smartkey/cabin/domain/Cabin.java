@@ -1,6 +1,8 @@
 package com.smartkey.cabin.domain;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
@@ -12,6 +14,9 @@ import jakarta.persistence.Table;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.OrderColumn;
 
 import com.smartkey.property.domain.Property;
 
@@ -35,6 +40,18 @@ public class Cabin {
 
     @Column(nullable = false)
     private int capacity;
+
+    @Column(name = "house_rules", nullable = false, columnDefinition = "text")
+    private String houseRules = "";
+
+    @Column(nullable = false)
+    private boolean featured;
+
+    @ElementCollection
+    @CollectionTable(name = "cabin_facilities", joinColumns = @JoinColumn(name = "cabin_id"))
+    @OrderColumn(name = "position")
+    @Column(name = "facility", nullable = false, length = 100)
+    private List<String> facilities = new ArrayList<>();
 
     @Column(nullable = false)
     private boolean active;
@@ -61,6 +78,16 @@ public class Cabin {
 
     public void deactivate() {
         this.active = false;
+    }
+
+    public void updatePublicContent(String name, String description, int capacity, String houseRules,
+                                    List<String> facilities, boolean featured) {
+        this.name = name;
+        this.description = description;
+        this.capacity = capacity;
+        this.houseRules = houseRules;
+        this.facilities = new ArrayList<>(facilities);
+        this.featured = featured;
     }
 
     public UUID getId() {
@@ -90,4 +117,8 @@ public class Cabin {
     public Instant getCreatedAt() {
         return createdAt;
     }
+
+    public String getHouseRules() { return houseRules; }
+    public List<String> getFacilities() { return List.copyOf(facilities); }
+    public boolean isFeatured() { return featured; }
 }

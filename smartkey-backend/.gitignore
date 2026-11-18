@@ -31,6 +31,12 @@ secrets/
 *.dump
 *.backup
 /backups/
+/.smartkey-uploads/
+/frontend/node_modules/
+/frontend/.next/
+/frontend/coverage/
+/frontend/playwright-report/
+/frontend/test-results/
 
 #logs
 *.log
@@ -43,3 +49,7 @@ Thumbs.db
 /AGENTS.md
 /CODEX_HANDOFF_SMARTKEY.md
 /PASUL5_README.md
+
+#generated files
+/repomix-output.xml
+*.tsbuildinfo

@@ -1,0 +1,175 @@
+package com.smartkey.device.service;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.smartkey.device.domain.EventType;
+import com.smartkey.device.protocol.Channel;
+import com.smartkey.device.protocol.DeviceTopic;
+import com.smartkey.device.protocol.Topics;
+
+//durable record of an inbound message that is acknowledged without being processed
+//the payload is rebuilt from the fields the handler reads, the code of a scan is never kept
+@Component
+public class DeadLetterStore {
+
+    public enum Reason { INVALID_PAYLOAD, PROCESSING_FAILED }
+
+    private static final int MAX_TEXT = 100;
+    private static final List<String> ACK_FIELDS = List.of("messageId", "commandId", "status", "at");
+    private static final List<String> EVENT_FIELDS = List.of("messageId", "type", "slot", "occurredAt");
+    private static final List<String> STATUS_FIELDS = List.of("online", "firmware", "mode", "at");
+
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper mapper;
+    private final Clock clock;
+
+    public DeadLetterStore(JdbcTemplate jdbc, ObjectMapper mapper, Clock clock) {
+        this.jdbc = jdbc;
+        this.mapper = mapper;
+        this.clock = clock;
+    }
+
+    //own transaction, the handler transaction is already rolled back and must not take this row with it
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void save(String topic, String payload, Reason reason, String errorType) {
+        Optional<DeviceTopic> target = Topics.parse(topic);
+        Channel channel = target.map(DeviceTopic::channel).orElse(null);
+        JsonNode json = readObject(payload);
+        UUID messageId = json == null ? null : messageId(json);
+        Timestamp now = Timestamp.from(clock.instant());
+        jdbc.update("""
+                insert into device_dead_letters (dedup_key, message_id, topic, device_id, channel, payload,
+                    reason, error_type, first_failed_at, last_failed_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                on conflict (dedup_key) do update
+                    set attempts = device_dead_letters.attempts + 1,
+                        last_failed_at = excluded.last_failed_at,
+                        reason = excluded.reason,
+                        error_type = excluded.error_type
+                """,
+                dedupKey(topic, payload, channel, messageId), messageId, truncate(topic, 255),
+                target.map(found -> truncate(found.deviceId(), 64)).orElse(null),
+                channel == null ? null : channel.name(), sanitize(channel, json, messageId),
+                reason.name(), errorType == null ? null : truncate(errorType, 300), now, now);
+    }
+
+    //the box id is unique, without it a hash of a non scan message stands in, a scan is never hashed
+    private String dedupKey(String topic, String payload, Channel channel, UUID messageId) {
+        if (messageId != null) {
+            return messageId.toString();
+        }
+        if (channel == Channel.SCAN) {
+            return null;
+        }
+        return "sha256:" + sha256(topic + "\n" + payload);
+    }
+
+    private String sanitize(Channel channel, JsonNode json, UUID messageId) {
+        if (json == null || channel == null) {
+            return null;
+        }
+        ObjectNode safe = switch (channel) {
+            case SCAN -> copyScan(json, messageId);
+            case ACKS -> copy(json, ACK_FIELDS);
+            case EVENTS -> copyEvent(json);
+            case STATUS -> copy(json, STATUS_FIELDS);
+            case COMMANDS -> null;
+        };
+        return safe == null ? null : safe.toString();
+    }
+
+    //a scan keeps only typed identifiers, no free text that could carry the code
+    private ObjectNode copyScan(JsonNode json, UUID messageId) {
+        ObjectNode safe = mapper.createObjectNode();
+        if (messageId != null) {
+            safe.put("messageId", messageId.toString());
+        }
+        JsonNode slot = json.get("slot");
+        if (slot != null && slot.isIntegralNumber() && slot.canConvertToInt()) {
+            safe.put("slot", slot.intValue());
+        }
+        return safe;
+    }
+
+    //same rule as the event history: detail only for a known mode change
+    private ObjectNode copyEvent(JsonNode json) {
+        ObjectNode safe = copy(json, EVENT_FIELDS);
+        String type = json.path("type").asText(null);
+        String detail = json.path("detail").asText(null);
+        if (EventType.MODE_CHANGED.name().equals(type) && ("ONLINE".equals(detail) || "DEGRADED".equals(detail))) {
+            safe.put("detail", detail);
+        }
+        return safe;
+    }
+
+    //only scalar values are copied, a nested object could hide anything
+    private ObjectNode copy(JsonNode json, List<String> fields) {
+        ObjectNode safe = mapper.createObjectNode();
+        for (String field : fields) {
+            JsonNode value = json.get(field);
+            if (value == null || !value.isValueNode()) {
+                continue;
+            }
+            if (value.isTextual()) {
+                safe.put(field, truncate(value.asText(), MAX_TEXT));
+            } else {
+                safe.set(field, value);
+            }
+        }
+        return safe;
+    }
+
+    private JsonNode readObject(String payload) {
+        if (payload == null || payload.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode json = mapper.readTree(payload);
+            return json != null && json.isObject() ? json : null;
+        } catch (JsonProcessingException ex) {
+            return null;
+        }
+    }
+
+    private UUID messageId(JsonNode json) {
+        JsonNode value = json.get("messageId");
+        if (value == null || !value.isTextual()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(value.asText());
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    private static String truncate(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max);
+    }
+
+    private static String sha256(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("sha-256 is not available", ex);
+        }
+    }
+}

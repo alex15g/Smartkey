@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.sql.Timestamp;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -320,5 +321,43 @@ class DeviceFlowIntegrationTest extends DeviceTestSupport {
 
         assertThat(commandsOf(setup)).isEmpty();
         verify(publisher, never()).publish(eq(Topics.commands("box-that-does-not-exist")), anyString());
+    }
+
+    @Test
+    void nullAndEmptyPayloadsAreIgnoredOnEveryChannel() throws Exception {
+        Setup setup = setupAroundNow();
+
+        for (Channel channel : List.of(Channel.SCAN, Channel.ACKS, Channel.EVENTS, Channel.STATUS)) {
+            router.route(Topics.of(setup.deviceId(), channel), "null");
+            router.route(Topics.of(setup.deviceId(), channel), "");
+        }
+
+        assertThat(commandsOf(setup)).isEmpty();
+        assertThat(eventTypesOf(setup)).isEmpty();
+    }
+
+    @Test
+    void unknownEventTypeIsIgnoredAndNothingIsRecorded() throws Exception {
+        Setup setup = setupAroundNow();
+        UUID messageId = UUID.randomUUID();
+
+        router.route(Topics.of(setup.deviceId(), Channel.EVENTS),
+                "{\"messageId\":\"" + messageId + "\",\"type\":\"SELF_DESTRUCT\",\"slot\":1}");
+
+        assertThat(eventTypesOf(setup)).isEmpty();
+        assertThat(jdbc.queryForObject("select count(*) from processed_messages where message_id = ?",
+                Integer.class, messageId)).isZero();
+    }
+
+    @Test
+    void validEventAfterAnInvalidOneIsStillApplied() throws Exception {
+        Setup setup = setupAroundNow();
+        String topic = Topics.of(setup.deviceId(), Channel.EVENTS);
+
+        router.route(topic, "{\"messageId\":\"not-a-uuid\",\"type\":\"TAMPER\"}");
+        router.route(topic, "null");
+        router.route(topic, "{\"messageId\":\"" + UUID.randomUUID() + "\",\"type\":\"TAMPER\",\"detail\":\"opened\"}");
+
+        assertThat(eventTypesOf(setup)).containsOnlyOnce(EventType.TAMPER);
     }
 }

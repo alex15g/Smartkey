@@ -1,5 +1,9 @@
 # SmartKey Backend — Pasul 1 + Pasul 2 (patch incremental)
 
+## Public guest website — Stage 3 Batch 1
+
+The public property site and booking flow are implemented in [`frontend/`](frontend/). Routes include `/p/{propertySlug}`, cabin details, backend search/availability and quote views, and the opaque `/reservations/{token}` guest page. Setup, API paths, image storage, environment variables, and validation commands are documented in [`docs/public-website.md`](docs/public-website.md).
+
 Pasul 2 adaugă autentificare și autorizare pentru proprietar peste backend-ul existent:
 
 - înregistrare proprietar cu BCrypt;

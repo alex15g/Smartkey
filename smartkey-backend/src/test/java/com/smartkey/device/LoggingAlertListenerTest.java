@@ -13,6 +13,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.mockito.ArgumentCaptor;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,6 +36,11 @@ class LoggingAlertListenerTest {
         logger.addAppender(appender);
         String sensitiveDetail = "pin=123456 mqtt-password=hidden arbitrary payload\n" + "x".repeat(300);
         DeviceEventRepository events = mock(DeviceEventRepository.class);
+        doAnswer(invocation -> {
+            DeviceEvent event = invocation.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(event, "id", UUID.randomUUID());
+            return event;
+        }).when(events).save(any(DeviceEvent.class));
         KeyBox box = mock(KeyBox.class);
         when(box.getId()).thenReturn(UUID.randomUUID());
         when(box.getOwnerId()).thenReturn(UUID.randomUUID());

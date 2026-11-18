@@ -28,9 +28,9 @@ public class DeviceEventRecorder {
     public void record(KeyBox box, Integer slotNumber, EventType type, Instant occurredAt, String detail) {
         Instant now = clock.instant();
         Instant when = occurredAt == null ? now : occurredAt;
-        events.save(new DeviceEvent(box.getId(), slotNumber, type, when, now, detail));
+        DeviceEvent recorded = events.save(new DeviceEvent(box.getId(), slotNumber, type, when, now, detail));
         if (type.isAlert()) {
-            publisher.publishEvent(new DeviceAlertEvent(box.getId(), box.getOwnerId(), box.getDeviceId(),
+            publisher.publishEvent(new DeviceAlertEvent(recorded.getId(), box.getId(), box.getOwnerId(), box.getDeviceId(),
                     type, slotNumber, when));
         }
     }

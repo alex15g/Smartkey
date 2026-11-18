@@ -5,6 +5,7 @@ smartkey:
     login-per-ip: 100000
     login-per-account: 100000
     register-per-ip: 100000
+    account-action-per-ip: 100000
     refresh-per-ip: 100000
     refresh-per-token: 100000
     booking-per-ip: 100000
@@ -25,6 +26,11 @@ smartkey:
     enabled: false
   scheduling:
     enabled: false
+spring:
+  datasource:
+    hikari:
+      #every cached test context keeps its own pool, idle pools must not hold the whole postgres limit
+      minimum-idle: 1
 logging:
   level:
     org.springframework.web.servlet.mvc.method.annotation: INFO

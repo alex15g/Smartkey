@@ -2,6 +2,7 @@ package com.smartkey.reservation.domain;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.UUID;
 
 import com.smartkey.shared.error.BusinessRuleException;
@@ -59,6 +60,52 @@ public class Reservation {
     @Column(name = "price_currency", length = 3)
     private String priceCurrency;
 
+    @Column(name = "estimated_arrival_time")
+    private LocalTime estimatedArrivalTime;
+
+    @Column(name = "guest_notes", length = 2000)
+    private String guestNotes;
+
+    @Column(name = "terms_accepted_at")
+    private Instant termsAcceptedAt;
+
+    @Column(name = "accepted_terms_version", length = 80)
+    private String acceptedTermsVersion;
+
+    @Column(name = "accepted_terms_snapshot", columnDefinition = "text")
+    private String acceptedTermsSnapshot;
+
+    @Column(name = "cancellation_accepted_at")
+    private Instant cancellationAcceptedAt;
+
+    @Column(name = "accepted_cancellation_version", length = 80)
+    private String acceptedCancellationVersion;
+
+    @Column(name = "accepted_cancellation_snapshot", columnDefinition = "text")
+    private String acceptedCancellationSnapshot;
+
+    @Column(name = "accepted_guest_cancellation_enabled")
+    private Boolean acceptedGuestCancellationEnabled;
+
+    @Column(name = "accepted_cancellation_deadline_hours")
+    private Integer acceptedCancellationDeadlineHours;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", length = 20)
+    private OfflinePaymentMethod paymentMethod;
+
+    @Column(name = "payment_instructions_snapshot", columnDefinition = "text")
+    private String paymentInstructionsSnapshot;
+
+    @Column(name = "payment_status", nullable = false, length = 30)
+    private String paymentStatus = "NOT_RECORDED";
+
+    @Column(name = "decision_reason", length = 500)
+    private String decisionReason;
+
+    @Column(name = "owner_note", length = 2000)
+    private String ownerNote;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -107,6 +154,24 @@ public class Reservation {
         moveTo(ReservationStatus.CANCELLED);
     }
 
+    public void cancel(String reason) {
+        moveTo(ReservationStatus.CANCELLED);
+        this.decisionReason = reason;
+    }
+
+    public void reject(String reason) {
+        moveTo(ReservationStatus.REJECTED);
+        this.decisionReason = reason;
+    }
+
+    public void updateOwnerNote(String note) {
+        this.ownerNote = note;
+    }
+
+    public void updatePaymentStatus(String status) {
+        this.paymentStatus = status;
+    }
+
     //the guest took the key from the box
     public void markCheckedIn() {
         moveTo(ReservationStatus.CHECKED_IN);
@@ -138,6 +203,39 @@ public class Reservation {
         this.totalPrice = total;
         this.priceCurrency = currency;
     }
+
+    public void applyPublicBookingDetails(LocalTime estimatedArrivalTime, String guestNotes, Instant acceptedAt,
+                                         String termsVersion, String termsSnapshot, String cancellationVersion,
+                                         String cancellationSnapshot, boolean guestCancellationEnabled,
+                                         int cancellationDeadlineHours, OfflinePaymentMethod paymentMethod,
+                                         String paymentInstructionsSnapshot) {
+        this.estimatedArrivalTime = estimatedArrivalTime;
+        this.guestNotes = guestNotes;
+        this.termsAcceptedAt = acceptedAt;
+        this.acceptedTermsVersion = termsVersion;
+        this.acceptedTermsSnapshot = termsSnapshot;
+        this.cancellationAcceptedAt = acceptedAt;
+        this.acceptedCancellationVersion = cancellationVersion;
+        this.acceptedCancellationSnapshot = cancellationSnapshot;
+        this.acceptedGuestCancellationEnabled = guestCancellationEnabled;
+        this.acceptedCancellationDeadlineHours = cancellationDeadlineHours;
+        this.paymentMethod = paymentMethod;
+        this.paymentInstructionsSnapshot = paymentInstructionsSnapshot;
+    }
+
+    public String getPublicPaymentStatus() { return paymentStatus; }
+    public String getDecisionReason() { return decisionReason; }
+    public String getOwnerNote() { return ownerNote; }
+    public LocalTime getEstimatedArrivalTime() { return estimatedArrivalTime; }
+    public String getGuestNotes() { return guestNotes; }
+    public String getAcceptedCancellationVersion() { return acceptedCancellationVersion; }
+    public String getAcceptedCancellationSnapshot() { return acceptedCancellationSnapshot; }
+    public boolean isGuestCancellationAllowed() {
+        return Boolean.TRUE.equals(acceptedGuestCancellationEnabled);
+    }
+    public Integer getAcceptedCancellationDeadlineHours() { return acceptedCancellationDeadlineHours; }
+    public OfflinePaymentMethod getPaymentMethod() { return paymentMethod; }
+    public String getPaymentInstructionsSnapshot() { return paymentInstructionsSnapshot; }
 
     public BigDecimal getTotalPrice() {
         return totalPrice;

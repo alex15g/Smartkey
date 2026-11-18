@@ -176,19 +176,30 @@ class PricingIntegrationTest extends PostgresTestBase {
     }
 
     private String registerAndGetToken() throws Exception {
-        String body = """
-                {"email":"owner-%s@example.com","password":"a-very-strong-test-password","propertyName":"test property"}
-                """.formatted(UUID.randomUUID());
-        MvcResult result = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isCreated()).andReturn();
-        return objectMapper.readTree(result.getResponse().getContentAsString()).get("accessToken").asText();
+        return createVerifiedOwnerToken();
     }
 
     private String createCabin(String token) throws Exception {
+        MvcResult current = mvc.perform(get("/api/properties/me/public-profile")
+                        .header("Authorization", "Bearer " + token)).andExpect(status().isOk()).andReturn();
+        String slug = objectMapper.readTree(current.getResponse().getContentAsString()).get("slug").asText();
+        String profile = """
+                {"slug":"%s","name":"Test property","description":"Public test stay","location":"Brasov",
+                 "publicEmail":"host@example.test","publicPhone":"","publicVisible":true,
+                 "checkInTime":"15:00:00","checkOutTime":"11:00:00","timezone":"Europe/Bucharest",
+                 "currency":"EUR","termsVersion":"terms-1","termsText":"Terms",
+                 "cancellationPolicyVersion":"cancel-1","cancellationPolicy":"Cancellation policy",
+                 "guestCancellationEnabled":true,"cancellationDeadlineHours":24,"paymentMethods":[
+                   {"method":"CASH","enabled":true,"instructions":"Pay at property"},
+                   {"method":"BANK_TRANSFER","enabled":false,"instructions":""},
+                   {"method":"REVOLUT","enabled":false,"instructions":""}]}
+                """.formatted(slug);
+        mvc.perform(put("/api/properties/me/public-profile").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(profile)).andExpect(status().isOk());
         MvcResult result = mvc.perform(post("/api/cabins").header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"cabana lac\",\"description\":\"langa lac\",\"capacity\":4}"))
+                        .content("{\"name\":\"cabana lac\",\"description\":\"langa lac\",\"capacity\":4,"
+                                + "\"houseRules\":\"\",\"facilities\":[\"Wi-Fi\"],\"featured\":true}"))
                 .andExpect(status().isCreated()).andReturn();
         return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asText();
     }

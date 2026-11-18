@@ -79,6 +79,12 @@ users, refresh_tokens, properties, cabins, cabin_photos, seasons și pricing_rul
 
 Constrângeri: EXCLUDE pe rezervări active, UNIQUE parțial pe `code_hmac` pentru coduri neconsumate, UNIQUE `(key_box_id, slot_number)`, UNIQUE `command_id`, UNIQUE `(source, external_uid)`.
 
+### 6.1 Stage 3 progress
+
+Stage 3 Batch 1 (3A + 3B) adds public property profiles, public cabin listing/detail and availability/search APIs, property-timezone quotes and booking input, explicit policy/payment snapshots, owner-scoped local image management, and the Next.js public guest website. The guest reservation page uses the existing opaque guest-link flow and never returns PINs. Public booking remains `PENDING` until owner confirmation, preserving D2 scheduling. Setup and current boundaries are documented in `docs/public-website.md`.
+
+Batch 2 (3C + 3D: owner portal and end-to-end owner integration) is implemented and automated checks pass. The owner portal includes reservation/pricing/payment/device/iCal flows, an external availability checker, monthly and timeline calendars, reservation filters and event/message details, owner reports with occupancy/source/monthly metrics and CSV export, expenses, maintenance tickets, cleaning tasks and private cleaner links, staff invitations with cabin grants, staff-scoped views, an owner audit log, a dashboard with cabin states and recent alerts, and persistent in-app owner notifications. New booking requests and device alerts enter the owner notification email outbox transactionally; the portal supports read state and the dispatcher retries transient SMTP failures. Migration V27 and integration tests cover this extension; the email tests mock the sender. Manual acceptance against the owner portal remains for the user. Remaining Stage 3 work includes unimplemented public-site functions and broader P0 items outside this owner-portal batch. This progress note does not mark Stage 3 or the complete original P0 list finished.
+
 ## 7. Embedded
 
 **Dispozitive**

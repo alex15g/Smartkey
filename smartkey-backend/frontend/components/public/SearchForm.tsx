@@ -1,0 +1,34 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
+import { validSearchDates } from "@/lib/booking";
+
+export function SearchForm({ slug, compact = false }: { slug: string; compact?: boolean }) {
+  const router = useRouter();
+  const [checkIn, setCheckIn] = useState("");
+  const [checkOut, setCheckOut] = useState("");
+  const [guests, setGuests] = useState("2");
+  const [error, setError] = useState("");
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => setReady(true), []);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!validSearchDates(checkIn, checkOut, Number(guests))) {
+      setError("Alege date valide și cel puțin un oaspete.");
+      return;
+    }
+    setError("");
+    router.push(`/p/${encodeURIComponent(slug)}/search?${new URLSearchParams({ checkIn, checkOut, guests })}`);
+  }
+
+  return <form noValidate onSubmit={submit} className={`grid gap-3 ${compact ? "md:grid-cols-[1fr_1fr_140px_auto]" : "sm:grid-cols-2 lg:grid-cols-[1fr_1fr_160px_auto]"}`}>
+    <div className="field"><label htmlFor="search-check-in">Sosire</label><input id="search-check-in" type="date" value={checkIn} onChange={(event) => setCheckIn(event.target.value)} disabled={!ready} required /></div>
+    <div className="field"><label htmlFor="search-check-out">Plecare</label><input id="search-check-out" type="date" value={checkOut} onChange={(event) => setCheckOut(event.target.value)} disabled={!ready} required /></div>
+    <div className="field"><label htmlFor="search-guests">Oaspeți</label><input id="search-guests" type="number" min="1" max="30" value={guests} onChange={(event) => setGuests(event.target.value)} disabled={!ready} required /></div>
+    <div className="flex items-end"><button className="button w-full" type="submit" disabled={!ready}>Caută disponibilitate</button></div>
+    {error && <p className="error text-sm sm:col-span-2 lg:col-span-4" role="alert">{error}</p>}
+  </form>;
+}

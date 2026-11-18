@@ -11,18 +11,20 @@ public enum ReservationStatus {
     CHECKED_IN,
     CHECKED_OUT,
     CANCELLED,
+    REJECTED,
     OVERDUE;
 
     private static final Map<ReservationStatus, Set<ReservationStatus>> ALLOWED =
             new EnumMap<>(ReservationStatus.class);
 
     static {
-        ALLOWED.put(PENDING, EnumSet.of(CONFIRMED, CANCELLED));
+        ALLOWED.put(PENDING, EnumSet.of(CONFIRMED, CANCELLED, REJECTED));
         ALLOWED.put(CONFIRMED, EnumSet.of(CHECKED_IN, CANCELLED));
         ALLOWED.put(CHECKED_IN, EnumSet.of(CHECKED_OUT, OVERDUE));
         ALLOWED.put(OVERDUE, EnumSet.of(CHECKED_OUT));
         ALLOWED.put(CHECKED_OUT, EnumSet.noneOf(ReservationStatus.class));
         ALLOWED.put(CANCELLED, EnumSet.noneOf(ReservationStatus.class));
+        ALLOWED.put(REJECTED, EnumSet.noneOf(ReservationStatus.class));
     }
 
     public boolean canMoveTo(ReservationStatus next) {
@@ -31,7 +33,7 @@ public enum ReservationStatus {
 
     // statuses that keep the dates taken
     public boolean blocksDates() {
-        return this != CHECKED_OUT && this != CANCELLED;
+        return this != CHECKED_OUT && this != CANCELLED && this != REJECTED;
     }
 
     public static Set<ReservationStatus> blocking() {

@@ -1,6 +1,10 @@
 spring:
   application:
     name: smartkey
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   datasource:
     url: ${SMARTKEY_DB_URL:jdbc:postgresql://localhost:5433/smartkey}
     username: ${SMARTKEY_DB_USER:smartkey}
@@ -24,15 +28,20 @@ logging:
     org.springframework.web.servlet.mvc.method.annotation: INFO
 
 smartkey:
+  media:
+    storage-path: ${SMARTKEY_MEDIA_STORAGE_PATH:./.smartkey-uploads}
   rate-limit:
     window: ${SMARTKEY_RATE_LIMIT_WINDOW:1m}
     login-per-ip: ${SMARTKEY_RATE_LIMIT_LOGIN_IP:30}
     login-per-account: ${SMARTKEY_RATE_LIMIT_LOGIN_ACCOUNT:10}
     register-per-ip: ${SMARTKEY_RATE_LIMIT_REGISTER_IP:5}
+    account-action-per-ip: ${SMARTKEY_RATE_LIMIT_ACCOUNT_ACTION_IP:5}
     refresh-per-ip: ${SMARTKEY_RATE_LIMIT_REFRESH_IP:20}
     refresh-per-token: ${SMARTKEY_RATE_LIMIT_REFRESH_TOKEN:10}
     booking-per-ip: ${SMARTKEY_RATE_LIMIT_BOOKING_IP:10}
     booking-per-cabin: ${SMARTKEY_RATE_LIMIT_BOOKING_CABIN:5}
+    guest-link-get-per-ip: ${SMARTKEY_RATE_LIMIT_GUEST_LINK_GET_IP:60}
+    guest-link-cancel-per-ip: ${SMARTKEY_RATE_LIMIT_GUEST_LINK_CANCEL_IP:10}
     access-per-device: ${SMARTKEY_RATE_LIMIT_ACCESS_DEVICE:60}
     access-per-ip: ${SMARTKEY_RATE_LIMIT_ACCESS_IP:30}
     access-per-cabin: ${SMARTKEY_RATE_LIMIT_ACCESS_CABIN:10}
@@ -43,6 +52,8 @@ smartkey:
       secret: ${SMARTKEY_JWT_SECRET:}
       access-token-ttl: ${SMARTKEY_ACCESS_TOKEN_TTL:PT15M}
     refresh-token-ttl: ${SMARTKEY_REFRESH_TOKEN_TTL:P30D}
+    email-verification-ttl: ${SMARTKEY_EMAIL_VERIFICATION_TTL:PT24H}
+    password-reset-ttl: ${SMARTKEY_PASSWORD_RESET_TTL:PT30M}
   access:
     #base64 secret with at least 32 bytes, used to hash the access codes
     pepper: ${SMARTKEY_ACCESS_PEPPER:}
@@ -90,3 +101,6 @@ smartkey:
       password: ${SMARTKEY_SMTP_PASSWORD:}
       start-tls: ${SMARTKEY_SMTP_STARTTLS:true}
       from: ${SMARTKEY_SMTP_FROM:}
+  ical:
+    encryption-key: ${SMARTKEY_ICAL_ENCRYPTION_KEY:}
+    sync-delay: ${SMARTKEY_ICAL_SYNC_DELAY:PT5M}

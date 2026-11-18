@@ -23,6 +23,7 @@ import com.smartkey.auth.domain.User;
 import com.smartkey.auth.domain.UserRepository;
 import com.smartkey.auth.domain.UserRole;
 import com.smartkey.auth.web.AuthResponse;
+import com.smartkey.auth.web.RegistrationResponse;
 import com.smartkey.auth.web.LoginRequest;
 import com.smartkey.auth.web.RegisterRequest;
 import com.smartkey.property.domain.Property;
@@ -41,6 +42,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final Clock clock;
     private final Duration refreshTokenTtl;
+    private final AccountActionTokenService accountActionTokens;
 
     public AuthService(UserRepository users,
                        PropertyRepository properties,
@@ -48,7 +50,8 @@ public class AuthService {
                        PasswordEncoder passwordEncoder,
                        JwtService jwtService,
                        Clock clock,
-                       @Value("${smartkey.security.refresh-token-ttl:P30D}") Duration refreshTokenTtl) {
+                       @Value("${smartkey.security.refresh-token-ttl:P30D}") Duration refreshTokenTtl,
+                       AccountActionTokenService accountActionTokens) {
         this.users = users;
         this.properties = properties;
         this.refreshTokens = refreshTokens;
@@ -56,10 +59,11 @@ public class AuthService {
         this.jwtService = jwtService;
         this.clock = clock;
         this.refreshTokenTtl = refreshTokenTtl;
+        this.accountActionTokens = accountActionTokens;
     }
 
     @Transactional
-    public AuthResponse register(RegisterRequest request) {
+    public RegistrationResponse register(RegisterRequest request) {
         String email = normalizeEmail(request.email());
         if (users.existsByEmail(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "An account with this email already exists");
@@ -69,10 +73,44 @@ public class AuthService {
                     "Password must not exceed 72 UTF-8 bytes when BCrypt is used");
         }
 
-        User user = users.save(new User(email, passwordEncoder.encode(request.password()), UserRole.OWNER,
+        User user = users.saveAndFlush(new User(email, passwordEncoder.encode(request.password()), UserRole.OWNER,
                 clock.instant()));
         properties.save(new Property(user, request.propertyName().trim(), clock.instant()));
-        return createSession(user, UUID.randomUUID());
+        accountActionTokens.issue(user.getId(), user.getEmail(), AccountActionPurpose.EMAIL_VERIFICATION);
+        return new RegistrationResponse("If email delivery is configured, a verification link has been sent.");
+    }
+
+    @Transactional
+    public void verifyEmail(String token) {
+        UUID userId = accountActionTokens.consume(token, AccountActionPurpose.EMAIL_VERIFICATION);
+        User user = users.findById(userId).orElseThrow(this::invalidRefreshToken);
+        user.verifyEmail();
+    }
+
+    @Transactional
+    public void resendVerification(String email) {
+        users.findByEmail(normalizeEmail(email)).filter(user -> user.isEnabled() && !user.isEmailVerified())
+                .ifPresent(user -> accountActionTokens.issue(user.getId(), user.getEmail(),
+                        AccountActionPurpose.EMAIL_VERIFICATION));
+    }
+
+    @Transactional
+    public void requestPasswordReset(String email) {
+        users.findByEmail(normalizeEmail(email)).filter(User::isEnabled)
+                .ifPresent(user -> accountActionTokens.issue(user.getId(), user.getEmail(),
+                        AccountActionPurpose.PASSWORD_RESET));
+    }
+
+    @Transactional
+    public void resetPassword(String token, String newPassword) {
+        if (newPassword.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Password must not exceed 72 UTF-8 bytes when BCrypt is used");
+        }
+        UUID userId = accountActionTokens.consume(token, AccountActionPurpose.PASSWORD_RESET);
+        User user = users.findById(userId).orElseThrow(this::invalidRefreshToken);
+        user.changePassword(passwordEncoder.encode(newPassword));
+        refreshTokens.revokeAllForUser(userId, clock.instant());
     }
 
     @Transactional
@@ -84,6 +122,9 @@ public class AuthService {
         User user = users.findByEmail(email).orElseThrow(this::invalidCredentials);
         if (!user.isEnabled() || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw invalidCredentials();
+        }
+        if (!user.isEmailVerified()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Verify your email before signing in");
         }
         return createSession(user, UUID.randomUUID());
     }

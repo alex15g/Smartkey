@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.smartkey.device.protocol.AckMessage;
+import com.smartkey.device.protocol.Channel;
 import com.smartkey.device.protocol.DeviceTopic;
 import com.smartkey.device.protocol.EventMessage;
 import com.smartkey.device.protocol.ScanMessage;
@@ -36,17 +37,18 @@ public class DeviceMessageRouter {
         this.mapper = mapper;
     }
 
-    public void route(String topic, String payload) {
+    //false when the message cannot be read, the caller keeps it as a dead letter
+    public boolean route(String topic, String payload) {
         Optional<DeviceTopic> parsed = Topics.parse(topic);
         if (parsed.isEmpty()) {
             log.warn("message on an unknown topic {}", topic);
-            return;
+            return false;
         }
         DeviceTopic target = parsed.get();
-        dispatch(target, payload);
+        return dispatch(target, payload);
     }
 
-    private void dispatch(DeviceTopic target, String payload) {
+    private boolean dispatch(DeviceTopic target, String payload) {
         String deviceId = target.deviceId();
         Object message;
         try {
@@ -59,7 +61,12 @@ public class DeviceMessageRouter {
             };
         } catch (JsonProcessingException ex) {
             log.warn("invalid {} message from {}", target.channel(), deviceId);
-            return;
+            return false;
+        }
+        //a json "null" payload parses without error but carries no message
+        if (message == null && target.channel() != Channel.COMMANDS) {
+            log.warn("empty {} message from {}", target.channel(), deviceId);
+            return false;
         }
         switch (target.channel()) {
             case SCAN -> scans.handle(deviceId, (ScanMessage) message);
@@ -68,5 +75,6 @@ public class DeviceMessageRouter {
             case STATUS -> statuses.handle(deviceId, (StatusMessage) message);
             case COMMANDS -> log.debug("own command message ignored");
         }
+        return true;
     }
 }

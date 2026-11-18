@@ -1,0 +1,50 @@
+@baseUrl = http://localhost:8080
+@propertySlug = replace-with-a-published-property-slug
+@cabinId = replace-with-a-public-cabin-uuid
+@guestLinkToken = replace-with-the-opaque-token-from-the-confirmation-email
+
+###public property profile
+GET {{baseUrl}}/api/public/properties/{{propertySlug}}
+
+###active cabins
+GET {{baseUrl}}/api/public/properties/{{propertySlug}}/cabins
+
+###cabin detail and ordered image metadata
+GET {{baseUrl}}/api/public/properties/{{propertySlug}}/cabins/{{cabinId}}
+
+###availability for a local date range
+GET {{baseUrl}}/api/public/properties/{{propertySlug}}/cabins/{{cabinId}}/availability?from=2027-06-01&to=2027-07-01
+
+###search by dates and guest count
+GET {{baseUrl}}/api/public/properties/{{propertySlug}}/search?checkIn=2027-06-01&checkOut=2027-06-05&guests=2
+
+###backend-calculated price quote; timestamps are property-local check-in/out converted to UTC instants
+GET {{baseUrl}}/api/public/cabins/{{cabinId}}/quote?checkIn=2027-06-01T12:00:00Z&checkOut=2027-06-05T08:00:00Z&guests=2
+
+###public reservation request; both policy acceptances are mandatory
+POST {{baseUrl}}/api/public/properties/{{propertySlug}}/reservations
+Content-Type: application/json
+Idempotency-Key: 5b68ca7d-1d98-422a-aab0-40141d5ea4f2
+
+{
+  "propertySlug": "{{propertySlug}}",
+  "cabinId": "{{cabinId}}",
+  "guestName": "Guest Example",
+  "guestEmail": "guest@example.test",
+  "guestCount": 2,
+  "checkIn": "2027-06-01T12:00:00Z",
+  "checkOut": "2027-06-05T08:00:00Z",
+  "estimatedArrivalTime": "16:30:00",
+  "guestNotes": "Please let us know about parking.",
+  "paymentMethod": "CASH",
+  "termsVersion": "current-terms-version",
+  "cancellationPolicyVersion": "current-cancellation-version",
+  "termsAccepted": true,
+  "cancellationPolicyAccepted": true
+}
+
+###guest reservation details; do not share the URL publicly
+GET {{baseUrl}}/api/public/reservations/{{guestLinkToken}}
+
+###cancel only when the reservation page says cancellation is allowed
+POST {{baseUrl}}/api/public/reservations/{{guestLinkToken}}/cancel

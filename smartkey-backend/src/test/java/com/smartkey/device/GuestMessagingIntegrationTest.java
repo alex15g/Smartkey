@@ -152,13 +152,11 @@ class GuestMessagingIntegrationTest extends DeviceTestSupport {
     @Test
     void publicConfirmationCreatesD2MessageForTheReservationOwner() throws Exception {
         String ownerToken = registerAndGetToken();
+        String propertySlug = publishProperty(ownerToken);
         String cabinId = createCabin(ownerToken);
         Instant beforeConfirmation = Instant.now();
-        String request = """
-                {"cabinId":"%s","guestName":"test guest","guestEmail":"guest-%s@example.com",
-                 "guestCount":2,"checkIn":"%s","checkOut":"%s"}
-                """.formatted(cabinId, UUID.randomUUID(), beforeConfirmation.plus(2, ChronoUnit.DAYS),
-                beforeConfirmation.plus(4, ChronoUnit.DAYS));
+        String request = publicReservationBody(propertySlug, cabinId, "guest-" + UUID.randomUUID() + "@example.com",
+                beforeConfirmation.plus(2, ChronoUnit.DAYS), beforeConfirmation.plus(4, ChronoUnit.DAYS));
         MvcResult created = mvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON)
                         .content(request))
                 .andExpect(status().isCreated())
@@ -191,12 +189,11 @@ class GuestMessagingIntegrationTest extends DeviceTestSupport {
     @Test
     void rolledBackConfirmationDoesNotLeaveReservationOrGuestMessageChanges() throws Exception {
         String ownerToken = registerAndGetToken();
+        String propertySlug = publishProperty(ownerToken);
         String cabinId = createCabin(ownerToken);
         Instant checkIn = Instant.now().plus(2, ChronoUnit.DAYS);
-        String request = """
-                {"cabinId":"%s","guestName":"test guest","guestEmail":"guest-%s@example.com",
-                 "guestCount":2,"checkIn":"%s","checkOut":"%s"}
-                """.formatted(cabinId, UUID.randomUUID(), checkIn, checkIn.plus(2, ChronoUnit.DAYS));
+        String request = publicReservationBody(propertySlug, cabinId, "guest-" + UUID.randomUUID() + "@example.com",
+                checkIn, checkIn.plus(2, ChronoUnit.DAYS));
         MvcResult created = mvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON)
                         .content(request))
                 .andExpect(status().isCreated())
@@ -347,7 +344,48 @@ class GuestMessagingIntegrationTest extends DeviceTestSupport {
         assertThat(guestPage.getResponse().getHeader("Cache-Control")).contains("no-store");
         assertThat(guestPage.getResponse().getHeader("Referrer-Policy")).isEqualTo("no-referrer");
         assertThat(guestPage.getResponse().getContentAsString()).contains("ion popescu", "cabana lac")
-                .doesNotContain("arrivalCode", "departureCode", "PIN", "guestEmail", "ownerId", "reservationId");
+                .doesNotContain("arrivalCode", "departureCode", "guestEmail", "ownerId", "reservationId");
+        assertThat(Pattern.compile("(?<!\\d)\\d{6}(?!\\d)")
+                .matcher(guestPage.getResponse().getContentAsString()).find()).isFalse();
+    }
+
+    @Test
+    void guestLinkAllowsCancellationOnlyThroughTheAcceptedReservationLifecycle() throws Exception {
+        String ownerToken = registerAndGetToken();
+        String slug = publishProperty(ownerToken);
+        String cabinId = createCabin(ownerToken);
+        Instant checkIn = Instant.now().plus(3, ChronoUnit.DAYS);
+        Instant checkOut = checkIn.plus(2, ChronoUnit.DAYS);
+        String email = "cancel-" + UUID.randomUUID() + "@example.test";
+        MvcResult created = mvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON)
+                        .content(publicReservationBody(slug, cabinId, email, checkIn, checkOut)))
+                .andExpect(status().isCreated()).andReturn();
+        UUID reservationId = UUID.fromString(readField(created, "id"));
+        mvc.perform(post("/api/reservations/" + reservationId + "/confirm")
+                        .header("Authorization", "Bearer " + ownerToken)).andExpect(status().isOk());
+        setDue(reservationId, MessageType.D2_CONFIRMATION);
+        assertThat(dispatcher.dispatchDue()).isEqualTo(1);
+        Matcher matcher = Pattern.compile("href=\\\"http://localhost:3000/reservations/([A-Za-z0-9_-]+)\\\"")
+                .matcher(accepted.getFirst().htmlBody());
+        assertThat(matcher.find()).isTrue();
+        String token = matcher.group(1);
+
+        mvc.perform(get("/api/public/reservations/" + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cancellationAllowed").value(true))
+                .andExpect(jsonPath("$.paymentStatus").value("NOT_RECORDED"))
+                .andExpect(jsonPath("$.arrivalCode").doesNotExist());
+        mvc.perform(post("/api/public/reservations/" + token + "/cancel"))
+                .andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForObject("select status from reservations where id = ?", String.class, reservationId))
+                .isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("select count(*) from access_codes where reservation_id = ? "
+                + "and revoked_at is null", Integer.class, reservationId)).isZero();
+        assertThat(jdbc.queryForObject("select revoked_at from reservation_guest_links where reservation_id = ?",
+                java.sql.Timestamp.class, reservationId)).isNotNull();
+        assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
+                + "and status in ('SCHEDULED', 'PENDING', 'RETRYING', 'PROCESSING')", Integer.class, reservationId)).isZero();
+        mvc.perform(get("/api/public/reservations/" + token)).andExpect(status().isNotFound());
     }
 
     @Test

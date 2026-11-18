@@ -34,6 +34,31 @@ public class GuestMessageRepository {
         return result.stream().findFirst();
     }
 
+    public Optional<PublicGuestReservationData> publicGuestReservationData(UUID reservationId) {
+        List<PublicGuestReservationData> rows = jdbc.query("""
+                select r.id, r.status, r.guest_name, p.name as property_name, p.location, c.name as cabin_name,
+                       r.check_in_at, r.check_out_at, r.guest_count, r.payment_method,
+                       r.payment_instructions_snapshot, r.payment_status, r.accepted_cancellation_version,
+                       r.accepted_cancellation_snapshot, r.accepted_guest_cancellation_enabled,
+                       r.accepted_cancellation_deadline_hours, p.check_in_time, p.timezone
+                from reservations r
+                join cabins c on c.id = r.cabin_id
+                join properties p on p.id = c.property_id
+                where r.id = ?
+                """, (rs, row) -> new PublicGuestReservationData(rs.getObject("id", UUID.class),
+                rs.getString("status"), rs.getString("guest_name"), rs.getString("property_name"),
+                rs.getString("location"),
+                rs.getString("cabin_name"), rs.getTimestamp("check_in_at").toInstant(),
+                rs.getTimestamp("check_out_at").toInstant(), rs.getInt("guest_count"),
+                rs.getString("payment_method"), rs.getString("payment_instructions_snapshot"),
+                rs.getString("payment_status"), rs.getString("accepted_cancellation_version"),
+                rs.getString("accepted_cancellation_snapshot"),
+                (Boolean) rs.getObject("accepted_guest_cancellation_enabled"),
+                (Integer) rs.getObject("accepted_cancellation_deadline_hours"),
+                rs.getTime("check_in_time").toLocalTime(), rs.getString("timezone")), reservationId);
+        return rows.stream().findFirst();
+    }
+
     public Optional<GuestLinkRecord> guestLink(UUID reservationId) {
         List<GuestLinkRecord> rows = jdbc.query("""
                 select token_hash, encryption_key_id, nonce, token_ciphertext, expires_at, revoked_at

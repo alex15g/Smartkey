@@ -33,11 +33,41 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request,
-                                                 HttpServletRequest servletRequest) {
+    public ResponseEntity<RegistrationResponse> register(@Valid @RequestBody RegisterRequest request,
+                                                         HttpServletRequest servletRequest) {
         rateLimits.check("auth-register-ip", clientAddresses.resolve(servletRequest),
                 rateLimitProperties.registerPerIp(), rateLimitProperties.window());
-        return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(authService.register(request));
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<Void> verifyEmail(@Valid @RequestBody VerifyEmailRequest request) {
+        authService.verifyEmail(request.token());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/verification/resend")
+    public ResponseEntity<Void> resendVerification(@Valid @RequestBody AccountEmailRequest request,
+                                                   HttpServletRequest servletRequest) {
+        rateLimits.check("auth-verification-ip", clientAddresses.resolve(servletRequest),
+                rateLimitProperties.accountActionPerIp(), rateLimitProperties.window());
+        authService.resendVerification(request.email());
+        return ResponseEntity.accepted().build();
+    }
+
+    @PostMapping("/password-reset/request")
+    public ResponseEntity<Void> requestPasswordReset(@Valid @RequestBody AccountEmailRequest request,
+                                                     HttpServletRequest servletRequest) {
+        rateLimits.check("auth-password-reset-ip", clientAddresses.resolve(servletRequest),
+                rateLimitProperties.accountActionPerIp(), rateLimitProperties.window());
+        authService.requestPasswordReset(request.email());
+        return ResponseEntity.accepted().build();
+    }
+
+    @PostMapping("/password-reset/complete")
+    public ResponseEntity<Void> resetPassword(@Valid @RequestBody PasswordResetRequest request) {
+        authService.resetPassword(request.token(), request.newPassword());
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/login")

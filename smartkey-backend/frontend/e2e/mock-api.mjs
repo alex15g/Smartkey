@@ -1,0 +1,70 @@
+import { createServer } from "node:http";
+
+const cabinId = "8bb06f87-4021-49e5-a7c7-7ed2e83bd52d";
+const property = { slug: "pensiunea-codru", name: "Pensiunea Codru", description: "O proprietate de test izolată.",
+  location: "Brașov", publicEmail: "gazda@example.test", publicPhone: null, checkInTime: "15:00:00",
+  checkOutTime: "11:00:00", timezone: "Europe/Bucharest", currency: "EUR", termsVersion: "terms-1",
+  termsText: "Termeni e2e.", cancellationPolicyVersion: "cancel-1", cancellationPolicy: "Anulare până la termen.",
+  guestCancellationEnabled: true, cancellationDeadlineHours: 24,
+  paymentMethods: [{ method: "CASH", instructions: "Numerar la sosire" }],
+  featuredCabins: [{ id: cabinId, name: "Cabana Test", description: "Cabana E2E", capacity: 4, imageUrl: null }] };
+const cabin = { id: cabinId, propertySlug: property.slug, propertyName: property.name, location: property.location,
+  name: "Cabana Test", description: "Cabana E2E cu date izolate.", capacity: 4, facilities: ["Wi-Fi"],
+  houseRules: "Fără fumat.", timezone: property.timezone, currency: "EUR", checkInTime: "15:00:00",
+  checkOutTime: "11:00:00", photos: [] };
+const send = (response, status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); };
+const ownerToken = `header.${Buffer.from(JSON.stringify({ role: "OWNER" })).toString("base64url")}.signature`;
+const notification = { id: "notification-e2e", category: "DEVICE_TAMPER", title: "Alertă dispozitiv: TAMPER",
+  body: "Dispozitivul box-e2e a raportat evenimentul TAMPER.", entityType: "KEY_BOX", entityId: "box-e2e",
+  createdAt: "2027-06-01T10:00:00Z", readAt: null, emailStatus: "PENDING" };
+
+createServer(async (request, response) => {
+  const url = new URL(request.url, "http://localhost");
+  if (url.pathname === "/ready") return send(response, 200, { ready: true });
+  if (url.pathname === "/api/auth/refresh" && request.method === "POST") return send(response, 200, { accessToken: ownerToken });
+  if (url.pathname === "/api/cabins" && request.method === "GET") return send(response, 200, [cabin]);
+  if (url.pathname === "/api/properties/me/public-profile") return send(response, 200, { ...property, publicVisible: true,
+    publicEmail: property.publicEmail, publicPhone: "", featuredCabins: undefined });
+  if (url.pathname === "/api/key-boxes") return send(response, 200, []);
+  if (url.pathname === "/api/message-templates" || url.pathname === "/api/messages") return send(response, 200, []);
+  if (url.pathname === "/api/owner/dashboard") return send(response, 200, { counts: {}, upcoming: [], activeCabins: 1, cabinStates: [], alerts: [] });
+  if (url.pathname === "/api/reports/summary") return send(response, 200, { byCurrency: [], statuses: [], bySource: [], byCabin: [], monthly: [] });
+  if (url.pathname === `/api/reservations` && request.method === "GET") return send(response, 200, []);
+  if (url.pathname === `/api/cabins/${cabinId}/images`) return send(response, 200, []);
+  if (url.pathname === `/api/cabins/${cabinId}/pricing`) return send(response, 200, {});
+  if (url.pathname === `/api/cabins/${cabinId}/seasons`) return send(response, 200, []);
+  if (url.pathname === "/api/owner/notifications" && request.method === "GET") {
+    return send(response, 200, { items: [notification], unreadCount: notification.readAt ? 0 : 1 });
+  }
+  if (url.pathname === `/api/owner/notifications/${notification.id}/read` && request.method === "PATCH") {
+    notification.readAt = "2027-06-01T11:00:00Z";
+    response.writeHead(204);
+    return response.end();
+  }
+  if (url.pathname === "/api/public/properties/pensiunea-codru") return send(response, 200, property);
+  if (url.pathname === "/api/public/properties/pensiunea-codru/cabins") return send(response, 200, [cabin]);
+  if (url.pathname === `/api/public/properties/pensiunea-codru/cabins/${cabinId}`) return send(response, 200, cabin);
+  if (url.pathname.endsWith(`/cabins/${cabinId}/availability`)) return send(response, 200, {
+    cabinId, timezone: cabin.timezone, from: url.searchParams.get("from"), to: url.searchParams.get("to"), unavailablePeriods: [],
+  });
+  if (url.pathname.endsWith("/search")) return send(response, 200, [cabin]);
+  if (url.pathname === `/api/public/cabins/${cabinId}/quote`) return send(response, 200, {
+    currency: "EUR", nights: 2, nightly: [], accommodation: 180, longStayDiscount: 0,
+    extraGuests: 0, cleaningFee: 20, total: 200,
+  });
+  if (url.pathname === "/api/reservations" && request.method === "POST") {
+    const key = request.headers["idempotency-key"];
+    if (!key) return send(response, 400, { detail: "idempotency key is required" });
+    return send(response, 201, { id: "e2e-reservation", status: "PENDING" });
+  }
+  if (url.pathname === "/api/public/reservations/e2e-token") return send(response, 200, {
+    guestName: "Guest E2E", status: "CONFIRMED", propertyName: property.name, location: property.location,
+    cabinName: cabin.name, checkIn: "2027-06-01T12:00:00Z", checkOut: "2027-06-03T08:00:00Z", guestCount: 2,
+    paymentMethod: "CASH", paymentInstructions: "Numerar la sosire", paymentStatus: "NOT_RECORDED",
+    cancellationPolicyVersion: "cancel-1", cancellationPolicy: property.cancellationPolicy,
+    cancellationAllowed: true, standardCheckInTime: "15:00:00", timezone: property.timezone,
+    arrivalInstructions: "Detaliile de acces sunt trimise separat.",
+  });
+  if (url.pathname === "/api/public/reservations/e2e-token/cancel" && request.method === "POST") return send(response, 204, {});
+  return send(response, 404, { detail: "not found" });
+}).listen(8081, "127.0.0.1");

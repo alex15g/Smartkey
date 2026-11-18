@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.cabin.service.CabinGateway;
 import com.smartkey.cabin.service.CabinView;
+import com.smartkey.calendar.CalendarBlockGateway;
 import com.smartkey.pricing.service.PricingGateway;
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
@@ -39,16 +40,18 @@ public class ReservationService implements ReservationGateway {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final IdempotencyService idempotency;
+    private final CalendarBlockGateway calendarBlocks;
 
     public ReservationService(ReservationRepository reservations, CabinGateway cabins,
                               PricingGateway pricing, ApplicationEventPublisher events, Clock clock,
-                              IdempotencyService idempotency) {
+                              IdempotencyService idempotency, CalendarBlockGateway calendarBlocks) {
         this.reservations = reservations;
         this.cabins = cabins;
         this.pricing = pricing;
         this.events = events;
         this.clock = clock;
         this.idempotency = idempotency;
+        this.calendarBlocks = calendarBlocks;
     }
 
     @Transactional
@@ -63,7 +66,7 @@ public class ReservationService implements ReservationGateway {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             return create(command);
         }
-        String fingerprint = idempotency.fingerprint(command);
+        String fingerprint = idempotency.fingerprint(withoutAcceptanceTimestamp(command));
         var previous = idempotency.begin("reservation-create", scope, idempotencyKey, fingerprint);
         if (previous.isPresent()) {
             return get(previous.get());
@@ -87,7 +90,7 @@ public class ReservationService implements ReservationGateway {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             return createManualForOwner(command, ownerId);
         }
-        String fingerprint = idempotency.fingerprint(command);
+        String fingerprint = idempotency.fingerprint(withoutAcceptanceTimestamp(command));
         var previous = idempotency.begin("reservation-create", scope, idempotencyKey, fingerprint);
         if (previous.isPresent()) {
             return get(previous.get());
@@ -109,14 +112,31 @@ public class ReservationService implements ReservationGateway {
 
         Reservation reservation = Reservation.create(cabin.id(), command.guestName(), command.guestEmail(),
                 command.guestCount(), stay, command.source(), clock.instant());
+        if (command.termsAcceptedAt() != null) {
+            reservation.applyPublicBookingDetails(command.estimatedArrivalTime(), command.guestNotes(),
+                    command.termsAcceptedAt(), command.termsVersion(), command.termsSnapshot(),
+                    command.cancellationVersion(), command.cancellationSnapshot(), command.guestCancellationEnabled(),
+                    command.cancellationDeadlineHours(), command.paymentMethod(),
+                    command.paymentInstructionsSnapshot());
+        }
         //price is skipped when the cabin has no pricing yet
         pricing.quote(cabin.id(), command.checkIn(), command.checkOut(), command.guestCount())
                 .ifPresent(quote -> reservation.applyPrice(quote.total(), quote.currency()));
         Reservation created = saveOrConflict(reservation);
+        events.publishEvent(new ReservationCreatedEvent(created.getId(), created.getCabinId(), created.getStatus()));
         if (created.getStatus() == ReservationStatus.CONFIRMED) {
             events.publishEvent(new ReservationConfirmedEvent(created.getId()));
         }
         return created;
+    }
+
+    private CreateReservationCommand withoutAcceptanceTimestamp(CreateReservationCommand command) {
+        return new CreateReservationCommand(command.cabinId(), command.guestName(), command.guestEmail(),
+                command.guestCount(), command.checkIn(), command.checkOut(), command.source(),
+                command.estimatedArrivalTime(), command.guestNotes(), null, command.termsVersion(),
+                command.termsSnapshot(), command.cancellationVersion(), command.cancellationSnapshot(),
+                command.guestCancellationEnabled(), command.cancellationDeadlineHours(), command.paymentMethod(),
+                command.paymentInstructionsSnapshot());
     }
 
     // Legacy service methods remain for existing Step 1 tests and internal workflows.
@@ -132,11 +152,36 @@ public class ReservationService implements ReservationGateway {
 
     @Transactional
     public Reservation cancelForOwner(UUID id, UUID ownerId) {
+        return cancelForOwner(id, ownerId, null);
+    }
+
+    @Transactional
+    public Reservation cancelForOwner(UUID id, UUID ownerId, String reason) {
         Reservation candidate = getForOwner(id, ownerId);
         cabins.lockForUpdate(candidate.getCabinId());
         Reservation locked = reservations.findOwnedByIdForUpdate(id, ownerId)
                 .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
-        return cancelAndNotify(locked);
+        return cancelAndNotify(locked, reason);
+    }
+
+    @Transactional
+    public Reservation rejectForOwner(UUID id, UUID ownerId, String reason) {
+        Reservation candidate = getForOwner(id, ownerId);
+        cabins.lockForUpdate(candidate.getCabinId());
+        Reservation locked = reservations.findOwnedByIdForUpdate(id, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
+        locked.reject(reason);
+        reservations.flush();
+        events.publishEvent(new ReservationCancelledEvent(locked.getId(), locked.getCabinId()));
+        return locked;
+    }
+
+    @Transactional
+    public Reservation updateOwnerNote(UUID id, UUID ownerId, String note) {
+        Reservation reservation = reservations.findOwnedByIdForUpdate(id, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
+        reservation.updateOwnerNote(note == null || note.isBlank() ? null : note.trim());
+        return reservation;
     }
 
     @Transactional(readOnly = true)
@@ -187,8 +232,7 @@ public class ReservationService implements ReservationGateway {
         if (guestCount > cabin.capacity()) {
             throw new BusinessRuleException("too many guests for this cabin");
         }
-        if (reservations.countOverlappingExcept(candidate.getCabinId(), id, checkIn, checkOut,
-                ReservationStatus.blocking()) > 0) {
+        if (calendarBlocks.hasConflictExcept(candidate.getCabinId(), id, checkIn, checkOut)) {
             throw new ConflictException(OVERLAP_MESSAGE);
         }
         reservation.updateDetails(guestName, guestEmail, guestCount, stay);
@@ -312,15 +356,18 @@ public class ReservationService implements ReservationGateway {
 
     //other modules (access codes) react to the event inside the same transaction
     private Reservation cancelAndNotify(Reservation reservation) {
-        reservation.cancel();
+        return cancelAndNotify(reservation, null);
+    }
+
+    private Reservation cancelAndNotify(Reservation reservation, String reason) {
+        reservation.cancel(reason);
         reservations.flush();
         events.publishEvent(new ReservationCancelledEvent(reservation.getId(), reservation.getCabinId()));
         return reservation;
     }
 
     private boolean isTaken(UUID cabinId, StayPeriod stay) {
-        return reservations.countOverlapping(cabinId, stay.checkIn(), stay.checkOut(),
-                ReservationStatus.blocking()) > 0;
+        return calendarBlocks.hasConflict(cabinId, stay.checkIn(), stay.checkOut());
     }
 
     // the database constraint is the last line of defence

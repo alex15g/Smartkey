@@ -1,0 +1,10 @@
+smartkey:
+  demo:
+    enabled: ${SMARTKEY_DEMO_ENABLED:false}
+    password: ${SMARTKEY_DEMO_PASSWORD:}
+  messaging:
+    smtp:
+      enabled: false
+  ical:
+    encryption-key: ${SMARTKEY_ICAL_ENCRYPTION_KEY:}
+    sync-delay: ${SMARTKEY_ICAL_SYNC_DELAY:PT5M}

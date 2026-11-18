@@ -2,6 +2,8 @@ package com.smartkey.access;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -245,7 +247,7 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
                         .content("{\"slotNumber\":1,\"cabinId\":\"" + cabinId + "\"}"))
                 .andExpect(status().isCreated());
         MvcResult request = mvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON)
-                        .content(reservationBody(cabinId, Instant.now().minus(1, ChronoUnit.HOURS),
+                        .content(publicReservationBody(cabinId, Instant.now().minus(1, ChronoUnit.HOURS),
                                 Instant.now().plus(1, ChronoUnit.DAYS))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING")).andReturn();
@@ -577,21 +579,46 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
     }
 
     private String registerAndGetToken() throws Exception {
-        String body = """
-                {"email":"owner-%s@example.com","password":"a-very-strong-test-password","propertyName":"test property"}
-                """.formatted(UUID.randomUUID());
-        MvcResult result = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isCreated()).andReturn();
-        return readField(result, "accessToken");
+        return createVerifiedOwnerToken();
     }
 
     private String createCabin(String token) throws Exception {
+        MvcResult current = mvc.perform(get("/api/properties/me/public-profile")
+                        .header("Authorization", "Bearer " + token)).andExpect(status().isOk()).andReturn();
+        String slug = readField(current, "slug");
+        String profile = """
+                {"slug":"%s","name":"Test property","description":"Public test stay","location":"Brasov",
+                 "publicEmail":"host@example.test","publicPhone":"","publicVisible":true,
+                 "checkInTime":"15:00:00","checkOutTime":"11:00:00","timezone":"Europe/Bucharest",
+                 "currency":"EUR","termsVersion":"terms-1","termsText":"Terms",
+                 "cancellationPolicyVersion":"cancel-1","cancellationPolicy":"Cancellation policy",
+                 "guestCancellationEnabled":true,"cancellationDeadlineHours":24,"paymentMethods":[
+                   {"method":"CASH","enabled":true,"instructions":"Pay at property"},
+                   {"method":"BANK_TRANSFER","enabled":false,"instructions":""},
+                   {"method":"REVOLUT","enabled":false,"instructions":""}]}
+                """.formatted(slug);
+        mvc.perform(put("/api/properties/me/public-profile").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(profile)).andExpect(status().isOk());
         MvcResult result = mvc.perform(post("/api/cabins").header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"cabana lac\",\"description\":\"langa lac\",\"capacity\":4}"))
+                        .content("{\"name\":\"cabana lac\",\"description\":\"langa lac\",\"capacity\":4,"
+                                + "\"houseRules\":\"\",\"facilities\":[\"Wi-Fi\"],\"featured\":true}"))
                 .andExpect(status().isCreated()).andReturn();
         return readField(result, "id");
+    }
+
+    private String publicReservationBody(String cabinId, Instant checkIn, Instant checkOut) throws Exception {
+        String slug = jdbc.queryForObject("select p.slug from properties p join cabins c on c.property_id = p.id "
+                + "where c.id = ?", String.class, UUID.fromString(cabinId));
+        var zone = java.time.ZoneId.of("Europe/Bucharest");
+        Instant localCheckIn = checkIn.atZone(zone).toLocalDate().atTime(15, 0).atZone(zone).toInstant();
+        Instant localCheckOut = checkOut.atZone(zone).toLocalDate().atTime(11, 0).atZone(zone).toInstant();
+        return """
+                {"propertySlug":"%s","cabinId":"%s","guestName":"guest example",
+                 "guestEmail":"guest-%s@example.test","guestCount":2,"checkIn":"%s","checkOut":"%s",
+                 "paymentMethod":"CASH","termsVersion":"terms-1","cancellationPolicyVersion":"cancel-1",
+                 "termsAccepted":true,"cancellationPolicyAccepted":true}
+                """.formatted(slug, cabinId, UUID.randomUUID(), localCheckIn, localCheckOut);
     }
 
     private String readField(MvcResult result, String field) throws Exception {

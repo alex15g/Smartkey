@@ -124,6 +124,11 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
     Optional<Reservation> findOwnedById(@Param("reservationId") UUID reservationId,
                                         @Param("ownerId") UUID ownerId);
 
+    @Query(value = "select exists (select 1 from reservations r join cabins c on c.id = r.cabin_id "
+            + "join properties p on p.id = c.property_id where r.id = :reservationId and p.owner_id = :ownerId)",
+            nativeQuery = true)
+    boolean existsByIdAndOwnerId(@Param("reservationId") UUID reservationId, @Param("ownerId") UUID ownerId);
+
     @Query(value = """
             select r.* from reservations r
             join cabins c on c.id = r.cabin_id

@@ -17,6 +17,7 @@ import com.smartkey.pricing.domain.PriceQuote;
 import com.smartkey.pricing.domain.Season;
 import com.smartkey.pricing.domain.SeasonRepository;
 import com.smartkey.pricing.domain.SeasonRule;
+import com.smartkey.cabin.domain.CabinRepository;
 import com.smartkey.shared.error.NotFoundException;
 
 @Service
@@ -24,13 +25,15 @@ public class PricingQuoteService implements PricingGateway {
 
     private final CabinPricingRepository pricings;
     private final SeasonRepository seasons;
+    private final CabinRepository cabins;
     private final PriceCalculator calculator = new PriceCalculator();
     private final ZoneId zone;
 
-    public PricingQuoteService(CabinPricingRepository pricings, SeasonRepository seasons,
+    public PricingQuoteService(CabinPricingRepository pricings, SeasonRepository seasons, CabinRepository cabins,
                                @Value("${smartkey.pricing.zone:Europe/Bucharest}") String zone) {
         this.pricings = pricings;
         this.seasons = seasons;
+        this.cabins = cabins;
         this.zone = ZoneId.of(zone);
     }
 
@@ -41,8 +44,10 @@ public class PricingQuoteService implements PricingGateway {
             List<SeasonRule> rules = seasons.findByCabinIdOrderByStartDateAsc(cabinId).stream()
                     .map(Season::toRule)
                     .toList();
-            //nights are counted in the property time zone
-            return calculator.calculate(pricing.toPolicy(), rules, localDate(checkIn), localDate(checkOut), guests);
+            ZoneId propertyZone = cabins.findById(cabinId).map(cabin -> cabin.getProperty() == null
+                    ? zone : ZoneId.of(cabin.getProperty().getTimezone())).orElse(zone);
+            return calculator.calculate(pricing.toPolicy(), rules, localDate(checkIn, propertyZone),
+                    localDate(checkOut, propertyZone), guests);
         });
     }
 
@@ -52,7 +57,7 @@ public class PricingQuoteService implements PricingGateway {
                 .orElseThrow(() -> new NotFoundException("pricing is not configured for cabin: " + cabinId));
     }
 
-    private LocalDate localDate(Instant instant) {
-        return instant.atZone(zone).toLocalDate();
+    private LocalDate localDate(Instant instant, ZoneId propertyZone) {
+        return instant.atZone(propertyZone).toLocalDate();
     }
 }

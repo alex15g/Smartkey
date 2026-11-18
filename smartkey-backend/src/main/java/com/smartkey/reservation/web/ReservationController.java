@@ -24,6 +24,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.service.ReservationService;
+import com.smartkey.reservation.service.PublicBookingService;
+import com.smartkey.owner.OwnerAuditService;
 import com.smartkey.reservation.web.UpdateReservationRequest;
 
 import jakarta.validation.Valid;
@@ -36,17 +38,22 @@ public class ReservationController {
     private final RateLimitService rateLimits;
     private final RateLimitProperties rateLimitProperties;
     private final ClientAddressResolver clientAddresses;
+    private final PublicBookingService publicBookings;
+    private final OwnerAuditService audit;
 
     public ReservationController(ReservationService service, RateLimitService rateLimits,
-                                 RateLimitProperties rateLimitProperties, ClientAddressResolver clientAddresses) {
+                                 RateLimitProperties rateLimitProperties, ClientAddressResolver clientAddresses,
+                                 PublicBookingService publicBookings, OwnerAuditService audit) {
         this.service = service;
         this.rateLimits = rateLimits;
         this.rateLimitProperties = rateLimitProperties;
         this.clientAddresses = clientAddresses;
+        this.publicBookings = publicBookings;
+        this.audit = audit;
     }
 
     @PostMapping
-    public ResponseEntity<ReservationResponse> create(@Valid @RequestBody CreateReservationRequest request,
+    public ResponseEntity<ReservationResponse> create(@Valid @RequestBody PublicReservationRequest request,
                                                        @RequestHeader(value = "Idempotency-Key", required = false)
                                                        String idempotencyKey,
                                                        HttpServletRequest servletRequest) {
@@ -54,8 +61,7 @@ public class ReservationController {
                 rateLimitProperties.bookingPerIp(), rateLimitProperties.window());
         rateLimits.check("booking-cabin", request.cabinId().toString(),
                 rateLimitProperties.bookingPerCabin(), rateLimitProperties.window());
-        Reservation created = service.create(request.toCommand(), idempotencyKey, "public:" +
-                request.guestEmail().trim().toLowerCase(java.util.Locale.ROOT));
+        Reservation created = publicBookings.create(request.propertySlug(), request, idempotencyKey);
         return ResponseEntity.created(URI.create("/api/reservations/" + created.getId()))
                 .body(ReservationResponse.from(created));
     }
@@ -67,6 +73,7 @@ public class ReservationController {
                                                              @AuthenticationPrincipal Jwt jwt) {
         Reservation created = service.createManualForOwner(request.toManualCommand(), ownerId(jwt),
                 idempotencyKey, "owner:" + ownerId(jwt));
+        audit.record(ownerId(jwt), "RESERVATION_CREATED", "RESERVATION", created.getId(), "source=MANUAL");
         return ResponseEntity.created(URI.create("/api/reservations/" + created.getId()))
                 .body(ReservationResponse.from(created));
     }
@@ -78,19 +85,44 @@ public class ReservationController {
 
     @PostMapping("/{id}/confirm")
     public ReservationResponse confirm(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
-        return ReservationResponse.from(service.confirmForOwner(id, ownerId(jwt)));
+        var reservation = service.confirmForOwner(id, ownerId(jwt));
+        audit.record(ownerId(jwt), "RESERVATION_CONFIRMED", "RESERVATION", id, "status=" + reservation.getStatus());
+        return ReservationResponse.from(reservation);
     }
 
     @PutMapping("/{id}")
     public ReservationResponse update(@PathVariable UUID id, @Valid @RequestBody UpdateReservationRequest request,
                                       @AuthenticationPrincipal Jwt jwt) {
-        return ReservationResponse.from(service.updateForOwner(id, ownerId(jwt), request.guestName(),
-                request.guestEmail(), request.guestCount(), request.checkIn(), request.checkOut()));
+        var reservation = service.updateForOwner(id, ownerId(jwt), request.guestName(),
+                request.guestEmail(), request.guestCount(), request.checkIn(), request.checkOut());
+        audit.record(ownerId(jwt), "RESERVATION_UPDATED", "RESERVATION", id,
+                "guestCount=" + reservation.getGuestCount() + "; dates updated");
+        return ReservationResponse.from(reservation);
     }
 
     @PostMapping("/{id}/cancel")
-    public ReservationResponse cancel(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
-        return ReservationResponse.from(service.cancelForOwner(id, ownerId(jwt)));
+    public ReservationResponse cancel(@PathVariable UUID id,
+                                      @RequestBody(required = false) ReservationDecisionRequest request,
+                                      @AuthenticationPrincipal Jwt jwt) {
+        var reservation = service.cancelForOwner(id, ownerId(jwt), request == null ? null : request.reason());
+        audit.record(ownerId(jwt), "RESERVATION_CANCELLED", "RESERVATION", id, "status=" + reservation.getStatus());
+        return ReservationResponse.from(reservation);
+    }
+
+    @PostMapping("/{id}/reject")
+    public ReservationResponse reject(@PathVariable UUID id, @Valid @RequestBody ReservationDecisionRequest request,
+                                      @AuthenticationPrincipal Jwt jwt) {
+        var reservation = service.rejectForOwner(id, ownerId(jwt), request.reason());
+        audit.record(ownerId(jwt), "RESERVATION_REJECTED", "RESERVATION", id, "status=" + reservation.getStatus());
+        return ReservationResponse.from(reservation);
+    }
+
+    @PutMapping("/{id}/note")
+    public ReservationResponse updateNote(@PathVariable UUID id, @Valid @RequestBody ReservationNoteRequest request,
+                                          @AuthenticationPrincipal Jwt jwt) {
+        var reservation = service.updateOwnerNote(id, ownerId(jwt), request.note());
+        audit.record(ownerId(jwt), "RESERVATION_NOTE_UPDATED", "RESERVATION", id, "owner note updated");
+        return ReservationResponse.from(reservation);
     }
 
     @GetMapping

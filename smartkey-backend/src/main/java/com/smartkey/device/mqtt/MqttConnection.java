@@ -23,6 +23,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.core.env.Environment;
 
 import com.smartkey.device.protocol.Topics;
+import com.smartkey.device.service.DeadLetterStore;
 import com.smartkey.device.service.DeviceMessageRouter;
 import com.smartkey.device.service.PublishFailedException;
 
@@ -40,6 +41,7 @@ public class MqttConnection implements MqttCallbackExtended {
 
     private final MqttProperties properties;
     private final DeviceMessageRouter router;
+    private final DeadLetterStore deadLetters;
     private final Environment environment;
     private final ScheduledExecutorService retryExecutor = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "mqtt-connect-retry");
@@ -50,9 +52,11 @@ public class MqttConnection implements MqttCallbackExtended {
     private MqttClient client;
     private volatile boolean subscribed;
 
-    public MqttConnection(MqttProperties properties, DeviceMessageRouter router, Environment environment) {
+    public MqttConnection(MqttProperties properties, DeviceMessageRouter router, DeadLetterStore deadLetters,
+                          Environment environment) {
         this.properties = properties;
         this.router = router;
+        this.deadLetters = deadLetters;
         this.environment = environment;
     }
 
@@ -150,18 +154,63 @@ public class MqttConnection implements MqttCallbackExtended {
         return subscribed;
     }
 
+    //the puback is sent only after the handler transaction is committed or the message is kept as a dead letter
+    //a temporary failure leaves it unacked, the broker sends it again after the reconnect
     @Override
     public void messageArrived(String topic, MqttMessage message) {
+        String payload = new String(message.getPayload(), StandardCharsets.UTF_8);
         try {
-            router.route(topic, new String(message.getPayload(), StandardCharsets.UTF_8));
-            client.messageArrivedComplete(message.getId(), message.getQos());
+            if (!router.route(topic, payload)
+                    && !deadLetter(topic, payload, DeadLetterStore.Reason.INVALID_PAYLOAD, null)) {
+                return;
+            }
         } catch (RuntimeException ex) {
-            log.warn("mqtt message processing failed; delivery will be retried");
+            if (MessageFailures.isTransient(ex)) {
+                log.warn("mqtt message on {} failed with a temporary error ({}); delivery will be retried",
+                        topic, describe(ex));
+                scheduleReconnect(true);
+                return;
+            }
+            //a message that can never succeed is kept and acknowledged so it cannot block the session
+            log.error("mqtt message on {} failed permanently and goes to the dead letters ({}, mqttId={}, duplicate={})",
+                    topic, describe(ex), message.getId(), message.isDuplicate());
+            if (!deadLetter(topic, payload, DeadLetterStore.Reason.PROCESSING_FAILED, describe(ex))) {
+                return;
+            }
+        }
+        acknowledge(message);
+    }
+
+    //without a stored copy the message stays unacked and comes back after the reconnect
+    private boolean deadLetter(String topic, String payload, DeadLetterStore.Reason reason, String errorType) {
+        try {
+            deadLetters.save(topic, payload, reason, errorType);
+            return true;
+        } catch (RuntimeException ex) {
+            log.warn("mqtt message on {} could not be stored as a dead letter ({}); delivery will be retried",
+                    topic, describe(ex));
             scheduleReconnect(true);
+            return false;
+        }
+    }
+
+    private void acknowledge(MqttMessage message) {
+        try {
+            client.messageArrivedComplete(message.getId(), message.getQos());
         } catch (MqttException ex) {
             log.warn("mqtt message acknowledgement failed");
             scheduleReconnect(true);
         }
+    }
+
+    //only class names, exception messages can contain values from the payload
+    private static String describe(Throwable failure) {
+        Throwable root = failure;
+        for (int depth = 0; root.getCause() != null && root.getCause() != root && depth < 20; depth++) {
+            root = root.getCause();
+        }
+        return root == failure ? failure.getClass().getName()
+                : failure.getClass().getName() + " caused by " + root.getClass().getName();
     }
 
     private void scheduleReconnect(boolean disconnect) {

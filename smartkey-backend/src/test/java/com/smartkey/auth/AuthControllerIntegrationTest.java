@@ -8,6 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.UUID;
 import java.time.Instant;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,6 +20,8 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.smartkey.auth.domain.UserRepository;
 import com.smartkey.auth.domain.User;
@@ -26,6 +31,7 @@ import com.smartkey.property.domain.PropertyRepository;
 import com.smartkey.support.PostgresTestBase;
 
 @AutoConfigureMockMvc
+@Import(AuthEmailTestConfiguration.class)
 class AuthControllerIntegrationTest extends PostgresTestBase {
 
     @Autowired
@@ -43,31 +49,38 @@ class AuthControllerIntegrationTest extends PostgresTestBase {
     @Autowired
     private JwtService jwtService;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private AuthEmailTestConfiguration.CapturingEmailSender emails;
+
     @Test
-    void registrationHashesPasswordCreatesDefaultPropertyAndReturnsTokens() throws Exception {
+    void registrationCreatesUnverifiedOwnerAndSendsOneTimeVerificationLink() throws Exception {
         String email = "owner-" + UUID.randomUUID() + "@example.com";
         MvcResult result = mvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(registerBody(email)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
-                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.accessToken").doesNotExist())
                 .andReturn();
 
         var user = users.findByEmail(email).orElseThrow();
         assertThat(user.getPasswordHash()).isNotEqualTo("a-very-strong-test-password");
         assertThat(user.getPasswordHash()).startsWith("$2");
+        assertThat(user.isEmailVerified()).isFalse();
         assertThat(properties.findFirstByOwnerIdOrderByCreatedAtAsc(user.getId())).isPresent();
-        assertThat(objectMapper.readTree(result.getResponse().getContentAsString()).get("accessToken").asText())
-                .isNotBlank();
+        assertThat(objectMapper.readTree(result.getResponse().getContentAsString()).get("message").asText())
+                .contains("verification link");
+        verifyEmail(email);
+        assertThat(users.findByEmail(email).orElseThrow().isEmailVerified()).isTrue();
     }
 
     @Test
     void duplicateRegistrationReturnsConflict() throws Exception {
         String email = "duplicate-" + UUID.randomUUID() + "@example.com";
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(registerBody(email)))
-                .andExpect(status().isCreated());
+                .andExpect(status().isAccepted());
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(registerBody(email)))
                 .andExpect(status().isConflict());
     }
@@ -76,7 +89,14 @@ class AuthControllerIntegrationTest extends PostgresTestBase {
     void validLoginReturnsNewTokenPair() throws Exception {
         String email = "valid-login-" + UUID.randomUUID() + "@example.com";
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(registerBody(email)))
-                .andExpect(status().isCreated());
+                .andExpect(status().isAccepted());
+
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"a-very-strong-test-password"}
+                                """.formatted(email)))
+                .andExpect(status().isForbidden());
+        verifyEmail(email);
 
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -91,7 +111,8 @@ class AuthControllerIntegrationTest extends PostgresTestBase {
     void invalidPasswordLoginReturnsUnauthorized() throws Exception {
         String email = "login-" + UUID.randomUUID() + "@example.com";
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(registerBody(email)))
-                .andExpect(status().isCreated());
+                .andExpect(status().isAccepted());
+        verifyEmail(email);
 
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -118,10 +139,9 @@ class AuthControllerIntegrationTest extends PostgresTestBase {
     @Test
     void refreshRotatesTokenAndReuseRevokesEntireFamily() throws Exception {
         String email = "rotation-" + UUID.randomUUID() + "@example.com";
-        MvcResult registration = mvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON).content(registerBody(email)))
-                .andExpect(status().isCreated()).andReturn();
-        String firstRefresh = json(registration).get("refreshToken").asText();
+        registerAndVerify(email);
+        String firstRefresh = json(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody(email))).andExpect(status().isOk()).andReturn()).get("refreshToken").asText();
 
         MvcResult refreshed = mvc.perform(post("/api/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -148,10 +168,9 @@ class AuthControllerIntegrationTest extends PostgresTestBase {
     @Test
     void logoutRevokesRefreshToken() throws Exception {
         String email = "logout-" + UUID.randomUUID() + "@example.com";
-        MvcResult registration = mvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON).content(registerBody(email)))
-                .andExpect(status().isCreated()).andReturn();
-        String refresh = json(registration).get("refreshToken").asText();
+        registerAndVerify(email);
+        String refresh = json(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody(email))).andExpect(status().isOk()).andReturn()).get("refreshToken").asText();
 
         mvc.perform(post("/api/auth/logout").contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -198,7 +217,8 @@ class AuthControllerIntegrationTest extends PostgresTestBase {
                         .header("Authorization", "Bearer " + tokenA))
                 .andExpect(status().isNotFound());
 
-        MvcResult reservationResult = mvc.perform(post("/api/reservations")
+        MvcResult reservationResult = mvc.perform(post("/api/reservations/manual")
+                        .header("Authorization", "Bearer " + tokenB)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"cabinId":"%s","guestName":"Guest B","guestEmail":"guest@example.com",
@@ -241,11 +261,75 @@ class AuthControllerIntegrationTest extends PostgresTestBase {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    void passwordResetIsOneTimeAndRevokesExistingRefreshTokens() throws Exception {
+        String email = "reset-" + UUID.randomUUID() + "@example.com";
+        registerAndVerify(email);
+        String refresh = json(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody(email))).andExpect(status().isOk()).andReturn()).get("refreshToken").asText();
+
+        mvc.perform(post("/api/auth/password-reset/request").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"%s\"}".formatted(email)))
+                .andExpect(status().isAccepted());
+        String token = tokenFromLink(emails.actionLinkFor(email));
+        mvc.perform(post("/api/auth/password-reset/complete").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"%s\",\"newPassword\":\"a-new-strong-password\"}".formatted(token)))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/auth/password-reset/complete").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"%s\",\"newPassword\":\"another-strong-password\"}".formatted(token)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"%s\"}".formatted(refresh)))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"%s\",\"password\":\"a-new-strong-password\"}".formatted(email)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void expiredEmailVerificationTokenCannotBeConsumed() throws Exception {
+        String email = "expired-" + UUID.randomUUID() + "@example.com";
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(registerBody(email)))
+                .andExpect(status().isAccepted());
+        String token = tokenFromLink(emails.actionLinkFor(email));
+        jdbc.update("update account_action_tokens set created_at = now() - interval '2 seconds', "
+                        + "expires_at = now() - interval '1 second' where user_id = ?",
+                users.findByEmail(email).orElseThrow().getId());
+        mvc.perform(post("/api/auth/verify-email").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"%s\"}".formatted(token)))
+                .andExpect(status().isBadRequest());
+    }
+
     private String registerAndGetAccessToken(String email) throws Exception {
-        MvcResult result = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(registerBody(email)))
-                .andExpect(status().isCreated()).andReturn();
-        return json(result).get("accessToken").asText();
+        registerAndVerify(email);
+        MvcResult login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody(email)))
+                .andExpect(status().isOk()).andReturn();
+        return json(login).get("accessToken").asText();
+    }
+
+    private void registerAndVerify(String email) throws Exception {
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(registerBody(email)))
+                .andExpect(status().isAccepted());
+        verifyEmail(email);
+    }
+
+    private void verifyEmail(String email) throws Exception {
+        String token = tokenFromLink(emails.actionLinkFor(email));
+        mvc.perform(post("/api/auth/verify-email").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"%s\"}".formatted(token)))
+                .andExpect(status().isNoContent());
+    }
+
+    private String tokenFromLink(String link) {
+        String query = URI.create(link).getRawQuery();
+        return URLDecoder.decode(query.substring("token=".length()), StandardCharsets.UTF_8);
+    }
+
+    private String loginBody(String email) {
+        return """
+                {"email":"%s","password":"a-very-strong-test-password"}
+                """.formatted(email);
     }
 
     private JsonNode json(MvcResult result) throws Exception {

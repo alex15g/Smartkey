@@ -8,6 +8,8 @@ The running backend generates its OpenAPI schema at `GET /v3/api-docs`. Swagger 
 
 Rate-limited endpoints return HTTP 429 with an RFC 9457 Problem Details response and a `Retry-After` header, in seconds. Limits and the fixed-window duration are configurable with `SMARTKEY_RATE_LIMIT_*` settings. The direct TCP peer is the client address unless it matches one of the CIDRs in `SMARTKEY_TRUSTED_PROXIES`; forwarded headers from any other peer are ignored.
 
+Guest-link reads default to 60 requests per client IP per window (`SMARTKEY_RATE_LIMIT_GUEST_LINK_GET_IP`); guest-link cancellation defaults to 10 (`SMARTKEY_RATE_LIMIT_GUEST_LINK_CANCEL_IP`). The configured trusted-proxy rules are used to resolve the client address. Tokens are not used as rate-limit keys.
+
 ## Idempotent reservation creation
 
 `POST /api/reservations` and the owner route `POST /api/reservations/manual` accept an optional `Idempotency-Key` header containing 16–128 characters. A repeated key with the same request returns the previously created reservation. Reusing it with a different request returns 409. The key and request fingerprint are hashed in the database and expire after 24 hours.
@@ -36,3 +38,62 @@ Messaging endpoints require an owner JWT except for the opaque guest reservation
 Template bodies accept only documented variables and a limited set of HTML tags; values are escaped before substitution. The message history API does not return message bodies, reservation tokens or access PINs. The public reservation response is read-only and does not return access codes. It sets `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
 The message statuses are `SCHEDULED`, `PENDING`, `PROCESSING`, `RETRYING`, `SENT`, `FAILED` and `CANCELLED`. `SENT` means the SMTP server accepted the send request; it does not prove delivery to the recipient's inbox. See [messaging operations](messaging.md) for schedule settings, retry/lease behavior, encryption and SMTP configuration.
+
+## Owner portal operations
+
+The owner portal API is scoped by the authenticated owner. Staff accounts use separate `/api/staff/**` routes and can only read reservations or update cleaning tasks for cabins with an active grant.
+
+| GET | `/api/owner/dashboard?from=...&to=...` | Owner-only counts, upcoming reservations, cabin states (`FREE`, `OCCUPIED`, `TO_CLEAN`, `OFFLINE`, `ALERT`) and up to ten device alerts from the last 24 hours. |
+| GET/POST/DELETE | `/api/calendar/holds?from=...&to=...&cabinId=...` | Owner-scoped temporary holds. New holds expire after 24 hours by default (or an earlier requested expiry), prevent overlapping reservations and blocks, and are ignored after expiry. |
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET/POST/DELETE | `/api/expenses?from=YYYY-MM-DD&to=YYYY-MM-DD&cabinId=...` | Owner-scoped expense list, create, and delete. Each entry has a category, amount, ISO currency, date, and optional description. |
+| GET | `/api/reports/summary?from=...&to=...` | Booking and collection summaries, reservation statuses and sources, monthly totals, per-cabin occupancy, occupied nights, average nightly rate, average stay, expenses, and net collected income. Costs include recorded expenses and maintenance ticket costs. |
+| GET | `/api/reports/summary.csv?from=...&to=...` | CSV report by cabin and currency. |
+
+Staff roles do not grant access to owner routes, pricing, payments, expenses, reports, audit records, device administration, or other cabins. A staff account with no remaining active grants remains unable to read or change cabin data.
+| GET | `/api/cleaning/tasks?from=...&to=...&cabinId=...` | Owner's cleaning tasks. A task is inserted after a confirmed checkout event; the migration also backfills existing checked-out reservations. |
+| PATCH | `/api/cleaning/tasks/{id}` | Update an owned task's status and internal note. |
+| POST | `/api/cleaning/tasks/{id}/share-link` | Rotate and return a 30-day cleaner link. The bearer token is stored as SHA-256; the raw token is shown only on creation. SmartKey does not email it. |
+| GET/POST | `/api/public/cleaning-tasks/{token}` | Read the minimum task data and update its cleaning status through the private link. Responses are `no-store` and `no-referrer`; guest details are not included. |
+| GET/POST/PATCH | `/api/maintenance/tickets` | Owner-scoped maintenance ticket list, create, and status/cost update. |
+| GET | `/api/maintenance/tickets/{id}/history` | Ticket change history. |
+| GET | `/api/owner/audit?from=...&to=...&limit=100` | Owner-only audit events, capped at 200. PINs, passwords, and message bodies are never included. |
+| GET | `/api/owner/notifications?limit=100` | Owner-only persisted notifications, unread count, and email delivery status. Limit is capped at 200. |
+| PATCH | `/api/owner/notifications/{id}/read` | Marks one owned notification as read; returns 404 when it belongs to another owner or does not exist. |
+| GET | `/api/owner/team` | Active staff grants and pending invitations. |
+| POST | `/api/owner/team/invitations` | Create a seven-day invitation for one cabin and `CLEANING` or `RESERVATIONS` permission. Returns a one-time invite link; no email is sent. |
+| DELETE | `/api/owner/team/invitations/{invitationId}` | Revoke an unaccepted invitation immediately. Expired invitations cannot be accepted or listed. |
+| GET/POST | `/api/public/staff-invitations/{token}` | Read invite scope and accept it with a new password. The invitation is hashed, single-use, and creates a `STAFF` account. |
+| DELETE | `/api/owner/team/grants/{grantId}` | Revoke one staff permission grant. |
+| GET | `/api/staff/cleaning/tasks`, `/api/staff/reservations` | Staff-scoped views; each row is limited to cabins assigned for the matching permission. |
+| PATCH | `/api/staff/cleaning/tasks/{id}` | Update an assigned cleaning task. |
+
+## Public property and booking APIs
+
+Public reads are available without authentication. Public writes require explicit terms and cancellation-policy acceptance and use the property's configured offline payment methods.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/public/properties/{slug}` | Public property content, policies, enabled offline payment choices, and featured cabins. |
+| GET | `/api/public/properties/{slug}/cabins` | Active cabins for a visible property. |
+| GET | `/api/public/properties/{slug}/cabins/{cabinId}` | One public cabin with ordered image metadata. |
+| GET | `/api/public/properties/{slug}/cabins/{cabinId}/availability?from=YYYY-MM-DD&to=YYYY-MM-DD` | Blocking reservation periods in property timezone. |
+| GET | `/api/public/properties/{slug}/search?checkIn=YYYY-MM-DD&checkOut=YYYY-MM-DD&guests=2` | Active, available cabins with sufficient capacity. |
+| GET | `/api/public/cabins/{cabinId}/quote?checkIn=...&checkOut=...&guests=2` | Existing backend pricing breakdown, with ISO-8601 instants. |
+| POST | `/api/public/properties/{slug}/reservations` | Property-scoped public booking request. |
+| POST | `/api/reservations` | Compatibility route for public booking; body must include `propertySlug`. |
+| GET | `/api/public/cabin-images/{photoId}` | Public image for an active cabin under a visible property. |
+| GET | `/api/public/reservations/{token}` | Guest-safe details for a valid opaque link. |
+| POST | `/api/public/reservations/{token}/cancel` | Cancellation only if accepted policy permits it and the reservation is still eligible. |
+| GET/PUT | `/api/properties/me/public-profile` | Authenticated owner's public property content, payment methods and cancellation settings. |
+| POST/GET | `/api/cabins/{cabinId}/images` | Upload or list owner-managed JPEG/PNG images (5 MiB maximum, 8,000 pixels per dimension, 20 million pixels total, maximum 100 images per cabin). |
+| PUT | `/api/cabins/{cabinId}/images/order` | Update the complete ordered photo ID list. |
+| DELETE | `/api/cabins/{cabinId}/images/{photoId}` | Delete an image owned by the current property. |
+
+`POST /api/reservations` accepts the same `PublicReservationRequest` as the property-scoped endpoint: `propertySlug`, `cabinId`, guest name/email/count, check-in/out instants, optional estimated arrival/notes, `paymentMethod`, current `termsVersion`, current `cancellationPolicyVersion`, and both acceptance booleans set to true. The route slug and body slug must match when both are supplied. The request is rate-limited and supports `Idempotency-Key`; the created reservation is `PENDING`. Prices are calculated by the existing backend engine and overlap protection remains transactional.
+
+Public availability/search use PostgreSQL reservation statuses that block dates (`PENDING`, `CONFIRMED`, `CHECKED_IN`, `OVERDUE`); `CANCELLED` and `CHECKED_OUT` do not block. Date search uses the property timezone and configured check-in/check-out times. A search result is not a booking guarantee: the create endpoint locks the cabin and rechecks overlap.
+
+See [`public-website.md`](public-website.md) and [`../http/public-guest.http`](../http/public-guest.http) for frontend setup and request examples.

@@ -8,6 +8,8 @@ The messaging module implements owner-managed D1 templates, automated D2–D6 em
 
 The scheduled worker claims due rows with PostgreSQL `FOR UPDATE SKIP LOCKED`, increments `attempts` when a worker claims a message, and records `PROCESSING` plus a lease timestamp. Other instances skip claimed rows. If a worker stops, a later run can reclaim the row after the lease. A sender may have accepted an email immediately before a process or database failure; SMTP has no transaction shared with PostgreSQL, so a retry after that uncertain boundary can send a duplicate. A stable SMTP `Message-ID` helps correlate retries but does not make SMTP idempotent. The implementation provides durable at-least-once processing, not an exactly-once SMTP guarantee.
 
+Owner alerts use a separate `owner_notifications` outbox because they have no guest reservation message lifecycle. New public booking requests and device alert events create the in-app notification and pending email row in the same transaction as the triggering reservation or device event. The owner portal can list notifications and mark them read. A worker claims email rows with `FOR UPDATE SKIP LOCKED`, honors a five-minute processing lease, and retries transient failures with exponential backoff for up to five attempts. Emails go to the verified account email captured when the notification is created. If SMTP is not configured, rows remain pending; unverified account addresses are retained as in-app notifications with email status `SKIPPED`. Email delivery remains at-least-once across a process crash after SMTP acceptance.
+
 ## Message schedule and status
 
 Defaults are configured in `application.yml` and can be overridden with environment variables:

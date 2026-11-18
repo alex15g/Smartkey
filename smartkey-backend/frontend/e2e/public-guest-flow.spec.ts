@@ -1,0 +1,92 @@
+import { expect, test } from "@playwright/test";
+
+test("owner portal displays an alert notification and marks it read", async ({ page }) => {
+  await page.goto("/owner");
+  await expect(page.getByRole("heading", { name: "Pensiunea Codru" })).toBeVisible();
+  await page.getByRole("button", { name: "Notificări" }).click();
+  await expect(page.getByRole("heading", { name: "Alertă dispozitiv: TAMPER" })).toBeVisible();
+  await expect(page.getByText("Necitite: 1")).toBeVisible();
+  await page.getByRole("button", { name: "Marchează ca citită" }).click();
+  await expect(page.getByText("Necitite: 0")).toBeVisible();
+  await expect(page.getByText(/email: PENDING/)).toBeVisible();
+});
+
+test("public visitor searches, quotes, requests a reservation, and views the guest page", async ({ page }) => {
+  await page.goto("/p/pensiunea-codru");
+  await expect(page.getByRole("heading", { name: "Pensiunea Codru" })).toBeVisible();
+  await page.getByLabel("Sosire").fill("2027-06-01");
+  await page.getByLabel("Plecare").fill("2027-06-03");
+  await expect(page.getByLabel("Sosire")).toHaveValue("2027-06-01");
+  await expect(page.getByLabel("Plecare")).toHaveValue("2027-06-03");
+  await page.getByRole("button", { name: "Caută disponibilitate" }).click();
+  await expect(page).toHaveURL(/\/p\/pensiunea-codru\/search\?/);
+  await expect(page.getByText("Cabana Test").first()).toBeVisible();
+  await page.goto("/p/pensiunea-codru/cabins/8bb06f87-4021-49e5-a7c7-7ed2e83bd52d?checkIn=2027-06-01&checkOut=2027-06-03&guests=2");
+  await expect(page.getByRole("heading", { name: "Cabana Test" })).toBeVisible();
+  await page.getByRole("button", { name: "Calculează prețul" }).click();
+  await expect(page.getByText(/Estimare pentru 2 nopți/)).toBeVisible();
+  await expect(page.getByText(/200/).first()).toBeVisible();
+  await page.getByLabel("Nume complet").fill("Guest E2E");
+  await page.getByLabel("Email").fill("guest@example.test");
+  await page.getByLabel("Accept termenii sejurului.").check();
+  await page.getByLabel("Accept politica de anulare.").check();
+  await page.getByRole("button", { name: "Trimite cererea de rezervare" }).click();
+  await expect(page.getByRole("status")).toContainText("PENDING");
+  await page.goto("/reservations/e2e-token");
+  await expect(page.getByRole("heading", { name: "Bun venit, Guest E2E" })).toBeVisible();
+  await expect(page.getByText("Numerar la sosire")).toBeVisible();
+  await expect(page.getByText(/\b\d{6}\b/)).toHaveCount(0);
+});
+
+test("reservation retry after an uncertain response reuses the key across reloads", async ({ page }) => {
+  const reservations = new Map<string, unknown>();
+  let firstResponseFailed = false;
+  const keys: string[] = [];
+  await page.route("**/api/reservations", async (route) => {
+    const request = route.request();
+    const key = request.headers()["idempotency-key"];
+    keys.push(key);
+    const body = request.postDataJSON() as { guestEmail: string };
+    if (!reservations.has(key)) reservations.set(key, body);
+    if (body.guestEmail === "retry-e2e@example.test" && !firstResponseFailed) {
+      firstResponseFailed = true;
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "temporary response failure after reservation persistence" }) });
+      return;
+    }
+    await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: "e2e-reservation", status: "PENDING" }) });
+  });
+  const cabinUrl = "/p/pensiunea-codru/cabins/8bb06f87-4021-49e5-a7c7-7ed2e83bd52d?checkIn=2027-06-01&checkOut=2027-06-03&guests=2";
+  await page.goto(cabinUrl);
+  await page.getByLabel("Nume complet").fill("Guest Retry");
+  await page.getByLabel("Email").fill("retry-e2e@example.test");
+  await page.getByLabel("Accept termenii sejurului.").check();
+  await page.getByLabel("Accept politica de anulare.").check();
+  await page.getByRole("button", { name: "Trimite cererea de rezervare" }).click();
+  await expect(page.locator("p.error")).toContainText("temporary response failure");
+
+  const saved = await page.evaluate(() => sessionStorage.getItem("smartkey:reservation:8bb06f87-4021-49e5-a7c7-7ed2e83bd52d"));
+  expect(saved).not.toContain("retry-e2e@example.test");
+  expect(saved).not.toContain("Guest Retry");
+
+  await page.reload();
+  await page.getByLabel("Nume complet").fill("Guest Retry");
+  await page.getByLabel("Email").fill("retry-e2e@example.test");
+  await page.getByLabel("Accept termenii sejurului.").check();
+  await page.getByLabel("Accept politica de anulare.").check();
+  await page.getByRole("button", { name: "Trimite cererea de rezervare" }).click();
+  await expect(page.getByRole("status")).toContainText("PENDING");
+
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  expect(reservations.size).toBe(1);
+  expect(await page.evaluate(() => sessionStorage.getItem("smartkey:reservation:8bb06f87-4021-49e5-a7c7-7ed2e83bd52d")))
+    .toBeNull();
+});
+
+test("guest reservation page offers cancellation only when the API permits it", async ({ page }) => {
+  await page.goto("/reservations/e2e-token");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Anulează rezervarea" }).click();
+  await expect(page.getByRole("status")).toHaveText("Rezervarea a fost anulată.");
+});

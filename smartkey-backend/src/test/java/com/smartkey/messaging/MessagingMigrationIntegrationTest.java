@@ -39,7 +39,7 @@ class MessagingMigrationIntegrationTest {
                     .schemas("messaging_upgrade").defaultSchema("messaging_upgrade").load();
             fromV15.migrate();
 
-            assertThat(fromV15.info().current().getVersion().getVersion()).isEqualTo("16");
+            assertThat(fromV15.info().pending()).isEmpty();
             assertThat(jdbc.queryForObject("select count(*) from messaging_upgrade.users where email = ?",
                     Integer.class, "owner@example.test")).isEqualTo(1);
             assertThat(jdbc.queryForObject("""

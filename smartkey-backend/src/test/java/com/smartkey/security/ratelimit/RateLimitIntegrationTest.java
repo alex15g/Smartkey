@@ -1,6 +1,7 @@
 package com.smartkey.security.ratelimit;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -26,8 +27,11 @@ import com.smartkey.support.PostgresTestBase;
         "smartkey.rate-limit.window=1m",
         "smartkey.rate-limit.login-per-ip=1",
         "smartkey.rate-limit.login-per-account=1",
+        "smartkey.rate-limit.account-action-per-ip=100",
         "smartkey.rate-limit.booking-per-ip=1",
         "smartkey.rate-limit.booking-per-cabin=100",
+        "smartkey.rate-limit.guest-link-get-per-ip=2",
+        "smartkey.rate-limit.guest-link-cancel-per-ip=2",
         "smartkey.rate-limit.trusted-proxies=10.0.0.0/8"
 })
 class RateLimitIntegrationTest extends PostgresTestBase {
@@ -43,7 +47,8 @@ class RateLimitIntegrationTest extends PostgresTestBase {
 
     @BeforeEach
     void clearCounters() {
-        jdbc.update("delete from rate_limit_windows where scope like 'auth-login-%' or scope like 'booking-%'");
+        jdbc.update("delete from rate_limit_windows where scope like 'auth-login-%' or scope like 'booking-%' "
+                + "or scope like 'guest-link-%'");
     }
 
     @Test
@@ -76,17 +81,48 @@ class RateLimitIntegrationTest extends PostgresTestBase {
 
     @Test
     void publicBookingLimitReturns429BeforeCreatingAnotherReservation() throws Exception {
-        Cabin cabin = cabins.create("rate limited " + UUID.randomUUID(), null, 4);
-        String first = booking(cabin.getId(), "2027-08-01T14:00:00Z", "2027-08-02T11:00:00Z");
-        String second = booking(cabin.getId(), "2027-08-04T14:00:00Z", "2027-08-05T11:00:00Z");
+        UUID cabinId = UUID.randomUUID();
+        String first = booking(cabinId, "2027-08-01T14:00:00Z", "2027-08-02T11:00:00Z");
+        String second = booking(cabinId, "2027-08-04T14:00:00Z", "2027-08-05T11:00:00Z");
         mvc.perform(post("/api/reservations").with(remote("192.0.2.20"))
                         .contentType(MediaType.APPLICATION_JSON).content(first))
-                .andExpect(status().isCreated());
+                .andExpect(status().isNotFound());
 
         mvc.perform(post("/api/reservations").with(remote("192.0.2.20"))
                         .contentType(MediaType.APPLICATION_JSON).content(second))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists("Retry-After"));
+    }
+
+    @Test
+    void guestLinkReadsAreLimitedByResolvedClientAndDoNotLimitOtherRoutes() throws Exception {
+        String path = "/api/public/reservations/invalid-" + UUID.randomUUID();
+        mvc.perform(get(path).with(remote("10.0.0.10")).header("X-Forwarded-For", "192.0.2.30"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(path).with(remote("10.0.0.10")).header("X-Forwarded-For", "192.0.2.30"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(path).with(remote("10.0.0.10")).header("X-Forwarded-For", "192.0.2.30"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.title").value("too many requests"));
+
+        mvc.perform(get(path).with(remote("10.0.0.10")).header("X-Forwarded-For", "192.0.2.31"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/actuator/health").with(remote("10.0.0.10")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void guestCancellationAttemptsAreLimitedBeforeTokenValidation() throws Exception {
+        String path = "/api/public/reservations/invalid-" + UUID.randomUUID() + "/cancel";
+        mvc.perform(post(path).with(remote("192.0.2.40"))).andExpect(status().isNotFound());
+        mvc.perform(post(path).with(remote("192.0.2.40"))).andExpect(status().isNotFound());
+        mvc.perform(post(path).with(remote("192.0.2.40")))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.title").value("too many requests"));
+
+        mvc.perform(post(path).with(remote("192.0.2.41"))).andExpect(status().isNotFound());
     }
 
     private RequestPostProcessor remote(String address) {
@@ -102,8 +138,10 @@ class RateLimitIntegrationTest extends PostgresTestBase {
 
     private String booking(UUID cabinId, String checkIn, String checkOut) {
         return """
-                {"cabinId":"%s","guestName":"Guest","guestEmail":"guest@example.com",
-                 "guestCount":1,"checkIn":"%s","checkOut":"%s"}
+                {"propertySlug":"missing-rate-test-property","cabinId":"%s","guestName":"Guest",
+                 "guestEmail":"guest@example.com","guestCount":1,"checkIn":"%s","checkOut":"%s",
+                 "paymentMethod":"CASH","termsVersion":"terms-1","cancellationPolicyVersion":"cancel-1",
+                 "termsAccepted":true,"cancellationPolicyAccepted":true}
                 """.formatted(cabinId, checkIn, checkOut);
     }
 }

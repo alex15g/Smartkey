@@ -25,12 +25,21 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health").permitAll()
                         // Public booking submission is intentionally available without an account.
                         .requestMatchers(HttpMethod.POST, "/api/reservations").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/public/properties/*/reservations").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/public/**").permitAll()
+                        .requestMatchers("/api/public/cleaning-tasks/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/public/staff-invitations/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/public/reservations/*/cancel").permitAll()
                         //the key box authenticates with its own header, checked in the controller
                         .requestMatchers("/api/device/**").permitAll()
                         .requestMatchers("/api/cabins", "/api/cabins/**", "/api/reservations", "/api/reservations/**",
                                 "/api/key-boxes", "/api/key-boxes/**", "/api/message-templates/**",
-                                "/api/messages/**").hasRole("OWNER")
+                                "/api/messages/**", "/api/properties/**", "/api/calendar/**",
+                                "/api/payments/**", "/api/reports/**", "/api/owner/**",
+                                "/api/ical/**", "/api/expenses/**").hasRole("OWNER")
+                        .requestMatchers("/api/cleaning/**", "/api/maintenance/**").hasRole("OWNER")
+                        .requestMatchers("/api/staff/**").hasRole("STAFF")
+                        .requestMatchers("/api/**").hasRole("OWNER")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))

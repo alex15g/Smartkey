@@ -13,10 +13,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.smartkey.cabin.service.CabinGateway;
 import com.smartkey.messaging.config.MessagingProperties;
 import com.smartkey.messaging.domain.EncryptedPayload;
 import com.smartkey.messaging.domain.GuestMessageRepository;
 import com.smartkey.messaging.domain.GuestReservationView;
+import com.smartkey.reservation.domain.ReservationStatus;
+import com.smartkey.reservation.service.ReservationGateway;
+import com.smartkey.reservation.service.ReservationService;
+import com.smartkey.shared.error.BusinessRuleException;
+import com.smartkey.shared.error.NotFoundException;
 
 @Service
 public class GuestReservationLinkService {
@@ -25,14 +31,21 @@ public class GuestReservationLinkService {
     private final MessagePayloadCipher cipher;
     private final MessagingProperties properties;
     private final Clock clock;
+    private final CabinGateway cabins;
+    private final ReservationGateway reservations;
+    private final ReservationService reservationService;
     private final SecureRandom random = new SecureRandom();
 
     public GuestReservationLinkService(GuestMessageRepository messages, MessagePayloadCipher cipher,
-                                      MessagingProperties properties, Clock clock) {
+                                      MessagingProperties properties, Clock clock, CabinGateway cabins,
+                                      ReservationGateway reservations, ReservationService reservationService) {
         this.messages = messages;
         this.cipher = cipher;
         this.properties = properties;
         this.clock = clock;
+        this.cabins = cabins;
+        this.reservations = reservations;
+        this.reservationService = reservationService;
     }
 
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = MessagePayloadException.class)
@@ -58,10 +71,33 @@ public class GuestReservationLinkService {
     public GuestReservationView find(String token) {
         var link = messages.guestLinkByHash(hash(token)).orElse(null);
         if (link == null || link.revokedAt() != null || !link.expiresAt().isAfter(clock.instant())) return null;
-        var data = messages.reservationData(link.reservationId()).orElse(null);
-        if (data == null || "CANCELLED".equals(data.status())) return null;
-        return new GuestReservationView(data.guestName(), data.cabinName(), data.checkIn(), data.checkOut(),
-                data.guestCount());
+        var data = messages.publicGuestReservationData(link.reservationId()).orElse(null);
+        if (data == null || "CANCELLED".equals(data.reservationStatus())) return null;
+        boolean cancellationAllowed = canCancel(data);
+        return new GuestReservationView(data.guestName(), data.reservationStatus(), data.propertyName(), data.location(),
+                data.cabinName(), data.checkIn(), data.checkOut(), data.guestCount(), data.paymentMethod(),
+                data.paymentInstructions(), data.paymentStatus(), data.cancellationPolicyVersion(),
+                data.cancellationPolicy(), cancellationAllowed, data.standardCheckInTime(), data.timezone(),
+                properties.getCheckInInstructions());
+    }
+
+    @Transactional
+    public void cancel(String token) {
+        String tokenHash = hash(token);
+        var link = activeLink(tokenHash);
+        if (link == null) throw new NotFoundException("reservation not found");
+        UUID reservationId = link.reservationId();
+        UUID cabinId = reservations.cabinId(reservationId);
+        cabins.lockForUpdate(cabinId);
+        reservations.viewForMessagingForUpdate(reservationId);
+        link = activeLink(tokenHash);
+        if (link == null || !link.reservationId().equals(reservationId)) {
+            throw new NotFoundException("reservation not found");
+        }
+        var data = messages.publicGuestReservationData(reservationId)
+                .orElseThrow(() -> new NotFoundException("reservation not found"));
+        if (!canCancel(data)) throw new BusinessRuleException("reservation can no longer be cancelled online");
+        reservationService.cancel(reservationId);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -89,5 +125,21 @@ public class GuestReservationLinkService {
         } catch (java.security.NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 unavailable", ex);
         }
+    }
+
+    private GuestMessageRepository.GuestLinkRecord activeLink(String tokenHash) {
+        var link = messages.guestLinkByHash(tokenHash).orElse(null);
+        if (link == null || link.revokedAt() != null || !link.expiresAt().isAfter(clock.instant())) return null;
+        return link;
+    }
+
+    private boolean canCancel(com.smartkey.messaging.domain.PublicGuestReservationData data) {
+        if (!Boolean.TRUE.equals(data.guestCancellationEnabled()) || data.cancellationDeadlineHours() == null) {
+            return false;
+        }
+        if (!ReservationStatus.PENDING.name().equals(data.reservationStatus())
+                && !ReservationStatus.CONFIRMED.name().equals(data.reservationStatus())) return false;
+        Instant deadline = data.checkIn().minusSeconds(data.cancellationDeadlineHours() * 3600L);
+        return !clock.instant().isAfter(deadline);
     }
 }
