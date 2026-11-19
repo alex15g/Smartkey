@@ -58,5 +58,14 @@ public class PaymentController {
         return ReservationResponse.from(reservation, clock.instant());
     }
 
+    //the price change is audited inside the service, together with the old and new price
+    @PutMapping("/price")
+    public ReservationResponse changePrice(@PathVariable UUID reservationId,
+                                           @Valid @RequestBody ReservationPriceRequest request,
+                                           @AuthenticationPrincipal Jwt jwt) {
+        Reservation reservation = payments.changePrice(ownerId(jwt), reservationId, request);
+        return ReservationResponse.from(reservation, clock.instant());
+    }
+
     private UUID ownerId(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }
 }

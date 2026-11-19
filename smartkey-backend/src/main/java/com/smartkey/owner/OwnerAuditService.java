@@ -26,6 +26,17 @@ public class OwnerAuditService {
                 ownerId, action, entityType, entityId, safeDetail);
     }
 
+    //entries about the reservation itself and about its payments, the caller checks the ownership first
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listForReservation(UUID ownerId, UUID reservationId, int requestedLimit) {
+        int limit = Math.max(1, Math.min(200, requestedLimit));
+        return jdbc.queryForList("select id, action, entity_type as \"entityType\", entity_id as \"entityId\", "
+                + "detail, created_at as \"createdAt\" from owner_audit_log where owner_id=? and "
+                + "((entity_type='RESERVATION' and entity_id=?) or (entity_type='PAYMENT' and entity_id in "
+                + "(select id from reservation_payments where reservation_id=?))) "
+                + "order by created_at desc,id desc limit ?", ownerId, reservationId, reservationId, limit);
+    }
+
     @Transactional(readOnly = true)
     public List<Map<String, Object>> list(UUID ownerId, Instant from, Instant to, int requestedLimit) {
         int limit = Math.max(1, Math.min(200, requestedLimit));

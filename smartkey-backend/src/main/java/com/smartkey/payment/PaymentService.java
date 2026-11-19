@@ -2,12 +2,14 @@ package com.smartkey.payment;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.smartkey.owner.OwnerAuditService;
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
 import com.smartkey.reservation.domain.ReservationStatus;
@@ -20,11 +22,14 @@ public class PaymentService {
     private final ReservationRepository reservations;
     private final PaymentRecordRepository payments;
     private final JdbcTemplate jdbc;
+    private final OwnerAuditService audit;
 
-    public PaymentService(ReservationRepository reservations, PaymentRecordRepository payments, JdbcTemplate jdbc) {
+    public PaymentService(ReservationRepository reservations, PaymentRecordRepository payments, JdbcTemplate jdbc,
+                          OwnerAuditService audit) {
         this.reservations = reservations;
         this.payments = payments;
         this.jdbc = jdbc;
+        this.audit = audit;
     }
 
     @Transactional
@@ -76,6 +81,59 @@ public class PaymentService {
             reservation.updatePaymentStatus(statusFor(paidTotal(reservationId), deposit, total));
         }
         return reservation;
+    }
+
+    @Transactional
+    public Reservation changePrice(UUID ownerId, UUID reservationId, ReservationPriceRequest request) {
+        Reservation reservation = reservations.findOwnedByIdForUpdate(reservationId, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found"));
+        if (reservation.getStatus() == ReservationStatus.REJECTED) {
+            throw new BusinessRuleException("a rejected reservation cannot have its price changed");
+        }
+        String existing = reservation.getPriceCurrency();
+        if (existing == null && request.currency() == null) {
+            throw new BusinessRuleException("the currency is required for a reservation without a price");
+        }
+        if (existing != null && request.currency() != null && !existing.equals(request.currency())) {
+            throw new BusinessRuleException("the currency of a reservation cannot be changed");
+        }
+        applyTotal(ownerId, reservation, request.totalPrice(), existing == null ? request.currency() : existing, true);
+        return reservation;
+    }
+
+    //one place for the price rules: the total never goes below the paid amount or the deposit
+    @Transactional
+    public void applyTotal(UUID ownerId, Reservation reservation, BigDecimal total, String currency, boolean manual) {
+        BigDecimal paid = paidTotal(reservation.getId());
+        BigDecimal deposit = reservation.getDepositAmount();
+        if (total == null && (paid.signum() > 0 || deposit != null)) {
+            throw new BusinessRuleException("the price cannot be removed while a deposit or payments exist");
+        }
+        if (total != null && total.compareTo(paid) < 0) {
+            throw new BusinessRuleException("the new price is below the amount already paid");
+        }
+        if (total != null && deposit != null && total.compareTo(deposit) < 0) {
+            throw new BusinessRuleException("the deposit is greater than the new price");
+        }
+        BigDecimal oldTotal = reservation.getTotalPrice();
+        String oldCurrency = reservation.getPriceCurrency();
+        if (manual) {
+            reservation.applyManualPrice(total, currency);
+        } else {
+            reservation.applyPrice(total, currency);
+        }
+        reservation.updatePaymentStatus(total == null ? "NOT_RECORDED" : statusFor(paid, deposit, total));
+        boolean sameTotal = oldTotal == null ? total == null : total != null && oldTotal.compareTo(total) == 0;
+        if (!sameTotal || !Objects.equals(oldCurrency, currency)) {
+            audit.record(ownerId, "RESERVATION_PRICE_CHANGED", "RESERVATION", reservation.getId(),
+                    "price=" + describe(oldTotal, oldCurrency) + " -> " + describe(total, currency)
+                            + "; paymentStatus=" + reservation.getPublicPaymentStatus()
+                            + "; source=" + (manual ? "MANUAL" : "AUTOMATIC"));
+        }
+    }
+
+    private static String describe(BigDecimal total, String currency) {
+        return total == null ? "none" : total.toPlainString() + " " + currency;
     }
 
     static String statusFor(BigDecimal paid, BigDecimal deposit, BigDecimal total) {

@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.smartkey.cabin.service.CabinGateway;
 import com.smartkey.cabin.service.CabinView;
 import com.smartkey.calendar.CalendarBlockGateway;
+import com.smartkey.payment.PaymentService;
 import com.smartkey.pricing.service.PricingGateway;
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
@@ -40,10 +41,13 @@ public class ReservationService implements ReservationGateway {
     private final Clock clock;
     private final IdempotencyService idempotency;
     private final CalendarBlockGateway calendarBlocks;
+    private final PaymentService payments;
 
     public ReservationService(ReservationRepository reservations, CabinGateway cabins,
                               PricingGateway pricing, ApplicationEventPublisher events, Clock clock,
-                              IdempotencyService idempotency, CalendarBlockGateway calendarBlocks) {
+                              IdempotencyService idempotency, CalendarBlockGateway calendarBlocks,
+                              PaymentService payments) {
+        this.payments = payments;
         this.reservations = reservations;
         this.cabins = cabins;
         this.pricing = pricing;
@@ -246,9 +250,12 @@ public class ReservationService implements ReservationGateway {
             throw new ConflictException(OVERLAP_MESSAGE);
         }
         reservation.updateDetails(guestName, guestEmail, guestCount, stay);
-        reservation.applyPrice(null, null);
-        pricing.quote(candidate.getCabinId(), checkIn, checkOut, guestCount)
-                .ifPresent(quote -> reservation.applyPrice(quote.total(), quote.currency()));
+        //a price set by the owner stays, an automatic one follows the new stay
+        if (!reservation.isPriceManuallySet()) {
+            var quote = pricing.quote(candidate.getCabinId(), checkIn, checkOut, guestCount);
+            payments.applyTotal(ownerId, reservation, quote.map(q -> q.total()).orElse(null),
+                    quote.map(q -> q.currency()).orElse(null), false);
+        }
         reservations.flush();
         events.publishEvent(new ReservationUpdatedEvent(reservation.getId(), (int) reservation.getVersion()));
         return reservation;

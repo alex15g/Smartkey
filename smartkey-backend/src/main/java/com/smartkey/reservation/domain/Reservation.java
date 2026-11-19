@@ -60,6 +60,9 @@ public class Reservation {
     @Column(name = "price_currency", length = 3)
     private String priceCurrency;
 
+    @Column(name = "price_manually_set", nullable = false)
+    private boolean priceManuallySet;
+
     @Column(name = "estimated_arrival_time")
     private LocalTime estimatedArrivalTime;
 
@@ -237,6 +240,12 @@ public class Reservation {
         this.priceCurrency = currency;
     }
 
+    //a price set by the owner is not recomputed when the stay changes
+    public void applyManualPrice(BigDecimal total, String currency) {
+        applyPrice(total, currency);
+        this.priceManuallySet = true;
+    }
+
     public void applyPublicBookingDetails(LocalTime estimatedArrivalTime, String guestNotes, Instant acceptedAt,
                                          String termsVersion, String termsSnapshot, String cancellationVersion,
                                          String cancellationSnapshot, boolean guestCancellationEnabled,
@@ -275,6 +284,10 @@ public class Reservation {
 
     public BigDecimal getTotalPrice() {
         return totalPrice;
+    }
+
+    public boolean isPriceManuallySet() {
+        return priceManuallySet;
     }
 
     public String getPriceCurrency() {

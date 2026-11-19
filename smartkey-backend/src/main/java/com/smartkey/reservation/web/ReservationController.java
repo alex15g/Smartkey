@@ -4,6 +4,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.http.CacheControl;
@@ -85,6 +86,14 @@ public class ReservationController {
     @GetMapping("/{id}")
     public ReservationResponse get(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
         return ReservationResponse.from(service.getForOwner(id, ownerId(jwt)), clock.instant());
+    }
+
+    @GetMapping("/{id}/history")
+    public List<Map<String, Object>> history(@PathVariable UUID id, @RequestParam(defaultValue = "100") int limit,
+                                             @AuthenticationPrincipal Jwt jwt) {
+        //404 for a reservation of another owner
+        service.getForOwner(id, ownerId(jwt));
+        return audit.listForReservation(ownerId(jwt), id, limit);
     }
 
     @PostMapping("/{id}/confirm")
