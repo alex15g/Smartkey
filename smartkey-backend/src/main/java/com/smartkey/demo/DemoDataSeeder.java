@@ -31,6 +31,7 @@ import com.smartkey.cabin.service.CabinPhotoService;
 import com.smartkey.cabin.service.CabinService;
 import com.smartkey.pricing.domain.PricingPolicy;
 import com.smartkey.pricing.service.PricingConfigService;
+import com.smartkey.property.domain.Property;
 import com.smartkey.property.domain.PropertyRepository;
 import com.smartkey.property.service.PropertyProfileService;
 import com.smartkey.property.web.UpdateOwnerPropertyProfileRequest;

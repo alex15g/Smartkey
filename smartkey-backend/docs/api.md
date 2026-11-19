@@ -18,6 +18,12 @@ Guest-link reads default to 60 requests per client IP per window (`SMARTKEY_RATE
 
 The access-code issue endpoint deliberately does not replay the returned PINs. Replaying would show a one-time secret more than once; safe recovery for automated delivery requires a separate encrypted-delivery design.
 
+## Owner access-code issue and state
+
+`POST /api/reservations/{reservationId}/access-code` (owner only) issues or reissues the PIN pair. It revokes the active pair, returns `arrivalCode` (null unless the reservation is `CONFIRMED`), `departureCode` and the four window instants once, and for a `CONFIRMED` reservation also schedules a new D4 email with the new PINs.
+
+`GET /api/reservations/{reservationId}/access-code` (owner only, read-only) returns the state of the active pair and never a PIN or HMAC: `issued`, `validPair`, `issuedAt`, `arrival` and `departure` (`NONE`, `ACTIVE`, `USED` or `EXPIRED`) and `arrivalFrom`, `arrivalUntil`, `departureFrom`, `departureUntil`. `ACTIVE` means not used and not expired; its window may open later. `validPair` is true when the reservation still needs access and the departure phase, plus the arrival phase for a `CONFIRMED` reservation, are `ACTIVE`. Without an active pair, `issued` is false and both phases are `NONE`. Another owner's reservation returns 404; staff tokens get 403.
+
 ## Owner device history and alerts
 
 `GET /api/key-boxes/{keyBoxId}/events?limit=50` returns the latest events. To continue, pass both `beforeAt` and `beforeId` from the last item returned. `GET /api/key-boxes/{keyBoxId}/alerts` uses the same cursor and returns only alert event types. Both endpoints require the owning user's JWT. Scan history stores the result but never the scanned PIN.

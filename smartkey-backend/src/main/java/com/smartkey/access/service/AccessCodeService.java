@@ -12,6 +12,7 @@ import com.smartkey.access.config.AccessProperties;
 import com.smartkey.access.domain.AccessCode;
 import com.smartkey.access.domain.AccessCodeRepository;
 import com.smartkey.access.domain.AccessWindows;
+import com.smartkey.access.service.AccessCodeState.PhaseState;
 import com.smartkey.cabin.service.CabinGateway;
 import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.service.ReservationGateway;
@@ -59,6 +60,39 @@ public class AccessCodeService {
             events.publishEvent(new AccessCodesIssuedEvent(reservationId, issued.arrivalCode(), issued.departureCode()));
         }
         return issued;
+    }
+
+    @Transactional(readOnly = true)
+    public AccessCodeState stateFor(UUID reservationId, UUID ownerId) {
+        ReservationView reservation = reservations.viewForOwner(reservationId, ownerId);
+        AccessCode code = codes.findFirstByReservationIdAndRevokedAtIsNullOrderByCreatedAtDesc(reservationId)
+                .orElse(null);
+        if (code == null) {
+            return AccessCodeState.notIssued(reservationId);
+        }
+        Instant now = clock.instant();
+        AccessWindows windows = code.windows();
+        PhaseState arrival = phaseState(code.getArrivalCodeHmac(), code.getArrivalConsumedAt(),
+                windows.arrivalUntil(), now);
+        PhaseState departure = phaseState(code.getDepartureCodeHmac(), code.getDepartureConsumedAt(),
+                windows.departureUntil(), now);
+        boolean needsAccess = reservation.status() == ReservationStatus.CONFIRMED
+                || reservation.status() == ReservationStatus.CHECKED_IN
+                || reservation.status() == ReservationStatus.OVERDUE;
+        boolean arrivalNeeded = reservation.status() == ReservationStatus.CONFIRMED;
+        boolean valid = needsAccess && departure == PhaseState.ACTIVE
+                && (!arrivalNeeded || arrival == PhaseState.ACTIVE);
+        return new AccessCodeState(reservationId, true, valid, code.getCreatedAt(), arrival, departure, windows);
+    }
+
+    private PhaseState phaseState(String hmac, Instant consumedAt, Instant until, Instant now) {
+        if (hmac == null) {
+            return PhaseState.NONE;
+        }
+        if (consumedAt != null) {
+            return PhaseState.USED;
+        }
+        return now.isBefore(until) ? PhaseState.ACTIVE : PhaseState.EXPIRED;
     }
 
     @Transactional

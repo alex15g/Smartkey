@@ -122,6 +122,10 @@ public class AccessCode {
         return false;
     }
 
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
     private boolean inside(Instant now, Instant from, Instant until) {
         return !now.isBefore(from) && now.isBefore(until);
     }

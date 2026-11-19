@@ -42,6 +42,8 @@ public interface AccessCodeRepository extends JpaRepository<AccessCode, UUID> {
     @Query("select c from AccessCode c where c.id = :id")
     Optional<AccessCode> findByIdForUpdate(@Param("id") UUID id);
 
+    Optional<AccessCode> findFirstByReservationIdAndRevokedAtIsNullOrderByCreatedAtDesc(UUID reservationId);
+
     @Modifying
     @Query("""
             update AccessCode c set c.revokedAt = :now

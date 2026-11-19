@@ -309,6 +309,88 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
     }
 
     @Test
+    void stateIsNotIssuedUntilCodesExist() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+
+        state(setup.token(), setup.reservationId()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.issued").value(false)).andExpect(jsonPath("$.validPair").value(false))
+                .andExpect(jsonPath("$.arrival").value("NONE")).andExpect(jsonPath("$.departure").value("NONE"))
+                .andExpect(jsonPath("$.arrivalFrom").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void stateShowsAnActivePairAfterIssueAndReissueWithoutExposingCodes() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+        MvcResult first = issue(setup.token(), setup.reservationId()).andExpect(status().isCreated()).andReturn();
+        MvcResult second = issue(setup.token(), setup.reservationId()).andExpect(status().isCreated()).andReturn();
+
+        MvcResult state = state(setup.token(), setup.reservationId()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.issued").value(true)).andExpect(jsonPath("$.validPair").value(true))
+                .andExpect(jsonPath("$.arrival").value("ACTIVE")).andExpect(jsonPath("$.departure").value("ACTIVE"))
+                .andExpect(jsonPath("$.arrivalUntil").isString()).andExpect(jsonPath("$.departureUntil").isString())
+                .andReturn();
+        String body = state.getResponse().getContentAsString();
+        assertThat(body).doesNotContain("arrivalCode", "departureCode", "Hmac");
+        for (MvcResult issued : List.of(first, second)) {
+            assertThat(body).doesNotContain(readField(issued, "arrivalCode"), readField(issued, "departureCode"));
+        }
+        assertThat(jdbc.queryForObject("select count(*) from access_codes where reservation_id = ? and revoked_at is null",
+                Integer.class, UUID.fromString(setup.reservationId()))).isEqualTo(1);
+    }
+
+    @Test
+    void stateAfterCheckInHasOnlyTheDepartureCode() throws Exception {
+        Setup setup = confirmedStay(Instant.now().minus(1, ChronoUnit.DAYS), Instant.now().plus(30, ChronoUnit.MINUTES));
+        assertThat(reservations.markCheckedIn(UUID.fromString(setup.cabinId()), Instant.now())).isTrue();
+        issue(setup.token(), setup.reservationId()).andExpect(status().isCreated());
+
+        state(setup.token(), setup.reservationId()).andExpect(jsonPath("$.arrival").value("NONE"))
+                .andExpect(jsonPath("$.departure").value("ACTIVE")).andExpect(jsonPath("$.validPair").value(true));
+    }
+
+    @Test
+    void stateShowsUsedAndExpiredPhases() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+        String code = issueCode(setup.token(), setup.reservationId());
+        verify(setup.cabinId(), code, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("GRANTED"));
+
+        state(setup.token(), setup.reservationId()).andExpect(jsonPath("$.arrival").value("USED"))
+                .andExpect(jsonPath("$.validPair").value(false));
+
+        Setup expired = confirmedStayAroundNow();
+        issue(expired.token(), expired.reservationId()).andExpect(status().isCreated());
+        jdbc.update("update access_codes set departure_until = ? where reservation_id = ?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(60)), UUID.fromString(expired.reservationId()));
+        state(expired.token(), expired.reservationId()).andExpect(jsonPath("$.departure").value("EXPIRED"))
+                .andExpect(jsonPath("$.validPair").value(false));
+    }
+
+    @Test
+    void stateIsNotIssuedAfterCancellationRevokesTheCodes() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+        issue(setup.token(), setup.reservationId()).andExpect(status().isCreated());
+        mvc.perform(post("/api/reservations/" + setup.reservationId() + "/cancel")
+                        .header("Authorization", "Bearer " + setup.token()))
+                .andExpect(status().isOk());
+
+        state(setup.token(), setup.reservationId()).andExpect(jsonPath("$.issued").value(false))
+                .andExpect(jsonPath("$.validPair").value(false));
+    }
+
+    @Test
+    void otherOwnerCannotReadTheState() throws Exception {
+        Setup setup = confirmedStayAroundNow();
+
+        state(registerAndGetToken(), setup.reservationId()).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void stateRequiresLogin() throws Exception {
+        mvc.perform(get("/api/reservations/" + UUID.randomUUID() + "/access-code"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void issuingRequiresLogin() throws Exception {
         mvc.perform(post("/api/reservations/" + UUID.randomUUID() + "/access-code"))
                 .andExpect(status().isUnauthorized());
@@ -549,6 +631,11 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
 
     private ResultActions issue(String token, String reservationId) throws Exception {
         return mvc.perform(post("/api/reservations/" + reservationId + "/access-code")
+                .header("Authorization", "Bearer " + token));
+    }
+
+    private ResultActions state(String token, String reservationId) throws Exception {
+        return mvc.perform(get("/api/reservations/" + reservationId + "/access-code")
                 .header("Authorization", "Bearer " + token));
     }
 

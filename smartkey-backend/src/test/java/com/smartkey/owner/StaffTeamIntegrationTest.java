@@ -42,6 +42,12 @@ class StaffTeamIntegrationTest extends DeviceTestSupport {
         mvc.perform(get("/api/reservations/" + setup.reservationId() + "/payments")
                         .header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isForbidden());
+        mvc.perform(get("/api/reservations/" + setup.reservationId() + "/access-code")
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/reservations/" + setup.reservationId() + "/access-code")
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/expenses?from=" + from + "&to=" + to).header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/reports/summary?from=" + from + "&to=" + to).header("Authorization", "Bearer " + staffToken))

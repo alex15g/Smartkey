@@ -5,6 +5,7 @@ import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,6 +24,12 @@ public class AccessCodeController {
     public AccessCodeController(AccessCodeService service, OwnerAuditService audit) {
         this.service = service;
         this.audit = audit;
+    }
+
+    //read only, never returns the code values
+    @GetMapping
+    public AccessCodeStateResponse state(@PathVariable UUID reservationId, @AuthenticationPrincipal Jwt jwt) {
+        return AccessCodeStateResponse.from(service.stateFor(reservationId, UUID.fromString(jwt.getSubject())));
     }
 
     @PostMapping
