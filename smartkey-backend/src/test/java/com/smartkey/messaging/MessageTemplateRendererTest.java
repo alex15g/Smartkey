@@ -61,6 +61,38 @@ class MessageTemplateRendererTest {
     }
 
     @Test
+    void paymentVariablesAreValidOnlyForTheTypesThatAlwaysHaveThem() {
+        renderer.validateTemplate(MessageType.D7_RESERVATION_CHANGED, "Updated", "<p>{{totalPrice}}</p>");
+        renderer.validateTemplate(MessageType.D7_PAYMENT_REMINDER, "Reminder",
+                "<p>{{amountDue}} {{dueDate}} {{totalPrice}}</p>");
+        assertThatThrownBy(() -> renderer.validateTemplate(MessageType.D7_RESERVATION_CHANGED, "Updated",
+                "<p>{{amountDue}}</p>")).hasMessageContaining("unsupported template variable: amountDue");
+        assertThatThrownBy(() -> renderer.validateTemplate(MessageType.D2_CONFIRMATION, "Booking",
+                "<p>{{dueDate}}</p>")).hasMessageContaining("unsupported template variable: dueDate");
+        assertThatThrownBy(() -> renderer.validateTemplate(MessageType.D6_POST_STAY_REVIEW, "Thanks",
+                "<p>{{totalPrice}}</p>")).hasMessageContaining("unsupported template variable: totalPrice");
+    }
+
+    @Test
+    void cancellationTemplateCannotUseTheRevokedReservationLink() {
+        assertThatThrownBy(() -> renderer.validateTemplate(MessageType.D7_CANCELLATION, "Cancelled",
+                "<a href=\"{{reservationLink}}\">view</a>"))
+                .hasMessageContaining("unsupported template variable: reservationLink");
+        assertThatThrownBy(() -> renderer.validateTemplate(MessageType.D7_CANCELLATION, "{{reservationLink}}",
+                "<p>cancelled</p>")).hasMessageContaining("reservationLink");
+    }
+
+    @Test
+    void everyDefaultTemplateIsValidForItsType() {
+        DefaultMessageTemplates defaults = new DefaultMessageTemplates();
+        for (MessageType type : MessageType.values()) {
+            var template = defaults.get(type);
+            assertThat(template).as(type.name()).isNotNull();
+            renderer.validateTemplate(type, template.subject(), template.body());
+        }
+    }
+
+    @Test
     void defaultD6TemplateThanksTheGuestAndRequestsAReview() {
         var template = new DefaultMessageTemplates().get(MessageType.D6_POST_STAY_REVIEW);
         assertThat(template.body().toLowerCase()).contains("thank", "review");

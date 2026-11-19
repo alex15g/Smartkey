@@ -34,6 +34,52 @@ public class GuestMessageRepository {
         return result.stream().findFirst();
     }
 
+    public String totalPriceText(UUID reservationId) {
+        return jdbc.query("select total_price, price_currency from reservations where id = ?",
+                (rs, row) -> moneyText(rs.getBigDecimal("total_price"), rs.getString("price_currency")),
+                reservationId).stream().findFirst().orElse("-");
+    }
+
+    //open deposits and balances that are due within the lead time and have no reminder yet
+    public List<PaymentReminderCandidate> findPaymentReminderCandidates(Instant dueBefore, int limit) {
+        return jdbc.query("""
+                select * from (
+                    select r.id, r.cabin_id, p.owner_id, r.guest_name, r.guest_email, r.guest_count,
+                           c.name as cabin_name, r.check_in_at, r.check_out_at, r.status,
+                           r.total_price, r.price_currency, t.revision, t.due_at,
+                           t.target - coalesce((select sum(pay.amount) from reservation_payments pay
+                                                where pay.reservation_id = r.id), 0) as amount_due
+                    from reservations r
+                    join cabins c on c.id = r.cabin_id
+                    join properties p on p.id = c.property_id
+                    cross join lateral (values
+                        (0, r.deposit_due_at, r.deposit_amount,
+                         r.payment_status in ('NOT_RECORDED', 'PENDING', 'PARTIAL')),
+                        (1, r.balance_due_at, r.total_price, r.payment_status <> 'PAID')
+                    ) as t(revision, due_at, target, is_open)
+                    where r.status in ('CONFIRMED', 'CHECKED_IN') and r.total_price is not null
+                      and t.is_open and t.due_at is not null and t.due_at <= ? and t.target > 0
+                      and not exists (select 1 from guest_messages gm where gm.reservation_id = r.id
+                                      and gm.message_type = 'D7_PAYMENT_REMINDER' and gm.revision = t.revision)
+                ) due
+                where amount_due > 0
+                order by due_at, id, revision
+                limit ?
+                """, (rs, row) -> new PaymentReminderCandidate(new ReservationMessageData(
+                rs.getObject("id", UUID.class), rs.getObject("cabin_id", UUID.class),
+                rs.getObject("owner_id", UUID.class), rs.getString("guest_name"), rs.getString("guest_email"),
+                rs.getInt("guest_count"), rs.getString("cabin_name"), rs.getTimestamp("check_in_at").toInstant(),
+                rs.getTimestamp("check_out_at").toInstant(), rs.getString("status")),
+                rs.getInt("revision"), rs.getTimestamp("due_at").toInstant(),
+                moneyText(rs.getBigDecimal("amount_due"), rs.getString("price_currency")),
+                moneyText(rs.getBigDecimal("total_price"), rs.getString("price_currency"))),
+                Timestamp.from(dueBefore), limit);
+    }
+
+    private static String moneyText(java.math.BigDecimal amount, String currency) {
+        return amount == null ? "-" : amount.toPlainString() + " " + currency;
+    }
+
     public Optional<PublicGuestReservationData> publicGuestReservationData(UUID reservationId) {
         List<PublicGuestReservationData> rows = jdbc.query("""
                 select r.id, r.status, r.guest_name, p.name as property_name, p.location, c.name as cabin_name,

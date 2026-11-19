@@ -9,14 +9,21 @@ import org.springframework.stereotype.Component;
 public class GuestMessageScheduler {
 
     private final GuestMessageDispatcher dispatcher;
+    private final PaymentReminderService paymentReminders;
 
-    public GuestMessageScheduler(GuestMessageDispatcher dispatcher) {
+    public GuestMessageScheduler(GuestMessageDispatcher dispatcher, PaymentReminderService paymentReminders) {
         this.dispatcher = dispatcher;
+        this.paymentReminders = paymentReminders;
     }
 
     @Scheduled(fixedDelayString = "PT5S", initialDelayString = "PT15S")
     public void dispatchDueMessages() {
         dispatcher.dispatchDue();
+    }
+
+    @Scheduled(fixedDelayString = "PT15M", initialDelayString = "PT1M")
+    public void schedulePaymentReminders() {
+        paymentReminders.scheduleDue();
     }
 
     @Scheduled(cron = "0 0 3 * * *")

@@ -50,6 +50,11 @@ class GuestMessageScheduleTest {
         assertThat(service.scheduledAt(MessageType.D6_POST_STAY_REVIEW, data))
                 .isEqualTo(Instant.parse("2026-11-13T11:00:00Z"));
 
+        //cancellation, change and payment reminder messages are due immediately
+        assertThat(service.scheduledAt(MessageType.D7_CANCELLATION, data)).isEqualTo(now);
+        assertThat(service.scheduledAt(MessageType.D7_RESERVATION_CHANGED, data)).isEqualTo(now);
+        assertThat(service.scheduledAt(MessageType.D7_PAYMENT_REMINDER, data)).isEqualTo(now);
+
         MessagingProperties lateProperties = new MessagingProperties();
         lateProperties.setTimezone("UTC");
         GuestMessageService lateService = new GuestMessageService(mock(GuestMessageRepository.class),

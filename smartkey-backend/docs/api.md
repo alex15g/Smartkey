@@ -40,7 +40,8 @@ Messaging endpoints require an owner JWT except for the opaque guest reservation
 
 | Method | Endpoint | Contract |
 |---|---|---|
-| GET | `/api/message-templates` | Lists the owner's custom templates and defaults for D2–D6 and D2A. |
+| GET | `/api/message-templates` | Lists the owner's custom templates and defaults for D2–D6, D2A and the three D7 types (`D7_CANCELLATION`, `D7_RESERVATION_CHANGED`, `D7_PAYMENT_REMINDER`). |
+| POST | `/api/message-templates/preview` | Body `{type, subjectTemplate, bodyTemplate}` (same validation as save, 400 when invalid). Renders the posted text with fixed sample values and returns `{subject, bodyHtml}`. Stateless: it reads and stores nothing, creates no guest link and sends no email; real guest data and PINs never appear (PINs are placeholders). Requires an owner JWT (401 otherwise). |
 | POST | `/api/message-templates` | Creates a custom template for one message type. |
 | PUT | `/api/message-templates/{id}` | Updates an owned template; its message type is immutable. |
 | PATCH | `/api/message-templates/{id}/enabled` | Enables or disables an owned template. |

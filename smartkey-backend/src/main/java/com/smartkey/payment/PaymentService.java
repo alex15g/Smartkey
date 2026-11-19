@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +14,7 @@ import com.smartkey.owner.OwnerAuditService;
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
 import com.smartkey.reservation.domain.ReservationStatus;
+import com.smartkey.reservation.service.ReservationPriceChangedEvent;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.shared.error.NotFoundException;
 
@@ -23,9 +25,11 @@ public class PaymentService {
     private final PaymentRecordRepository payments;
     private final JdbcTemplate jdbc;
     private final OwnerAuditService audit;
+    private final ApplicationEventPublisher events;
 
     public PaymentService(ReservationRepository reservations, PaymentRecordRepository payments, JdbcTemplate jdbc,
-                          OwnerAuditService audit) {
+                          OwnerAuditService audit, ApplicationEventPublisher events) {
+        this.events = events;
         this.reservations = reservations;
         this.payments = payments;
         this.jdbc = jdbc;
@@ -97,13 +101,21 @@ public class PaymentService {
         if (existing != null && request.currency() != null && !existing.equals(request.currency())) {
             throw new BusinessRuleException("the currency of a reservation cannot be changed");
         }
-        applyTotal(ownerId, reservation, request.totalPrice(), existing == null ? request.currency() : existing, true);
+        boolean changed = applyTotal(ownerId, reservation, request.totalPrice(),
+                existing == null ? request.currency() : existing, true);
+        if (changed) {
+            //listeners read the reservation with sql, so the new price must be written first
+            reservations.flush();
+            events.publishEvent(new ReservationPriceChangedEvent(reservationId));
+        }
         return reservation;
     }
 
     //one place for the price rules: the total never goes below the paid amount or the deposit
+    //returns true when the total or the currency changed
     @Transactional
-    public void applyTotal(UUID ownerId, Reservation reservation, BigDecimal total, String currency, boolean manual) {
+    public boolean applyTotal(UUID ownerId, Reservation reservation, BigDecimal total, String currency,
+                              boolean manual) {
         BigDecimal paid = paidTotal(reservation.getId());
         BigDecimal deposit = reservation.getDepositAmount();
         if (total == null && (paid.signum() > 0 || deposit != null)) {
@@ -124,12 +136,14 @@ public class PaymentService {
         }
         reservation.updatePaymentStatus(total == null ? "NOT_RECORDED" : statusFor(paid, deposit, total));
         boolean sameTotal = oldTotal == null ? total == null : total != null && oldTotal.compareTo(total) == 0;
-        if (!sameTotal || !Objects.equals(oldCurrency, currency)) {
+        boolean changed = !sameTotal || !Objects.equals(oldCurrency, currency);
+        if (changed) {
             audit.record(ownerId, "RESERVATION_PRICE_CHANGED", "RESERVATION", reservation.getId(),
                     "price=" + describe(oldTotal, oldCurrency) + " -> " + describe(total, currency)
                             + "; paymentStatus=" + reservation.getPublicPaymentStatus()
                             + "; source=" + (manual ? "MANUAL" : "AUTOMATIC"));
         }
+        return changed;
     }
 
     private static String describe(BigDecimal total, String currency) {

@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -27,8 +28,10 @@ import com.smartkey.messaging.domain.EncryptedPayload;
 import com.smartkey.messaging.domain.GuestMessageRepository;
 import com.smartkey.messaging.domain.MessageStatus;
 import com.smartkey.messaging.domain.MessageType;
+import com.smartkey.messaging.domain.PaymentReminderCandidate;
 import com.smartkey.messaging.domain.ReservationMessageData;
 import com.smartkey.reservation.service.ReservationCancelledEvent;
+import com.smartkey.reservation.service.ReservationPriceChangedEvent;
 import com.smartkey.reservation.service.ReservationCheckedInEvent;
 import com.smartkey.reservation.service.ReservationCheckedOutEvent;
 import com.smartkey.reservation.domain.ReservationStatus;
@@ -41,6 +44,7 @@ public class GuestMessageService {
 
     private static final Logger log = LoggerFactory.getLogger(GuestMessageService.class);
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z");
+    private static final Set<String> CHANGE_NOTIFIED_STATUSES = Set.of("PENDING", "CONFIRMED", "CHECKED_IN");
 
     private final GuestMessageRepository messages;
     private final MessageTemplateService templates;
@@ -100,7 +104,7 @@ public class GuestMessageService {
         Instant expiresAt = linkExpiresAt(data);
         try {
             EncryptedPayload encrypted = encryptEmail(id, type, data,
-                    event.arrivalCode(), event.departureCode(), expiresAt);
+                    event.arrivalCode(), event.departureCode(), expiresAt, Map.of());
             messages.insert(id, data.reservationId(), data.ownerId(), type, data.guestEmail(), revision,
                     stateFor(scheduledAt), scheduledAt, clock.instant(), expiresAt, true,
                     encrypted.keyId(), encrypted.nonce(), encrypted.ciphertext(), null);
@@ -121,6 +125,11 @@ public class GuestMessageService {
     public void onCancelled(ReservationCancelledEvent event) {
         messages.cancelAllUnsent(event.reservationId());
         links.revoke(event.reservationId());
+        //a rejected request gets no cancellation email
+        ReservationMessageData data = messages.reservationData(event.reservationId()).orElse(null);
+        if (data != null && "CANCELLED".equals(data.status())) {
+            createMessage(data, MessageType.D7_CANCELLATION, clock.instant(), 0, null, null, Map.of());
+        }
     }
 
     @EventListener
@@ -154,6 +163,31 @@ public class GuestMessageService {
     public void onUpdated(ReservationUpdatedEvent event) {
         links.revoke(event.reservationId());
         rescheduleAfterReservationChange(event.reservationId(), event.revision());
+        if (event.stayChanged()) sendChangedMessage(event.reservationId());
+    }
+
+    @EventListener
+    @Order(10)
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onPriceChanged(ReservationPriceChangedEvent event) {
+        sendChangedMessage(event.reservationId());
+    }
+
+    //a newer change replaces a change email that was not sent yet
+    private void sendChangedMessage(UUID reservationId) {
+        ReservationMessageData data = messages.reservationData(reservationId).orElse(null);
+        if (data == null || !CHANGE_NOTIFIED_STATUSES.contains(data.status())) return;
+        MessageType type = MessageType.D7_RESERVATION_CHANGED;
+        messages.cancelUnsent(reservationId, type, clock.instant());
+        createMessage(data, type, clock.instant(), messages.nextRevision(reservationId, type), null, null,
+                Map.of("totalPrice", messages.totalPriceText(reservationId)));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void createPaymentReminder(PaymentReminderCandidate candidate) {
+        createMessage(candidate.data(), MessageType.D7_PAYMENT_REMINDER, clock.instant(), candidate.revision(),
+                null, null, Map.of("totalPrice", candidate.totalPrice(), "amountDue", candidate.amountDue(),
+                        "dueDate", formatDate(candidate.dueAt())));
     }
 
     private void rearmDepartureReminderAfterCodeReissue(ReservationMessageData data) {
@@ -189,13 +223,19 @@ public class GuestMessageService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void rescheduleAfterReservationChange(UUID reservationId, int revision) {
         for (MessageType type : MessageType.values()) {
-            messages.cancelUnsent(reservationId, type, clock.instant());
+            if (supersededByChange(type)) messages.cancelUnsent(reservationId, type, clock.instant());
         }
         int nextRevision = revision;
         for (MessageType type : MessageType.values()) {
-            nextRevision = Math.max(nextRevision, messages.nextRevision(reservationId, type));
+            if (supersededByChange(type)) nextRevision = Math.max(nextRevision, messages.nextRevision(reservationId, type));
         }
-        schedule(reservationId, true, nextRevision);
+        //the change email replaces the confirmation, so it is not sent again
+        schedule(reservationId, false, nextRevision);
+    }
+
+    //reminders and cancellations are not tied to the stay dates and keep their revision slot
+    private static boolean supersededByChange(MessageType type) {
+        return type != MessageType.D7_CANCELLATION && type != MessageType.D7_PAYMENT_REMINDER;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -208,17 +248,22 @@ public class GuestMessageService {
         ReservationMessageData data = messages.reservationData(message.reservationId()).orElseThrow();
         Instant expiresAt = earlier(linkExpiresAt(data), issued.windows().arrivalUntil());
         EncryptedPayload encrypted = encryptEmail(messageId, MessageType.D4_ACCESS_CODES, data,
-                issued.arrivalCode(), issued.departureCode(), expiresAt);
+                issued.arrivalCode(), issued.departureCode(), expiresAt, Map.of());
         messages.storePayload(messageId, true, encrypted.keyId(), encrypted.nonce(), encrypted.ciphertext(), expiresAt);
     }
 
     private void createMessage(ReservationMessageData data, MessageType type, Instant scheduledAt, int revision,
                                String arrivalCode, String departureCode) {
+        createMessage(data, type, scheduledAt, revision, arrivalCode, departureCode, Map.of());
+    }
+
+    private void createMessage(ReservationMessageData data, MessageType type, Instant scheduledAt, int revision,
+                               String arrivalCode, String departureCode, Map<String, String> extraValues) {
         UUID id = UUID.randomUUID();
         Instant expiresAt = messagePayloadExpiresAt(data, type, scheduledAt);
         try {
             EncryptedPayload encrypted = encryptEmail(id, type, data,
-                    arrivalCode, departureCode, expiresAt);
+                    arrivalCode, departureCode, expiresAt, extraValues);
             messages.insert(id, data.reservationId(), data.ownerId(), type, data.guestEmail(), revision,
                     stateFor(scheduledAt), scheduledAt, clock.instant(), expiresAt,
                     type != MessageType.D4_ACCESS_CODES, encrypted.keyId(), encrypted.nonce(),
@@ -256,11 +301,12 @@ public class GuestMessageService {
 
     private EncryptedPayload encryptEmail(UUID id, MessageType type, ReservationMessageData data,
                                           String arrivalCode, String departureCode,
-                                          Instant expiresAt) {
+                                          Instant expiresAt, Map<String, String> extraValues) {
         DefaultMessageTemplates.TemplateText template = templates.effective(data.ownerId(), type);
-        EmailContent content = renderer.render(type, template.subject(), template.body(),
-                values(data, arrivalCode, departureCode, template.subject().contains("{{reservationLink}}")
-                        || template.body().contains("{{reservationLink}}")));
+        Map<String, String> values = values(data, arrivalCode, departureCode,
+                template.subject().contains("{{reservationLink}}") || template.body().contains("{{reservationLink}}"));
+        values.putAll(extraValues);
+        EmailContent content = renderer.render(type, template.subject(), template.body(), values);
         try {
             return cipher.encrypt(messageContext(id), mapper.writeValueAsString(content), expiresAt);
         } catch (JsonProcessingException ex) {
@@ -301,7 +347,8 @@ public class GuestMessageService {
 
     public Instant scheduledAt(MessageType type, ReservationMessageData data) {
         Instant due = switch (type) {
-            case D2_CONFIRMATION, D2A_REQUEST_RECEIVED -> clock.instant();
+            case D2_CONFIRMATION, D2A_REQUEST_RECEIVED, D7_CANCELLATION, D7_RESERVATION_CHANGED,
+                 D7_PAYMENT_REMINDER -> clock.instant();
             case D3_ARRIVAL_INSTRUCTIONS -> data.checkIn().minus(properties.getInstructionsLead());
             case D4_ACCESS_CODES -> LocalDateTime.of(data.checkIn().atZone(properties.zoneId()).toLocalDate(),
                     properties.getArrivalTime()).atZone(properties.zoneId()).toInstant();
@@ -327,6 +374,10 @@ public class GuestMessageService {
 
     private String format(Instant value) {
         return DATE_FORMAT.format(value.atZone(properties.zoneId()));
+    }
+
+    private String formatDate(Instant value) {
+        return DateTimeFormatter.ISO_LOCAL_DATE.format(value.atZone(properties.zoneId()));
     }
 
     private static Instant earlier(Instant first, Instant second) {

@@ -17,6 +17,7 @@ public class MessagingProperties {
     private Duration processingLease = Duration.ofMinutes(5);
     private Duration guestLinkRetention = Duration.ofDays(7);
     private Duration postCheckoutDelay = Duration.ofHours(1);
+    private Duration paymentReminderLead = Duration.ofDays(3);
     private String publicBaseUrl = "http://localhost:3000";
     private int maxAttempts = 5;
     private String encryptionKey = "";
@@ -46,6 +47,8 @@ public class MessagingProperties {
     public void setGuestLinkRetention(Duration guestLinkRetention) { this.guestLinkRetention = guestLinkRetention; }
     public Duration getPostCheckoutDelay() { return postCheckoutDelay; }
     public void setPostCheckoutDelay(Duration postCheckoutDelay) { this.postCheckoutDelay = postCheckoutDelay; }
+    public Duration getPaymentReminderLead() { return paymentReminderLead; }
+    public void setPaymentReminderLead(Duration paymentReminderLead) { this.paymentReminderLead = paymentReminderLead; }
     public String getPublicBaseUrl() { return publicBaseUrl; }
     public void setPublicBaseUrl(String publicBaseUrl) { this.publicBaseUrl = publicBaseUrl; }
     public int getMaxAttempts() { return maxAttempts; }

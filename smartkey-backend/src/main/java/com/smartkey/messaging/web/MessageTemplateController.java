@@ -41,6 +41,12 @@ public class MessageTemplateController {
         return ResponseEntity.created(URI.create("/api/message-templates/" + response.id())).body(response);
     }
 
+    //stateless: renders the posted text with sample values and stores nothing
+    @PostMapping("/preview")
+    public MessageTemplatePreviewResponse preview(@Valid @RequestBody MessageTemplateRequest request) {
+        return templates.preview(request);
+    }
+
     @PutMapping("/{id}")
     public MessageTemplateResponse update(@PathVariable UUID id, @Valid @RequestBody MessageTemplateRequest request,
                                           @AuthenticationPrincipal Jwt jwt) {

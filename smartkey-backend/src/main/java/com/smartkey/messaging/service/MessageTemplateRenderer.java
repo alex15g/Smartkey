@@ -19,6 +19,11 @@ public class MessageTemplateRenderer {
     private static final Set<String> VARIABLES = Set.of("guestName", "guestEmail", "cabinName", "checkIn",
             "checkOut", "guestCount", "arrivalCode", "departureCode",
             "checkInInstructions", "checkOutInstructions", "reservationLink");
+    //payment variables are valid only for the message types that always have a value for them
+    private static final Map<String, Set<MessageType>> TYPED_VARIABLES = Map.of(
+            "totalPrice", Set.of(MessageType.D7_RESERVATION_CHANGED, MessageType.D7_PAYMENT_REMINDER),
+            "amountDue", Set.of(MessageType.D7_PAYMENT_REMINDER),
+            "dueDate", Set.of(MessageType.D7_PAYMENT_REMINDER));
     private static final Set<String> SAFE_TAGS = Set.of("p", "br", "strong", "b", "em", "i", "ul", "ol", "li", "a");
 
     public EmailContent render(MessageType type, String subjectTemplate, String bodyTemplate,
@@ -35,8 +40,8 @@ public class MessageTemplateRenderer {
         if (bodyTemplate == null || bodyTemplate.isBlank() || bodyTemplate.length() > 20_000) {
             throw new IllegalArgumentException("body template is invalid");
         }
-        validateVariables(subjectTemplate);
-        validateVariables(bodyTemplate);
+        validateVariables(type, subjectTemplate);
+        validateVariables(type, bodyTemplate);
         validateHtml(bodyTemplate);
         if (type == MessageType.D3_ARRIVAL_INSTRUCTIONS
                 && !bodyTemplate.contains("{{checkInInstructions}}")) {
@@ -92,10 +97,10 @@ public class MessageTemplateRenderer {
         }
     }
 
-    private void validateVariables(String template) {
+    private void validateVariables(MessageType type, String template) {
         Matcher matcher = VARIABLE.matcher(template);
         while (matcher.find()) {
-            if (!VARIABLES.contains(matcher.group(1))) {
+            if (!isAllowed(type, matcher.group(1))) {
                 throw new IllegalArgumentException("unsupported template variable: " + matcher.group(1));
             }
         }
@@ -103,6 +108,13 @@ public class MessageTemplateRenderer {
         if (withoutVariables.contains("{{") || withoutVariables.contains("}}")) {
             throw new IllegalArgumentException("malformed template variable");
         }
+    }
+
+    private boolean isAllowed(MessageType type, String variable) {
+        //the guest link of a cancelled reservation is revoked
+        if (type == MessageType.D7_CANCELLATION && variable.equals("reservationLink")) return false;
+        if (TYPED_VARIABLES.containsKey(variable)) return TYPED_VARIABLES.get(variable).contains(type);
+        return VARIABLES.contains(variable);
     }
 
     private String renderText(String template, Map<String, String> values) {

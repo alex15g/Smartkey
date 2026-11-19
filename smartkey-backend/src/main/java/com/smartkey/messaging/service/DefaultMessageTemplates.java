@@ -45,6 +45,20 @@ public class DefaultMessageTemplates {
                 "Thank you for staying at {{cabinName}}",
                 "<p>Hello {{guestName}}, thank you for your stay at {{cabinName}}.</p>"
                         + "<p>We would appreciate it if you could leave us a review.</p>"));
+        templates.put(MessageType.D7_CANCELLATION, new TemplateText(
+                "Reservation cancelled: {{cabinName}}",
+                "<p>Hello {{guestName}},</p><p>Your reservation at {{cabinName}} for {{checkIn}} to {{checkOut}}"
+                        + " has been cancelled.</p><p>If you did not expect this, please contact the host.</p>"));
+        templates.put(MessageType.D7_RESERVATION_CHANGED, new TemplateText(
+                "Reservation updated: {{cabinName}}",
+                "<p>Hello {{guestName}},</p><p>Your reservation at {{cabinName}} was updated.</p>"
+                        + "<p>{{checkIn}} to {{checkOut}} for {{guestCount}} guest(s). Total price: {{totalPrice}}.</p>"
+                        + "<p><a href=\"{{reservationLink}}\">View reservation details</a></p>"));
+        templates.put(MessageType.D7_PAYMENT_REMINDER, new TemplateText(
+                "Payment reminder for {{cabinName}}",
+                "<p>Hello {{guestName}},</p><p>A payment of {{amountDue}} for your reservation at {{cabinName}}"
+                        + " is due on {{dueDate}}. Total price: {{totalPrice}}.</p>"
+                        + "<p><a href=\"{{reservationLink}}\">View payment details</a></p>"));
     }
 
     public TemplateText get(MessageType type) {

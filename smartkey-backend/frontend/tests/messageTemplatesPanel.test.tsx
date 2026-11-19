@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MessageTemplatesPanel, templateErrorText, templateVariables, type MessageTemplate } from "@/components/owner/MessageTemplatesPanel";
+import { MessageTemplatesPanel, templateErrorText, templateVariables, variablesFor, type MessageTemplate } from "@/components/owner/MessageTemplatesPanel";
 
-const types = ["D2_CONFIRMATION", "D2A_REQUEST_RECEIVED", "D3_ARRIVAL_INSTRUCTIONS", "D4_ACCESS_CODES", "D5_DEPARTURE_REMINDER", "D6_POST_STAY_REVIEW"];
+const types = [
+  "D2_CONFIRMATION", "D2A_REQUEST_RECEIVED", "D3_ARRIVAL_INSTRUCTIONS", "D4_ACCESS_CODES", "D5_DEPARTURE_REMINDER",
+  "D6_POST_STAY_REVIEW", "D7_CANCELLATION", "D7_RESERVATION_CHANGED", "D7_PAYMENT_REMINDER",
+];
 
 function defaults(): MessageTemplate[] {
   return types.map((type) => ({ id: null, type, subjectTemplate: `Subiect ${type}`, bodyTemplate: `<p>Corp ${type}</p>`, enabled: true, customizable: false }));
@@ -56,7 +59,7 @@ describe("message templates panel", () => {
 
   it("lists all template types with subject and state", () => {
     setup([custom("D2_CONFIRMATION", false), ...defaults().slice(1)]);
-    expect(screen.getAllByRole("region")).toHaveLength(6);
+    expect(screen.getAllByRole("region")).toHaveLength(types.length);
     expect(screen.getByTestId("template-status-D2_CONFIRMATION")).toHaveTextContent("Personalizat · Dezactivat");
     expect(screen.getByTestId("template-status-D3_ARRIVAL_INSTRUCTIONS")).toHaveTextContent("Implicit");
     expect(within(card(/^D2 ·/)).getByText(/Subiect propriu/)).toBeInTheDocument();
@@ -70,6 +73,70 @@ describe("message templates panel", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(11);
     for (const [name] of templateVariables) expect(within(list).getByText(`{{${name}}}`)).toBeInTheDocument();
     expect(screen.getByText(/Obligatoriu în corp: \{\{arrivalCode\}\}, \{\{departureCode\}\}, \{\{checkInInstructions\}\}/)).toBeInTheDocument();
+  });
+
+  it("labels the three D7 templates in romanian", () => {
+    setup(defaults());
+    expect(card(/Anulare rezervare/)).toBeInTheDocument();
+    expect(card(/Modificare rezervare/)).toBeInTheDocument();
+    expect(card(/Reminder de plată/)).toBeInTheDocument();
+  });
+
+  it("offers the payment variables only where the backend accepts them", () => {
+    const names = (type: string) => variablesFor(type).map(([name]) => name);
+    expect(names("D2_CONFIRMATION")).toEqual(templateVariables.map(([name]) => name));
+    expect(names("D7_CANCELLATION")).not.toContain("reservationLink");
+    expect(names("D7_RESERVATION_CHANGED")).toContain("totalPrice");
+    expect(names("D7_RESERVATION_CHANGED")).not.toContain("amountDue");
+    expect(names("D7_PAYMENT_REMINDER")).toEqual(expect.arrayContaining(["totalPrice", "amountDue", "dueDate"]));
+
+    setup(defaults());
+    fireEvent.click(within(card(/Reminder de plată/)).getByRole("button", { name: "Editează" }));
+    const list = screen.getByRole("list", { name: "Variabile permise" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(14);
+  });
+
+  it("previews the saved text with a post and shows it in a sandboxed frame", async () => {
+    const reply = { subject: "Anulat: Cabana Exemplu", bodyHtml: "<p>Salut Maria Example</p>" };
+    const { calls } = setup(defaults(), { "POST message-templates/preview": () => reply });
+    fireEvent.click(within(card(/Anulare rezervare/)).getByRole("button", { name: "Previzualizează" }));
+
+    expect(await screen.findByText(/Subiect: Anulat: Cabana Exemplu/)).toBeInTheDocument();
+    expect(JSON.parse(String(calls("POST message-templates/preview")[0][1]?.body))).toEqual({
+      type: "D7_CANCELLATION", subjectTemplate: "Subiect D7_CANCELLATION", bodyTemplate: "<p>Corp D7_CANCELLATION</p>",
+    });
+    const frame = screen.getByTitle("Corp previzualizare");
+    expect(frame).toHaveAttribute("srcdoc", reply.bodyHtml);
+    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(screen.getByText(/valori de exemplu, nu date reale/)).toBeInTheDocument();
+  });
+
+  it("previews unsaved edits without saving anything", async () => {
+    const { calls } = setup(defaults(), {
+      "POST message-templates/preview": () => ({ subject: "S", bodyHtml: "<p>B</p>" }),
+    });
+    fireEvent.click(within(card(/^D2 ·/)).getByRole("button", { name: "Editează" }));
+    fireEvent.change(screen.getByLabelText("Subiect"), { target: { value: "  Draft {{guestName}} " } });
+    fireEvent.click(within(screen.getByRole("form")).getByRole("button", { name: "Previzualizează" }));
+
+    await waitFor(() => expect(calls("POST message-templates/preview")).toHaveLength(1));
+    expect(JSON.parse(String(calls("POST message-templates/preview")[0][1]?.body))).toMatchObject({
+      type: "D2_CONFIRMATION", subjectTemplate: "Draft {{guestName}}",
+    });
+    expect(calls("POST message-templates")).toHaveLength(0);
+    expect(calls("PUT message-templates/id-D2_CONFIRMATION")).toHaveLength(0);
+    expect(await screen.findByTitle("Corp previzualizare")).toBeInTheDocument();
+  });
+
+  it("shows a romanian error and no preview when the template is invalid", async () => {
+    setup(defaults(), {
+      "POST message-templates/preview": () => { throw new ApiError("unsupported template variable: amountDue", 400); },
+    });
+    fireEvent.click(within(card(/^D2 ·/)).getByRole("button", { name: "Editează" }));
+    fireEvent.click(within(screen.getByRole("form")).getByRole("button", { name: "Previzualizează" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Variabila {{amountDue}} nu este permisă.");
+    expect(screen.queryByTitle("Corp previzualizare")).not.toBeInTheDocument();
   });
 
   it("updates a custom template with put and reloads the list", async () => {

@@ -464,8 +464,12 @@ class GuestMessagingIntegrationTest extends DeviceTestSupport {
                 + "and revoked_at is null", Integer.class, reservationId)).isZero();
         assertThat(jdbc.queryForObject("select revoked_at from reservation_guest_links where reservation_id = ?",
                 java.sql.Timestamp.class, reservationId)).isNotNull();
+        //only the cancellation email (D7) is left to send
         assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
+                + "and message_type <> 'D7_CANCELLATION' "
                 + "and status in ('SCHEDULED', 'PENDING', 'RETRYING', 'PROCESSING')", Integer.class, reservationId)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
+                + "and message_type = 'D7_CANCELLATION'", Integer.class, reservationId)).isEqualTo(1);
         mvc.perform(get("/api/public/reservations/" + token)).andExpect(status().isNotFound());
     }
 
@@ -634,8 +638,13 @@ class GuestMessagingIntegrationTest extends DeviceTestSupport {
                         .header("Authorization", "Bearer " + setup.token()))
                 .andExpect(status().isOk());
 
+        //every earlier message is cancelled, only the cancellation email (D7) is left to send
         assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
-                + "and status <> 'CANCELLED'", Integer.class, reservationId)).isZero();
+                + "and message_type <> 'D7_CANCELLATION' and status <> 'CANCELLED'", Integer.class, reservationId))
+                .isZero();
+        assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
+                + "and message_type = 'D7_CANCELLATION' and status = 'PENDING'", Integer.class, reservationId))
+                .isEqualTo(1);
         assertThat(jdbc.queryForObject("select token_ciphertext from reservation_guest_links "
                 + "where reservation_id = ?", byte[].class, reservationId)).isNull();
         assertThat(jdbc.queryForObject("select revoked_at from reservation_guest_links "
@@ -665,13 +674,19 @@ class GuestMessagingIntegrationTest extends DeviceTestSupport {
         assertThat(jdbc.queryForObject("select token_hash from reservation_guest_links where reservation_id = ?",
                 String.class, reservationId)).isNotEqualTo(oldTokenHash);
         assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
+                + "and message_type not like 'D7%' "
                 + "and revision < (select max(revision) from guest_messages where reservation_id = ?) "
                 + "and status in ('SCHEDULED', 'PENDING', 'RETRYING', 'PROCESSING')", Integer.class,
                 reservationId, reservationId)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
-                + "and revision > 0 and message_type in ('D2_CONFIRMATION', 'D3_ARRIVAL_INSTRUCTIONS', "
+                + "and revision > 0 and message_type in ('D3_ARRIVAL_INSTRUCTIONS', "
                 + "'D4_ACCESS_CODES', 'D5_DEPARTURE_REMINDER')", Integer.class, reservationId))
-                .isGreaterThanOrEqualTo(4);
+                .isGreaterThanOrEqualTo(3);
+        //the change email replaces the confirmation, which is not sent again
+        assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
+                + "and revision > 0 and message_type = 'D2_CONFIRMATION'", Integer.class, reservationId)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
+                + "and message_type = 'D7_RESERVATION_CHANGED'", Integer.class, reservationId)).isEqualTo(1);
     }
 
     @Test

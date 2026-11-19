@@ -1,5 +1,6 @@
 package com.smartkey.reservation.service;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -249,6 +250,10 @@ public class ReservationService implements ReservationGateway {
         if (calendarBlocks.hasConflictExcept(candidate.getCabinId(), id, checkIn, checkOut)) {
             throw new ConflictException(OVERLAP_MESSAGE);
         }
+        Instant oldCheckIn = reservation.getCheckInAt();
+        Instant oldCheckOut = reservation.getCheckOutAt();
+        int oldGuestCount = reservation.getGuestCount();
+        BigDecimal oldTotal = reservation.getTotalPrice();
         reservation.updateDetails(guestName, guestEmail, guestCount, stay);
         //a price set by the owner stays, an automatic one follows the new stay
         if (!reservation.isPriceManuallySet()) {
@@ -257,8 +262,17 @@ public class ReservationService implements ReservationGateway {
                     quote.map(q -> q.currency()).orElse(null), false);
         }
         reservations.flush();
-        events.publishEvent(new ReservationUpdatedEvent(reservation.getId(), (int) reservation.getVersion()));
+        boolean stayChanged = !oldCheckIn.equals(reservation.getCheckInAt())
+                || !oldCheckOut.equals(reservation.getCheckOutAt())
+                || oldGuestCount != reservation.getGuestCount()
+                || !sameAmount(oldTotal, reservation.getTotalPrice());
+        events.publishEvent(new ReservationUpdatedEvent(reservation.getId(), (int) reservation.getVersion(),
+                stayChanged));
         return reservation;
+    }
+
+    private static boolean sameAmount(BigDecimal first, BigDecimal second) {
+        return first == null ? second == null : second != null && first.compareTo(second) == 0;
     }
 
     @Override

@@ -105,6 +105,7 @@ smartkey:
     guest-link-retention: ${SMARTKEY_GUEST_LINK_RETENTION:P7D}
     public-base-url: ${SMARTKEY_PUBLIC_BASE_URL:http://localhost:3000}
     post-checkout-delay: ${SMARTKEY_MESSAGING_POST_CHECKOUT_DELAY:PT1H}
+    payment-reminder-lead: ${SMARTKEY_MESSAGING_PAYMENT_REMINDER_LEAD:P3D}
     max-attempts: ${SMARTKEY_MESSAGING_MAX_ATTEMPTS:5}
     encryption-key: ${SMARTKEY_MESSAGE_ENCRYPTION_KEY:}
     encryption-key-id: ${SMARTKEY_MESSAGE_ENCRYPTION_KEY_ID:v1}

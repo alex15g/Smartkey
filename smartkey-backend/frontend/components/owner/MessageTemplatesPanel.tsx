@@ -16,6 +16,9 @@ const typeLabels: Record<string, string> = {
   D4_ACCESS_CODES: "D4 · Coduri de acces",
   D5_DEPARTURE_REMINDER: "D5 · Reminder de plecare",
   D6_POST_STAY_REVIEW: "D6 · Mesaj după sejur",
+  D7_CANCELLATION: "D7 · Anulare rezervare",
+  D7_RESERVATION_CHANGED: "D7 · Modificare rezervare",
+  D7_PAYMENT_REMINDER: "D7 · Reminder de plată",
 };
 
 //must match the backend allowlist in MessageTemplateRenderer
@@ -26,6 +29,51 @@ export const templateVariables: [string, string][] = [
   ["checkInInstructions", "instrucțiunile de sosire"], ["checkOutInstructions", "instrucțiunile de plecare"],
   ["reservationLink", "linkul rezervării"],
 ];
+
+const totalPriceVariable: [string, string] = ["totalPrice", "prețul total"];
+const amountDueVariable: [string, string] = ["amountDue", "suma de plătit"];
+const dueDateVariable: [string, string] = ["dueDate", "data scadenței"];
+
+//the payment variables exist only for the D7 types, a cancelled reservation has no guest link
+export function variablesFor(type: string): [string, string][] {
+  if (type === "D7_CANCELLATION") return templateVariables.filter(([name]) => name !== "reservationLink");
+  if (type === "D7_RESERVATION_CHANGED") return [...templateVariables, totalPriceVariable];
+  if (type === "D7_PAYMENT_REMINDER") return [...templateVariables, totalPriceVariable, amountDueVariable, dueDateVariable];
+  return templateVariables;
+}
+
+type Preview = { subject: string; bodyHtml: string };
+
+//the preview renders sample values on the server, nothing is saved or sent
+function usePreview(request: Request, type: string) {
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function run(subjectTemplate: string, bodyTemplate: string) {
+    setBusy(true); setError("");
+    try {
+      setPreview(await request<Preview>("message-templates/preview", {
+        method: "POST", body: JSON.stringify({ type, subjectTemplate, bodyTemplate }),
+      }));
+    } catch (e) { setPreview(null); setError(templateErrorText(e)); }
+    finally { setBusy(false); }
+  }
+
+  return { preview, error, busy, run };
+}
+
+function PreviewResult({ preview, error }: { preview: Preview | null; error: string }) {
+  return <>
+    {error && <p className="mt-2 text-sm text-red-700" role="alert">{error}</p>}
+    {preview && <div className="mt-3 rounded-lg border border-stone-200 p-3" aria-label="Previzualizare mesaj">
+      <p className="text-sm font-semibold">Subiect: {preview.subject}</p>
+      <iframe title="Corp previzualizare" sandbox="" srcDoc={preview.bodyHtml}
+        className="mt-2 h-48 w-full rounded border border-stone-200 bg-white" />
+      <p className="mt-1 text-xs text-stone-500">Previzualizare cu valori de exemplu, nu date reale.</p>
+    </div>}
+  </>;
+}
 
 const requiredVariables: Record<string, string[]> = {
   D3_ARRIVAL_INSTRUCTIONS: ["checkInInstructions"],
@@ -82,6 +130,7 @@ function TemplateCard({ template, request, editing, onEdit, onSaved }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const savedPreview = usePreview(request, template.type);
   const label = typeLabels[template.type] ?? template.type;
 
   async function toggle() {
@@ -104,10 +153,13 @@ function TemplateCard({ template, request, editing, onEdit, onSaved }: {
     {error && !editing && <p className="mt-2 text-sm text-red-700" role="alert">{error}</p>}
     {!editing && <div className="mt-2 flex flex-wrap gap-2">
       <button className="button button-secondary" onClick={() => onEdit(true)}>Editează</button>
+      <button className="button button-secondary" disabled={savedPreview.busy}
+        onClick={() => void savedPreview.run(template.subjectTemplate, template.bodyTemplate)}>Previzualizează</button>
       {template.customizable && <button className="button button-secondary" disabled={busy} onClick={() => void toggle()}>
         {template.enabled ? "Dezactivează" : "Activează"}
       </button>}
     </div>}
+    {!editing && <PreviewResult preview={savedPreview.preview} error={savedPreview.error} />}
     {!template.customizable && !editing && <p className="mt-2 text-xs text-stone-500">Salvează o dată o variantă proprie pentru a putea dezactiva șablonul.</p>}
     {template.customizable && !template.enabled && <p className="mt-2 text-xs text-stone-500">Șablonul este dezactivat: la trimitere se folosește șablonul implicit.</p>}
     {editing && <TemplateForm key={`${template.type}-${template.updatedAt ?? "default"}`} template={template}
@@ -123,6 +175,7 @@ function TemplateForm({ template, request, onClose, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const required = requiredVariables[template.type] ?? [];
+  const draftPreview = usePreview(request, template.type);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -148,15 +201,18 @@ function TemplateForm({ template, request, onClose, onSaved }: {
     <div className="text-sm">
       <p className="font-semibold">Variabile permise</p>
       <ul className="mt-1 flex flex-wrap gap-2" aria-label="Variabile permise">
-        {templateVariables.map(([name, description]) => <li key={name} className="rounded bg-stone-100 px-2 py-1" title={description}>
+        {variablesFor(template.type).map(([name, description]) => <li key={name} className="rounded bg-stone-100 px-2 py-1" title={description}>
           <code>{variableTag(name)}</code>
         </li>)}
       </ul>
       {required.length > 0 && <p className="mt-2 text-stone-600">Obligatoriu în corp: {required.map(variableTag).join(", ")}</p>}
     </div>
     {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+    <PreviewResult preview={draftPreview.preview} error={draftPreview.error} />
     <div className="flex gap-2">
       <button className="button" disabled={busy}>Salvează</button>
+      <button type="button" className="button button-secondary" disabled={draftPreview.busy}
+        onClick={() => void draftPreview.run(subject.trim(), body.trim())}>Previzualizează</button>
       <button type="button" className="button button-secondary" onClick={onClose}>Renunță</button>
     </div>
   </form>;
