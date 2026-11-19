@@ -173,7 +173,7 @@ public abstract class DeviceTestSupport extends PostgresTestBase {
                 {"propertySlug":"%s","cabinId":"%s","guestName":"test guest","guestEmail":"%s",
                  "guestCount":2,"checkIn":"%s","checkOut":"%s","paymentMethod":"CASH",
                  "termsVersion":"terms-1","cancellationPolicyVersion":"cancel-1",
-                 "termsAccepted":true,"cancellationPolicyAccepted":true}
+                 "termsAccepted":true,"cancellationPolicyAccepted":true,"privacyAccepted":true}
                 """.formatted(propertySlug, cabinId, email, localCheckIn, localCheckOut);
     }
 

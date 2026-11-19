@@ -97,6 +97,9 @@ smartkey:
     missing-codes-grace: 30m
   scheduling:
     enabled: true
+  privacy:
+    guest-retention-days: ${SMARTKEY_GUEST_RETENTION_DAYS:365}
+    notice-version: ${SMARTKEY_PRIVACY_NOTICE_VERSION:placeholder-1}
   messaging:
     timezone: ${SMARTKEY_MESSAGING_TIMEZONE:UTC}
     instructions-lead: ${SMARTKEY_MESSAGING_INSTRUCTIONS_LEAD:PT48H}

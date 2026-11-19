@@ -141,7 +141,7 @@ class RateLimitIntegrationTest extends PostgresTestBase {
                 {"propertySlug":"missing-rate-test-property","cabinId":"%s","guestName":"Guest",
                  "guestEmail":"guest@example.com","guestCount":1,"checkIn":"%s","checkOut":"%s",
                  "paymentMethod":"CASH","termsVersion":"terms-1","cancellationPolicyVersion":"cancel-1",
-                 "termsAccepted":true,"cancellationPolicyAccepted":true}
+                 "termsAccepted":true,"cancellationPolicyAccepted":true,"privacyAccepted":true}
                 """.formatted(cabinId, checkIn, checkOut);
     }
 }

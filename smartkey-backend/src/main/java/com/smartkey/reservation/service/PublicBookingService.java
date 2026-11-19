@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.cabin.domain.CabinRepository;
 import com.smartkey.property.domain.PropertyRepository;
+import com.smartkey.privacy.PrivacyProperties;
 import com.smartkey.property.domain.PropertyPaymentOptionRepository;
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationSource;
@@ -26,15 +27,18 @@ public class PublicBookingService {
     private final CabinRepository cabins;
     private final ReservationService reservations;
     private final GuestLinkGateway guestLinks;
+    private final PrivacyProperties privacy;
     private final Clock clock;
 
     public PublicBookingService(PropertyRepository properties, PropertyPaymentOptionRepository paymentOptions,
-                                CabinRepository cabins, ReservationService reservations, GuestLinkGateway guestLinks, Clock clock) {
+                                CabinRepository cabins, ReservationService reservations, GuestLinkGateway guestLinks,
+                                PrivacyProperties privacy, Clock clock) {
         this.properties = properties;
         this.paymentOptions = paymentOptions;
         this.cabins = cabins;
         this.reservations = reservations;
         this.guestLinks = guestLinks;
+        this.privacy = privacy;
         this.clock = clock;
     }
 
@@ -69,7 +73,8 @@ public class PublicBookingService {
                 request.estimatedArrivalTime(), clean(request.guestNotes()), acceptedAt,
                 property.getTermsVersion(), property.getTermsText(), property.getCancellationPolicyVersion(),
                 property.getCancellationPolicy(), property.isGuestCancellationEnabled(),
-                property.getCancellationDeadlineHours(), request.paymentMethod(), payment.getInstructions());
+                property.getCancellationDeadlineHours(), request.paymentMethod(), payment.getInstructions(),
+                privacy.noticeVersion());
         Reservation created = reservations.create(command, idempotencyKey,
                 "public:" + request.guestEmail().trim().toLowerCase(Locale.ROOT));
         //same url on an idempotent replay, no link for a reservation that is no longer open

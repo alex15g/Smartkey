@@ -65,17 +65,29 @@ describe("public guest components", () => {
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "guest@example.com" } });
     fireEvent.click(screen.getByLabelText("Accept termenii sejurului."));
     fireEvent.click(screen.getByLabelText("Accept politica de anulare."));
+    fireEvent.click(screen.getByLabelText("Accept notificarea de confidențialitate."));
     fireEvent.click(screen.getByRole("button", { name: "Trimite cererea de rezervare" }));
     await waitFor(() => expect(mocks.createReservation).toHaveBeenCalled());
     expect(mocks.createReservation.mock.calls[0][0]).toMatchObject({
       propertySlug: property.slug, cabinId: cabin.id, termsVersion: "terms-2",
       cancellationPolicyVersion: "cancel-3", paymentMethod: "CASH", termsAccepted: true,
-      cancellationPolicyAccepted: true,
+      cancellationPolicyAccepted: true, privacyAccepted: true,
     });
     expect(await screen.findByRole("status")).toHaveTextContent("PENDING");
     expect(screen.getByRole("link", { name: "Vezi cererea de rezervare" })).toHaveAttribute("href", "http://localhost:3000/reservations/opaque-token");
     expect(mocks.createReservation.mock.calls[0][1]).toBe("reservation-key-1");
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it("does not submit without the privacy notice acceptance", async () => {
+    render(<ReservationForm property={property} cabin={cabin} initialCheckIn="2027-06-01" initialCheckOut="2027-06-03" />);
+    fireEvent.change(screen.getByLabelText("Nume complet"), { target: { value: "Guest Example" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "guest@example.com" } });
+    fireEvent.click(screen.getByLabelText("Accept termenii sejurului."));
+    fireEvent.click(screen.getByLabelText("Accept politica de anulare."));
+    expect(screen.getByRole("link", { name: "notificarea de confidențialitate" })).toHaveAttribute("href", "/confidentialitate");
+    fireEvent.click(screen.getByRole("button", { name: "Trimite cererea de rezervare" }));
+    expect(mocks.createReservation).not.toHaveBeenCalled();
   });
 
   it("shows no guest link when the response has none or an unsafe one", async () => {
@@ -85,6 +97,7 @@ describe("public guest components", () => {
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "guest@example.com" } });
     fireEvent.click(screen.getByLabelText("Accept termenii sejurului."));
     fireEvent.click(screen.getByLabelText("Accept politica de anulare."));
+    fireEvent.click(screen.getByLabelText("Accept notificarea de confidențialitate."));
     fireEvent.click(screen.getByRole("button", { name: "Trimite cererea de rezervare" }));
     await screen.findByRole("status");
     expect(screen.queryByRole("link", { name: "Vezi cererea de rezervare" })).toBeNull();
@@ -98,6 +111,7 @@ describe("public guest components", () => {
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "guest@example.com" } });
     fireEvent.click(screen.getByLabelText("Accept termenii sejurului."));
     fireEvent.click(screen.getByLabelText("Accept politica de anulare."));
+    fireEvent.click(screen.getByLabelText("Accept notificarea de confidențialitate."));
 
     fireEvent.click(screen.getByRole("button", { name: "Trimite cererea de rezervare" }));
     await screen.findByRole("alert");
@@ -120,6 +134,7 @@ describe("public guest components", () => {
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "guest@example.com" } });
     fireEvent.click(screen.getByLabelText("Accept termenii sejurului."));
     fireEvent.click(screen.getByLabelText("Accept politica de anulare."));
+    fireEvent.click(screen.getByLabelText("Accept notificarea de confidențialitate."));
 
     fireEvent.click(screen.getByRole("button", { name: "Trimite cererea de rezervare" }));
     await screen.findByRole("alert");

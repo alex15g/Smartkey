@@ -143,7 +143,7 @@ class ReservationControllerIntegrationTest extends PostgresTestBase {
                 {"propertySlug":"%s","cabinId":"%s","guestName":"ion popescu","guestEmail":"ion@example.com",
                  "guestCount":2,"checkIn":"%s","checkOut":"%s","paymentMethod":"CASH",
                  "termsVersion":"terms-1","cancellationPolicyVersion":"cancel-1",
-                 "termsAccepted":true,"cancellationPolicyAccepted":true}
+                 "termsAccepted":true,"cancellationPolicyAccepted":true,"privacyAccepted":true}
                 """.formatted(slug, cabinId, in, out);
     }
 

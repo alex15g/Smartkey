@@ -704,7 +704,7 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
                 {"propertySlug":"%s","cabinId":"%s","guestName":"guest example",
                  "guestEmail":"guest-%s@example.test","guestCount":2,"checkIn":"%s","checkOut":"%s",
                  "paymentMethod":"CASH","termsVersion":"terms-1","cancellationPolicyVersion":"cancel-1",
-                 "termsAccepted":true,"cancellationPolicyAccepted":true}
+                 "termsAccepted":true,"cancellationPolicyAccepted":true,"privacyAccepted":true}
                 """.formatted(slug, cabinId, UUID.randomUUID(), localCheckIn, localCheckOut);
     }
 

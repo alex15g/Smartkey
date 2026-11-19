@@ -27,6 +27,7 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
   const [paymentMethod, setPaymentMethod] = useState(property.paymentMethods[0]?.method ?? "CASH");
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [acceptedPolicy, setAcceptedPolicy] = useState(false);
+  const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
   const [quoted, setQuoted] = useState<{ key: string; quote: PriceQuote } | null>(null);
   const [quoteError, setQuoteError] = useState("");
   const [error, setError] = useState("");
@@ -64,8 +65,8 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
     setError("");
     setResult("");
     setGuestUrl("");
-    if (!acceptedTerms || !acceptedPolicy) {
-      setError("Trebuie să accepți termenii și politica de anulare.");
+    if (!acceptedTerms || !acceptedPolicy || !acceptedPrivacy) {
+      setError("Trebuie să accepți termenii, politica de anulare și notificarea de confidențialitate.");
       return;
     }
     if (!datesValid || Number(guests) > cabin.capacity) {
@@ -89,6 +90,7 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
         cancellationPolicyVersion: property.cancellationPolicyVersion,
         termsAccepted: true,
         cancellationPolicyAccepted: true,
+        privacyAccepted: true,
       };
       const idempotencyKey = await getReservationIdempotencyKey(cabin.id, payload);
       const response = await createReservation(payload, idempotencyKey);
@@ -140,6 +142,9 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
       </div>
       <div className="notice text-sm leading-6"><h3 className="font-bold">Politica de anulare ({property.cancellationPolicyVersion})</h3><p className="mt-1 whitespace-pre-wrap">{property.cancellationPolicy}</p>
         <label className="mt-3 flex items-start gap-3"><input type="checkbox" checked={acceptedPolicy} onChange={(event) => setAcceptedPolicy(event.target.checked)} required /><span>Accept politica de anulare.</span></label>
+      </div>
+      <div className="notice text-sm leading-6"><h3 className="font-bold">Datele tale personale</h3><p className="mt-1">Folosim numele și emailul tău doar pentru această rezervare, iar după perioada de păstrare sunt anonimizate.</p>
+        <label className="mt-3 flex items-start gap-3"><input type="checkbox" checked={acceptedPrivacy} onChange={(event) => setAcceptedPrivacy(event.target.checked)} required /><span>Accept <a className="underline" href="/confidentialitate" target="_blank" rel="noreferrer">notificarea de confidențialitate</a>.</span></label>
       </div>
       {error && <p className="error" role="alert">{error}</p>}{result && <p className="notice" role="status">{result}</p>}
       {guestUrl && <div className="notice text-sm leading-6"><p>Poți urmări cererea oricând pe pagina ei. Păstrează adresa privată; o primești și pe email.</p>

@@ -28,7 +28,11 @@ public record PublicReservationRequest(
         @NotBlank @Size(max = 80) String termsVersion,
         @NotBlank @Size(max = 80) String cancellationPolicyVersion,
         boolean termsAccepted,
-        boolean cancellationPolicyAccepted) {
+        boolean cancellationPolicyAccepted,
+        boolean privacyAccepted) {
+
+    @AssertTrue(message = "privacy notice must be accepted")
+    public boolean isPrivacyAccepted() { return privacyAccepted; }
 
     @AssertTrue(message = "terms must be accepted")
     public boolean isTermsAccepted() { return termsAccepted; }

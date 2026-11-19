@@ -21,6 +21,9 @@ import jakarta.persistence.Version;
 @Table(name = "reservations")
 public class Reservation {
 
+    public static final String ANONYMIZED_NAME = "Anonimizat";
+    public static final String ANONYMIZED_EMAIL = "anonymized@invalid";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
@@ -123,6 +126,15 @@ public class Reservation {
 
     @Column(name = "owner_note", length = 2000)
     private String ownerNote;
+
+    @Column(name = "privacy_accepted_at")
+    private Instant privacyAcceptedAt;
+
+    @Column(name = "privacy_notice_version", length = 80)
+    private String privacyNoticeVersion;
+
+    @Column(name = "anonymized_at")
+    private Instant anonymizedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -267,6 +279,24 @@ public class Reservation {
         this.priceManuallySet = true;
     }
 
+    public void recordPrivacyConsent(Instant acceptedAt, String noticeVersion) {
+        this.privacyAcceptedAt = acceptedAt;
+        this.privacyNoticeVersion = noticeVersion;
+    }
+
+    //only finished reservations lose their guest data, money and dates stay for the reports
+    public void anonymize(Instant now) {
+        if (status != ReservationStatus.CHECKED_OUT && status != ReservationStatus.CANCELLED
+                && status != ReservationStatus.REJECTED) {
+            throw new BusinessRuleException("only finished reservations can be anonymized");
+        }
+        this.guestName = ANONYMIZED_NAME;
+        this.guestEmail = ANONYMIZED_EMAIL;
+        this.guestNotes = null;
+        this.ownerNote = null;
+        this.anonymizedAt = now;
+    }
+
     public void applyPublicBookingDetails(LocalTime estimatedArrivalTime, String guestNotes, Instant acceptedAt,
                                          String termsVersion, String termsSnapshot, String cancellationVersion,
                                          String cancellationSnapshot, boolean guestCancellationEnabled,
@@ -287,6 +317,10 @@ public class Reservation {
     }
 
     public String getPublicPaymentStatus() { return paymentStatus; }
+    public Instant getPrivacyAcceptedAt() { return privacyAcceptedAt; }
+    public String getPrivacyNoticeVersion() { return privacyNoticeVersion; }
+    public Instant getAnonymizedAt() { return anonymizedAt; }
+    public boolean isAnonymized() { return anonymizedAt != null; }
     public BigDecimal getDepositAmount() { return depositAmount; }
     public BigDecimal getCancellationPenaltyAmount() { return cancellationPenaltyAmount; }
     public String getCancellationPenaltyNote() { return cancellationPenaltyNote; }

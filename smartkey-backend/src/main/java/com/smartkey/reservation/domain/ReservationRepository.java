@@ -37,6 +37,25 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
     Optional<UUID> findCabinIdByOwnedReservation(@Param("reservationId") UUID reservationId,
                                                  @Param("ownerId") UUID ownerId);
 
+    //finished reservations whose guest data passed the retention period, oldest first
+    @Query(value = """
+            select r.id from reservations r
+            where r.anonymized_at is null
+              and r.status in ('CHECKED_OUT', 'CANCELLED', 'REJECTED')
+              and r.check_out_at < :threshold
+            order by r.check_out_at
+            limit :batchSize
+            """, nativeQuery = true)
+    List<UUID> findDueForAnonymization(@Param("threshold") Instant threshold, @Param("batchSize") int batchSize);
+
+    @Query(value = """
+            select p.owner_id from reservations r
+            join cabins c on c.id = r.cabin_id
+            join properties p on p.id = c.property_id
+            where r.id = :reservationId
+            """, nativeQuery = true)
+    Optional<UUID> findOwnerIdByReservation(@Param("reservationId") UUID reservationId);
+
     @Query("""
             select count(r) from Reservation r
             where r.cabinId = :cabinId

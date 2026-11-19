@@ -137,6 +137,9 @@ public class ReservationService implements ReservationGateway {
                     command.cancellationVersion(), command.cancellationSnapshot(), command.guestCancellationEnabled(),
                     command.cancellationDeadlineHours(), command.paymentMethod(),
                     command.paymentInstructionsSnapshot());
+            if (command.privacyNoticeVersion() != null) {
+                reservation.recordPrivacyConsent(command.termsAcceptedAt(), command.privacyNoticeVersion());
+            }
         }
         //price is skipped when the cabin has no pricing yet
         pricing.quote(cabin.id(), command.checkIn(), command.checkOut(), command.guestCount())
@@ -155,7 +158,7 @@ public class ReservationService implements ReservationGateway {
                 command.estimatedArrivalTime(), command.guestNotes(), null, command.termsVersion(),
                 command.termsSnapshot(), command.cancellationVersion(), command.cancellationSnapshot(),
                 command.guestCancellationEnabled(), command.cancellationDeadlineHours(), command.paymentMethod(),
-                command.paymentInstructionsSnapshot());
+                command.paymentInstructionsSnapshot(), command.privacyNoticeVersion());
     }
 
     // Legacy service methods remain for existing Step 1 tests and internal workflows.

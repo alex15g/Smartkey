@@ -30,6 +30,7 @@ test("public visitor searches, quotes, requests a reservation, and views the gue
   await page.getByLabel("Email").fill("guest@example.test");
   await page.getByLabel("Accept termenii sejurului.").check();
   await page.getByLabel("Accept politica de anulare.").check();
+  await page.getByLabel("Accept notificarea de confidențialitate.").check();
   await page.getByRole("button", { name: "Trimite cererea de rezervare" }).click();
   await expect(page.getByRole("status")).toContainText("PENDING");
   await page.getByRole("link", { name: "Vezi cererea de rezervare" }).click();
@@ -87,6 +88,7 @@ test("reservation retry after an uncertain response reuses the key across reload
   await page.getByLabel("Email").fill("retry-e2e@example.test");
   await page.getByLabel("Accept termenii sejurului.").check();
   await page.getByLabel("Accept politica de anulare.").check();
+  await page.getByLabel("Accept notificarea de confidențialitate.").check();
   await page.getByRole("button", { name: "Trimite cererea de rezervare" }).click();
   await expect(page.locator("p.error")).toContainText("temporary response failure");
 
@@ -99,6 +101,7 @@ test("reservation retry after an uncertain response reuses the key across reload
   await page.getByLabel("Email").fill("retry-e2e@example.test");
   await page.getByLabel("Accept termenii sejurului.").check();
   await page.getByLabel("Accept politica de anulare.").check();
+  await page.getByLabel("Accept notificarea de confidențialitate.").check();
   await page.getByRole("button", { name: "Trimite cererea de rezervare" }).click();
   await expect(page.getByRole("status")).toContainText("PENDING");
 

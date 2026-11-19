@@ -145,6 +145,14 @@ Staff roles do not grant access to owner routes, pricing, payments, expenses, re
 | GET/POST | `/api/staff/incidents` | Staff report an incident for a cabin with an active `CLEANING` grant (404 otherwise) and list the incidents they reported there; the staff view has no contact and no status change. A staff report creates the owner notification `INCIDENT_REPORTED` (email through the outbox). |
 | GET/POST/PUT/DELETE | `/api/trade-contacts[/{id}]` | Owner directory of tradespeople: `{name, trade, phone?, email?, notes?}`. `DELETE` only deactivates (`active=false`) so history stays readable; an inactive contact cannot be assigned. Staff get 403. Audit `TRADE_CONTACT_CREATED/UPDATED/DEACTIVATED` (no phone or email). |
 
+## Guest data anonymization (S-3)
+
+`POST /api/reservations/{id}/anonymize` (owner only, no body) removes the guest data of a finished reservation (`CHECKED_OUT`, `CANCELLED` or `REJECTED`) at once, without waiting for the retention period. It returns `200` with the reservation (`guestName` `Anonimizat`, `guestEmail` `anonymized@invalid`, `anonymized` `true`), `404` for an unknown or foreign reservation, `422` for an active reservation (`PENDING`, `CONFIRMED`, `CHECKED_IN`, `OVERDUE`). A second call changes nothing and writes no second audit entry.
+
+Scrubbed: guest name and email, guest notes, owner note, stay-time request notes, guest message recipients and unsent payloads, the guest link, the guest name in owner notification texts. Kept: dates, cabin, status, prices, payments, refunds, penalty, decision reason, consent proof, audit log. Audit action `RESERVATION_ANONYMIZED`, detail `trigger=OWNER` or `trigger=RETENTION`.
+
+A daily job (03:30 server time, only when `smartkey.scheduling.enabled`) does the same for finished reservations whose `check_out_at` is older than `smartkey.privacy.guest-retention-days` (default 365, placeholder until the legal review DEC-11).
+
 ## Public property and booking APIs
 
 Public reads are available without authentication. Public writes require explicit terms and cancellation-policy acceptance and use the property's configured offline payment methods.
@@ -168,7 +176,7 @@ Public reads are available without authentication. Public writes require explici
 | PUT | `/api/cabins/{cabinId}/images/order` | Update the complete ordered photo ID list. |
 | DELETE | `/api/cabins/{cabinId}/images/{photoId}` | Delete an image owned by the current property. |
 
-`POST /api/reservations` accepts the same `PublicReservationRequest` as the property-scoped endpoint: `propertySlug`, `cabinId`, guest name/email/count, check-in/out instants, optional estimated arrival/notes, `paymentMethod`, current `termsVersion`, current `cancellationPolicyVersion`, and both acceptance booleans set to true. The route slug and body slug must match when both are supplied. The request is rate-limited and supports `Idempotency-Key`; the created reservation is `PENDING`. Prices are calculated by the existing backend engine and overlap protection remains transactional.
+`POST /api/reservations` accepts the same `PublicReservationRequest` as the property-scoped endpoint: `propertySlug`, `cabinId`, guest name/email/count, check-in/out instants, optional estimated arrival/notes, `paymentMethod`, current `termsVersion`, current `cancellationPolicyVersion`, and the three acceptance booleans (`termsAccepted`, `cancellationPolicyAccepted`, `privacyAccepted`) set to true. A missing or false `privacyAccepted` returns `400`; the consent time and the privacy notice version (`smartkey.privacy.notice-version`) are stored on the reservation. The route slug and body slug must match when both are supplied. The request is rate-limited and supports `Idempotency-Key`; the created reservation is `PENDING`. Prices are calculated by the existing backend engine and overlap protection remains transactional.
 
 Public availability/search use PostgreSQL reservation statuses that block dates (`PENDING`, `CONFIRMED`, `CHECKED_IN`, `OVERDUE`); `CANCELLED` and `CHECKED_OUT` do not block. Date search uses the property timezone and configured check-in/check-out times. A search result is not a booking guarantee: the create endpoint locks the cabin and rechecks overlap.
 

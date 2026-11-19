@@ -41,6 +41,8 @@ Scheduling controls:
 - `SMARTKEY_MESSAGING_MAX_ATTEMPTS` (default `5`)
 - `SMARTKEY_MESSAGING_PAYMENT_REMINDER_LEAD` (default `P3D`)
 - `SMARTKEY_GUEST_LINK_RETENTION` (default `P7D`)
+- `SMARTKEY_GUEST_RETENTION_DAYS` (default `365`, placeholder until the legal review): days after check-out before a finished reservation is anonymized
+- `SMARTKEY_PRIVACY_NOTICE_VERSION` (default `placeholder-1`): stored with the guest consent
 - `SMARTKEY_PUBLIC_BASE_URL` (default `http://localhost:3000`)
 
 ## PIN and guest-link protection
@@ -50,6 +52,10 @@ The database stores access-code HMACs as the source of truth. For delivery, the 
 The worker decrypts only when it is ready to call the sender. It clears the encrypted email after SMTP acceptance, cancellation, permanent failure, or expiry. An opaque guest-link token is generated randomly; only its SHA-256 hash is used for lookup and its encrypted copy is retained so scheduled emails can reuse the same link. The public endpoint returns limited reservation information, no access PINs, and no cacheable response. The guest token is revoked on reservation cancellation or update and encrypted token material is cleared on expiry.
 
 The implementation has one active encryption key and no keyring. Rotation therefore requires an operational drain/cancel-and-regenerate procedure for pending encrypted messages and guest links. Changing the key ID without decryptable old-key support makes existing ciphertext unreadable; processing fails closed and clears the payload rather than sending corrupted or unprotected content. The key must be backed up and delivered through the deployment secret manager. Losing it can make pending messages unrecoverable.
+
+## Guest data retention (S-3)
+
+When a reservation is anonymized (daily job after the retention period, or the owner action), unsent messages are cancelled with their encrypted payload cleared, the guest link is revoked and its ciphertext cleared, and `guest_messages.recipient_email` becomes `anonymized@invalid`. Message rows, types, statuses and timestamps stay for the delivery history. Only finished reservations (`CHECKED_OUT`, `CANCELLED`, `REJECTED`) are anonymized, so a manual anonymization right after check-out also cancels a not yet sent post-stay message.
 
 ## Templates and owner API
 
