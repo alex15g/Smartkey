@@ -2,19 +2,37 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SearchForm } from "@/components/public/SearchForm";
-import { serverGet } from "@/lib/api/client";
+import type { Metadata } from "next";
+import { getPublicCabins, getPublicProperty } from "@/lib/api/public-data";
 import type { PublicCabin, PublicProperty } from "@/lib/api/types";
+import { getTranslator } from "@/lib/i18n/server";
+import { metaDescription } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const { t } = await getTranslator();
+  try {
+    const property = await getPublicProperty(slug);
+    const description = metaDescription(property.description) || t("meta.property.fallback", { location: property.location });
+    const path = `/p/${encodeURIComponent(slug)}`;
+    return { title: property.name, description, alternates: { canonical: path },
+      openGraph: { title: property.name, description, url: path, type: "website" } };
+  } catch {
+    return { title: t("meta.notFound"), robots: { index: false, follow: false } };
+  }
+}
+
 export default async function PropertyPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
+  const { t } = await getTranslator();
   let property: PublicProperty;
   let cabins: PublicCabin[];
   try {
     [property, cabins] = await Promise.all([
-      serverGet<PublicProperty>(`/public/properties/${encodeURIComponent(slug)}`),
-      serverGet<PublicCabin[]>(`/public/properties/${encodeURIComponent(slug)}/cabins`),
+      getPublicProperty(slug),
+      getPublicCabins(slug),
     ]);
   } catch {
     notFound();
@@ -24,31 +42,31 @@ export default async function PropertyPage({ params }: { params: Promise<{ slug:
   return <main>
     <section className="bg-emerald-950 py-16 text-white md:py-24">
       <div className="container grid gap-10 lg:grid-cols-[1fr_.8fr] lg:items-center">
-        <div><p className="eyebrow text-emerald-200">Sejur în {property.location}</p><h1 className="mt-4 text-4xl font-bold md:text-6xl">{property.name}</h1>
+        <div><p className="eyebrow text-emerald-200">{t("property.stayIn", { location: property.location })}</p><h1 className="mt-4 text-4xl font-bold md:text-6xl">{property.name}</h1>
           <p className="mt-5 max-w-2xl whitespace-pre-wrap text-lg leading-8 text-emerald-50/85">{property.description}</p>
           <a className="mt-3 inline-flex text-sm text-emerald-100 underline underline-offset-4" target="_blank" rel="noreferrer"
-            href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(property.location)}`}>Deschide locația pe hartă</a>
-          <Link className="mt-3 inline-flex text-sm text-emerald-100 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}/contact`}>Contact și întrebări frecvente</Link>
-          <p className="mt-5 text-emerald-100">Check-in {property.checkInTime} · Check-out {property.checkOutTime} · {property.timezone}</p>
+            href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(property.location)}`}>{t("property.openMap")}</a>
+          <Link className="mt-3 inline-flex text-sm text-emerald-100 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}/contact`}>{t("property.contactLink")}</Link>
+          <p className="mt-5 text-emerald-100">{t("property.times", { checkIn: property.checkInTime, checkOut: property.checkOutTime, timezone: property.timezone })}</p>
           <div className="mt-7 flex flex-wrap gap-4 text-sm">{property.publicEmail && <a className="underline underline-offset-4" href={`mailto:${property.publicEmail}`}>{property.publicEmail}</a>}{property.publicPhone && <a className="underline underline-offset-4" href={`tel:${property.publicPhone}`}>{property.publicPhone}</a>}</div>
         </div>
-        <div className="rounded-3xl bg-white p-6 text-stone-900 shadow-xl md:p-8"><p className="mb-5 text-lg font-bold">Găsește sejurul potrivit</p><SearchForm slug={slug} /></div>
+        <div className="rounded-3xl bg-white p-6 text-stone-900 shadow-xl md:p-8"><p className="mb-5 text-lg font-bold">{t("property.findStay")}</p><SearchForm slug={slug} /></div>
       </div>
     </section>
     <section className="container py-16">
-      <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">Locuri de cazare</p><h2 className="mt-2 text-3xl font-bold text-emerald-950">Cabane recomandate</h2></div><Link className="font-bold text-emerald-900 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}/search`}>Vezi disponibilitatea</Link></div>
+      <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">{t("property.places")}</p><h2 className="mt-2 text-3xl font-bold text-emerald-950">{t("property.featured")}</h2></div><Link className="font-bold text-emerald-900 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}/search`}>{t("property.availability")}</Link></div>
       {featured.length ? <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">{featured.map((cabin) => {
         const photo = cabin.photos[0]?.url;
         return <article key={cabin.id} className="card">
           <Link href={`/p/${encodeURIComponent(slug)}/cabins/${encodeURIComponent(cabin.id)}`} className="relative block aspect-[4/3] bg-stone-200">
-            {photo ? <Image src={photo} alt={cabin.name} fill unoptimized className="object-cover" /> : <span className="flex h-full items-center justify-center text-stone-500">Fotografie indisponibilă</span>}
+            {photo ? <Image src={photo} alt={cabin.name} fill unoptimized className="object-cover" /> : <span className="flex h-full items-center justify-center text-stone-500">{t("cabin.photoUnavailable")}</span>}
           </Link>
-          <div className="p-5"><h3 className="text-xl font-bold text-emerald-950">{cabin.name}</h3><p className="mt-2 line-clamp-2 text-sm leading-6 text-stone-600">{cabin.description}</p><p className="mt-3 text-sm">Până la {cabin.capacity} oaspeți</p></div>
+          <div className="p-5"><h3 className="text-xl font-bold text-emerald-950">{cabin.name}</h3><p className="mt-2 line-clamp-2 text-sm leading-6 text-stone-600">{cabin.description}</p><p className="mt-3 text-sm">{t("cabin.upTo", { count: cabin.capacity })}</p></div>
         </article>;
-      })}</div> : <div className="notice mt-8">Nu sunt cabane recomandate momentan. Consultă din nou pagina mai târziu.</div>}
+      })}</div> : <div className="notice mt-8">{t("property.noFeatured")}</div>}
     </section>
-    <section className="container pb-16"><div className="rounded-3xl bg-white p-7 md:p-10"><h2 className="text-2xl font-bold text-emerald-950">Informații pentru rezervare</h2><div className="mt-5 grid gap-8 md:grid-cols-2"><div><h3 className="font-bold">Termeni · {property.termsVersion}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{property.termsText}</p></div><div><h3 className="font-bold">Anulare · {property.cancellationPolicyVersion}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{property.cancellationPolicy}</p></div></div>
-        {property.paymentMethods.length > 0 && <div className="mt-7"><h3 className="font-bold">Metode de plată offline</h3><ul className="mt-2 grid gap-3 sm:grid-cols-2">{property.paymentMethods.map((method) => <li key={method.method} className="rounded-xl bg-stone-50 p-4 text-sm"><strong>{method.method}</strong><p className="mt-1 whitespace-pre-wrap text-stone-600">{method.instructions}</p></li>)}</ul><p className="mt-3 text-xs text-stone-500">Trimiterea unei cereri nu confirmă efectuarea plății.</p></div>}
+    <section className="container pb-16"><div className="rounded-3xl bg-white p-7 md:p-10"><h2 className="text-2xl font-bold text-emerald-950">{t("property.bookingInfo")}</h2><div className="mt-5 grid gap-8 md:grid-cols-2"><div><h3 className="font-bold">{t("property.terms", { version: property.termsVersion })}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{property.termsText}</p></div><div><h3 className="font-bold">{t("property.cancellation", { version: property.cancellationPolicyVersion })}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{property.cancellationPolicy}</p></div></div>
+        {property.paymentMethods.length > 0 && <div className="mt-7"><h3 className="font-bold">{t("property.paymentMethods")}</h3><ul className="mt-2 grid gap-3 sm:grid-cols-2">{property.paymentMethods.map((method) => <li key={method.method} className="rounded-xl bg-stone-50 p-4 text-sm"><strong>{method.method}</strong><p className="mt-1 whitespace-pre-wrap text-stone-600">{method.instructions}</p></li>)}</ul><p className="mt-3 text-xs text-stone-500">{t("property.paymentNote")}</p></div>}
       </div></section>
   </main>;
 }

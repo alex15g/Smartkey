@@ -1,11 +1,7 @@
-export const paymentStatusLabels: Record<string, string> = {
-  NOT_RECORDED: "Neplătit",
-  PENDING: "În așteptare",
-  PARTIAL: "Plătit parțial",
-  DEPOSIT_PAID: "Avans plătit",
-  PAID: "Achitat",
-};
+import { DEFAULT_LOCALE, hasMessage, translate, type Locale } from "./i18n";
 
-export function paymentStatusLabel(status: string) {
-  return paymentStatusLabels[status] ?? status;
+//unknown statuses are shown as they come from the api
+export function paymentStatusLabel(status: string, locale: Locale = DEFAULT_LOCALE) {
+  const key = `payStatus.${status}`;
+  return hasMessage(key) ? translate(locale, key) : status;
 }

@@ -134,3 +134,40 @@ test("guest reservation page offers cancellation only when the API permits it", 
   await page.getByRole("button", { name: "Anulează rezervarea" }).click();
   await expect(page.getByRole("status")).toHaveText("Rezervarea a fost anulată.");
 });
+
+test("visitor switches the site to English and back to Romanian", async ({ page }) => {
+  await page.goto("/p/pensiunea-codru");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ro");
+  await page.getByRole("button", { name: "EN", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Search availability" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await page.goto("/reservations/e2e-token");
+  await expect(page.getByRole("heading", { name: "Welcome, Guest E2E" })).toBeVisible();
+  await page.getByRole("button", { name: "RO", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Bun venit, Guest E2E" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ro");
+});
+
+test("robots.txt blocks the private routes and sitemap.xml lists the public pages", async ({ request }) => {
+  const robots = await (await request.get("/robots.txt")).text();
+  for (const path of ["/owner", "/staff", "/reservations", "/cleaning", "/api", "/auth", "/login", "/team"]) {
+    expect(robots).toContain(`Disallow: ${path}`);
+  }
+  expect(robots).toContain("Sitemap: ");
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  expect(sitemap).toContain("/p/pensiunea-codru</loc>");
+  expect(sitemap).toContain("/p/pensiunea-codru/contact</loc>");
+  expect(sitemap).toMatch(/\/p\/pensiunea-codru\/cabins\/[0-9a-f-]{36}<\/loc>/);
+  expect(sitemap).not.toMatch(/\/(owner|staff|reservations|cleaning|login)/);
+});
+
+test("public pages are indexable and private pages are not", async ({ page }) => {
+  await page.goto("/p/pensiunea-codru");
+  await expect(page).toHaveTitle(/Pensiunea Codru/);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/p\/pensiunea-codru$/);
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+  await page.goto("/login");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  await page.goto("/reservations/e2e-token");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+});

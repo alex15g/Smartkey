@@ -1,3 +1,5 @@
+import { DEFAULT_LOCALE, intlLocale, type Locale } from "./i18n";
+
 export function validSearchDates(checkIn: string, checkOut: string, guests: number): boolean {
   return Boolean(checkIn && checkOut && checkOut > checkIn && Number.isInteger(guests) && guests > 0);
 }
@@ -24,6 +26,6 @@ export function localDateTimeToIso(date: string, time: string, timeZone: string)
   return new Date(result).toISOString();
 }
 
-export function formatStayDate(value: string, timeZone: string): string {
-  return new Intl.DateTimeFormat("ro-RO", { dateStyle: "medium", timeZone }).format(new Date(value));
+export function formatStayDate(value: string, timeZone: string, locale: Locale = DEFAULT_LOCALE): string {
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeZone }).format(new Date(value));
 }

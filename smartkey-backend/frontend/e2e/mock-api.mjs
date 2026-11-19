@@ -109,6 +109,7 @@ createServer(async (request, response) => {
     response.writeHead(204);
     return response.end();
   }
+  if (url.pathname === "/api/public/properties") return send(response, 200, [{ slug: "pensiunea-codru", updatedAt: "2026-11-19T10:00:00Z" }]);
   if (url.pathname === "/api/public/properties/pensiunea-codru") return send(response, 200, property);
   if (url.pathname === "/api/public/properties/pensiunea-codru/cabins") return send(response, 200, [cabin]);
   if (url.pathname === `/api/public/properties/pensiunea-codru/cabins/${cabinId}`) return send(response, 200, cabin);

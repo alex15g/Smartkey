@@ -1,3 +1,4 @@
+import { browserLocale, translate } from "../i18n";
 import type { Availability, GuestCheckIn, GuestReservation, GuestStayTimeRequest, PriceQuote, PublicCabin, PublicProperty, ReservationCreated } from "./types";
 
 export class ApiError extends Error {
@@ -13,7 +14,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init?.headers,
   } });
   if (!response.ok) {
-    let message = "Cererea nu a putut fi procesată.";
+    let message = translate(browserLocale(), "api.failed");
     try {
       const body = await response.json() as { detail?: string; message?: string };
       message = body.detail ?? body.message ?? message;
