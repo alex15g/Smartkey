@@ -4,17 +4,21 @@ import { useMemo, useState, type FormEvent } from "react";
 import { createReservation, getQuote } from "@/lib/api/client";
 import type { PriceQuote, PublicCabin, PublicProperty } from "@/lib/api/types";
 import { localDateTimeToIso, validSearchDates } from "@/lib/booking";
+import type { StayRange } from "@/lib/stay-range";
 import { clearReservationIdempotencyKey, getReservationIdempotencyKey } from "@/lib/reservationIdempotency";
 
 function money(value: number, currency: string) {
   return new Intl.NumberFormat("ro-RO", { style: "currency", currency }).format(value);
 }
 
-export function ReservationForm({ property, cabin, initialCheckIn = "", initialCheckOut = "", initialGuests = 2 }: {
+export function ReservationForm({ property, cabin, initialCheckIn = "", initialCheckOut = "", initialGuests = 2, dates, onDatesChange }: {
   property: PublicProperty; cabin: PublicCabin; initialCheckIn?: string; initialCheckOut?: string; initialGuests?: number;
+  dates?: StayRange; onDatesChange?: (range: StayRange) => void;
 }) {
-  const [checkIn, setCheckIn] = useState(initialCheckIn);
-  const [checkOut, setCheckOut] = useState(initialCheckOut);
+  //dates are owned by the parent when it passes them, otherwise by this form
+  const [ownDates, setOwnDates] = useState<StayRange>({ checkIn: initialCheckIn, checkOut: initialCheckOut });
+  const { checkIn, checkOut } = dates ?? ownDates;
+  const changeDates = onDatesChange ?? setOwnDates;
   const [guests, setGuests] = useState(String(initialGuests));
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -23,7 +27,7 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
   const [paymentMethod, setPaymentMethod] = useState(property.paymentMethods[0]?.method ?? "CASH");
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [acceptedPolicy, setAcceptedPolicy] = useState(false);
-  const [quote, setQuote] = useState<PriceQuote | null>(null);
+  const [quoted, setQuoted] = useState<{ key: string; quote: PriceQuote } | null>(null);
   const [quoteError, setQuoteError] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
@@ -32,6 +36,9 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
   const [submitting, setSubmitting] = useState(false);
 
   const datesValid = useMemo(() => validSearchDates(checkIn, checkOut, Number(guests)), [checkIn, checkOut, guests]);
+  //a quote is shown only while the dates and guests are the ones it was calculated for
+  const quoteKey = `${checkIn}|${checkOut}|${guests}`;
+  const quote = quoted?.key === quoteKey ? quoted.quote : null;
 
   async function loadQuote() {
     if (!datesValid) {
@@ -40,11 +47,11 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
     }
     setLoadingQuote(true);
     setQuoteError("");
-    setQuote(null);
+    setQuoted(null);
     try {
       const from = localDateTimeToIso(checkIn, property.checkInTime, property.timezone);
       const to = localDateTimeToIso(checkOut, property.checkOutTime, property.timezone);
-      setQuote(await getQuote(cabin.id, from, to, Number(guests)));
+      setQuoted({ key: quoteKey, quote: await getQuote(cabin.id, from, to, Number(guests)) });
     } catch {
       setQuoteError("Nu am putut calcula tariful. Verifică datele sau încearcă din nou.");
     } finally {
@@ -100,9 +107,9 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
     <p className="eyebrow">Rezervare directă</p><h2 className="mt-2 text-2xl font-bold text-emerald-950">Planifică-ți sejurul</h2>
     <form onSubmit={submit} className="mt-6 grid gap-5">
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="field"><label htmlFor="check-in">Sosire</label><input id="check-in" type="date" value={checkIn} onChange={(event) => { setCheckIn(event.target.value); setQuote(null); }} required /></div>
-        <div className="field"><label htmlFor="check-out">Plecare</label><input id="check-out" type="date" value={checkOut} onChange={(event) => { setCheckOut(event.target.value); setQuote(null); }} required /></div>
-        <div className="field"><label htmlFor="guest-count">Număr oaspeți</label><input id="guest-count" type="number" min="1" max={cabin.capacity} value={guests} onChange={(event) => { setGuests(event.target.value); setQuote(null); }} required /></div>
+        <div className="field"><label htmlFor="check-in">Sosire</label><input id="check-in" type="date" value={checkIn} onChange={(event) => changeDates({ checkIn: event.target.value, checkOut })} required /></div>
+        <div className="field"><label htmlFor="check-out">Plecare</label><input id="check-out" type="date" value={checkOut} onChange={(event) => changeDates({ checkIn, checkOut: event.target.value })} required /></div>
+        <div className="field"><label htmlFor="guest-count">Număr oaspeți</label><input id="guest-count" type="number" min="1" max={cabin.capacity} value={guests} onChange={(event) => setGuests(event.target.value)} required /></div>
         <div className="field"><label htmlFor="arrival-time">Ora estimată de sosire</label><input id="arrival-time" type="time" value={arrivalTime} onChange={(event) => setArrivalTime(event.target.value)} /></div>
       </div>
       <button className="button button-secondary justify-self-start" type="button" onClick={loadQuote} disabled={loadingQuote || !datesValid}>

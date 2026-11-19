@@ -39,6 +39,31 @@ test("public visitor searches, quotes, requests a reservation, and views the gue
   await expect(page.getByText(/\b\d{6}\b/)).toHaveCount(0);
 });
 
+test("cabin page selects a stay in the calendar and shows facility icons and the map link", async ({ page }) => {
+  await page.goto("/p/pensiunea-codru/cabins/8bb06f87-4021-49e5-a7c7-7ed2e83bd52d");
+  await expect(page.locator("svg[data-icon='wifi']")).toBeVisible();
+  await expect(page.locator("svg[data-icon='spa']")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Deschide locația pe hartă" }))
+    .toHaveAttribute("href", "https://www.openstreetmap.org/search?query=Bra%C8%99ov");
+
+  //next month is always in the future, the mock blocks its days 20 and 21
+  await page.getByRole("button", { name: "Luna următoare" }).click();
+  await page.getByRole("button", { name: /^10 [^:]+: disponibil/ }).click();
+  await page.getByRole("button", { name: /^12 [^:]+: disponibil/ }).click();
+  const checkIn = await page.getByLabel("Sosire", { exact: true }).inputValue();
+  const checkOut = await page.getByLabel("Plecare", { exact: true }).inputValue();
+  expect(checkIn).toMatch(/^\d{4}-\d{2}-10$/);
+  expect(checkOut).toMatch(/^\d{4}-\d{2}-12$/);
+  await page.getByRole("button", { name: "Calculează prețul" }).click();
+  await expect(page.getByText(/Estimare pentru 2 nopți/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Resetează selecția" }).click();
+  await page.getByRole("button", { name: /^18 [^:]+: disponibil/ }).click();
+  await page.getByRole("button", { name: /^22 [^:]+: disponibil/ }).click();
+  await expect(page.getByText("Intervalul ales include date indisponibile.")).toBeVisible();
+  await expect(page.getByLabel("Plecare", { exact: true })).toHaveValue("");
+});
+
 test("reservation retry after an uncertain response reuses the key across reloads", async ({ page }) => {
   const reservations = new Map<string, unknown>();
   let firstResponseFailed = false;

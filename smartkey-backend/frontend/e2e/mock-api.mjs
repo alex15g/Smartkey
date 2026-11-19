@@ -9,7 +9,7 @@ const property = { slug: "pensiunea-codru", name: "Pensiunea Codru", description
   paymentMethods: [{ method: "CASH", instructions: "Numerar la sosire" }],
   featuredCabins: [{ id: cabinId, name: "Cabana Test", description: "Cabana E2E", capacity: 4, imageUrl: null }] };
 const cabin = { id: cabinId, propertySlug: property.slug, propertyName: property.name, location: property.location,
-  name: "Cabana Test", description: "Cabana E2E cu date izolate.", capacity: 4, facilities: ["Wi-Fi"],
+  name: "Cabana Test", description: "Cabana E2E cu date izolate.", capacity: 4, facilities: ["Wi-Fi", "Saună"],
   houseRules: "Fără fumat.", timezone: property.timezone, currency: "EUR", checkInTime: "15:00:00",
   checkOutTime: "11:00:00", photos: [] };
 const send = (response, status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); };
@@ -112,7 +112,9 @@ createServer(async (request, response) => {
   if (url.pathname === "/api/public/properties/pensiunea-codru/cabins") return send(response, 200, [cabin]);
   if (url.pathname === `/api/public/properties/pensiunea-codru/cabins/${cabinId}`) return send(response, 200, cabin);
   if (url.pathname.endsWith(`/cabins/${cabinId}/availability`)) return send(response, 200, {
-    cabinId, timezone: cabin.timezone, from: url.searchParams.get("from"), to: url.searchParams.get("to"), unavailablePeriods: [],
+    cabinId, timezone: cabin.timezone, from: url.searchParams.get("from"), to: url.searchParams.get("to"),
+    //days 20 and 21 of the requested month are booked
+    unavailablePeriods: [{ checkIn: `${url.searchParams.get("from").slice(0, 8)}20`, checkOut: `${url.searchParams.get("from").slice(0, 8)}22` }],
   });
   if (url.pathname.endsWith("/search")) return send(response, 200, [cabin]);
   if (url.pathname === `/api/public/cabins/${cabinId}/quote`) return send(response, 200, {
