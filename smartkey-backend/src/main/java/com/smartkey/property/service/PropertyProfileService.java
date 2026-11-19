@@ -1,5 +1,6 @@
 package com.smartkey.property.service;
 
+import java.time.Clock;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -17,6 +18,7 @@ import com.smartkey.cabin.domain.Cabin;
 import com.smartkey.cabin.domain.CabinPhotoRepository;
 import com.smartkey.cabin.domain.CabinRepository;
 import com.smartkey.owner.AuditChanges;
+import com.smartkey.owner.FaqService;
 import com.smartkey.owner.OwnerAuditService;
 import com.smartkey.property.domain.Property;
 import com.smartkey.property.domain.PropertyPaymentOption;
@@ -36,14 +38,19 @@ public class PropertyProfileService {
     private final CabinRepository cabins;
     private final CabinPhotoRepository photos;
     private final OwnerAuditService audit;
+    private final FaqService faq;
+    private final Clock clock;
 
     public PropertyProfileService(PropertyRepository properties, PropertyPaymentOptionRepository paymentOptions,
-                                  CabinRepository cabins, CabinPhotoRepository photos, OwnerAuditService audit) {
+                                  CabinRepository cabins, CabinPhotoRepository photos, OwnerAuditService audit,
+                                  FaqService faq, Clock clock) {
         this.properties = properties;
         this.paymentOptions = paymentOptions;
         this.cabins = cabins;
         this.photos = photos;
         this.audit = audit;
+        this.faq = faq;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -61,7 +68,15 @@ public class PropertyProfileService {
                 property.getLocation(), property.getPublicEmail(), property.getPublicPhone(), property.getCheckInTime(),
                 property.getCheckOutTime(), property.getTimezone(), property.getCurrency(), property.getTermsVersion(),
                 property.getTermsText(), property.getCancellationPolicyVersion(), property.getCancellationPolicy(),
-                property.isGuestCancellationEnabled(), property.getCancellationDeadlineHours(), methods, featured);
+                property.isGuestCancellationEnabled(), property.getCancellationDeadlineHours(), methods, featured,
+                faq.forProperty(property.getId()).stream()
+                        .map(item -> new PublicPropertyView.FaqItem(item.question(), item.answer())).toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<PublicPropertySummary> publicList() {
+        return properties.findAllByPublicVisibleTrueOrderBySlugAsc().stream()
+                .map(property -> new PublicPropertySummary(property.getSlug(), property.getUpdatedAt())).toList();
     }
 
     @Transactional(readOnly = true)
@@ -140,6 +155,7 @@ public class PropertyProfileService {
                 .touched("termsText", property.getTermsText(), request.termsText().trim())
                 .touched("cancellationPolicy", property.getCancellationPolicy(), request.cancellationPolicy().trim());
         property.updateName(request.name().trim());
+        property.touch(clock.instant());
         property.updatePublicProfile(slug, clean(request.description()), request.location().trim(),
                 clean(request.publicEmail()), clean(request.publicPhone()), request.publicVisible(),
                 request.checkInTime(), request.checkOutTime(), request.timezone(), request.currency(),

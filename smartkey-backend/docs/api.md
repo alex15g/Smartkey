@@ -145,6 +145,29 @@ Staff roles do not grant access to owner routes, pricing, payments, expenses, re
 | GET/POST | `/api/staff/incidents` | Staff report an incident for a cabin with an active `CLEANING` grant (404 otherwise) and list the incidents they reported there; the staff view has no contact and no status change. A staff report creates the owner notification `INCIDENT_REPORTED` (email through the outbox). |
 | GET/POST/PUT/DELETE | `/api/trade-contacts[/{id}]` | Owner directory of tradespeople: `{name, trade, phone?, email?, notes?}`. `DELETE` only deactivates (`active=false`) so history stays readable; an inactive contact cannot be assigned. Staff get 403. Audit `TRADE_CONTACT_CREATED/UPDATED/DEACTIVATED` (no phone or email). |
 
+## House guide, online check-in and FAQ (FN-17a)
+
+Owner endpoints (owner only, another owner's id is a `404`, every change is audited without copying the text):
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET/POST | `/api/house-guide` | List or create sections of the digital house guide. Body `{ "cabinId": null or uuid, "title" (max 120), "body" (max 4000), "sortOrder" 0..1000 }`; a null `cabinId` means the whole property, a cabin of another owner is a `404`. |
+| PUT/DELETE | `/api/house-guide/{id}` | Edit or delete a section. Audit actions `HOUSE_GUIDE_SECTION_CREATED`, `_UPDATED` (field names only), `_DELETED`. |
+| GET/POST | `/api/faq` | List or create FAQ items. Body `{ "question" (max 200), "answer" (max 2000), "sortOrder" }`. |
+| PUT/DELETE | `/api/faq/{id}` | Edit or delete an item. Audit actions `FAQ_ITEM_CREATED`, `_UPDATED`, `_DELETED`. Every change also moves `properties.updated_at`. |
+| GET | `/api/reservations/{id}/check-in` | The online check-in of the guest: `200` with `{estimatedArrivalTime, vehiclePlate, completedAt}`, `204` when the guest did not complete it, `404` for a reservation of another owner. |
+
+Public endpoints:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/public/properties` | Visible properties for the sitemap: only `slug` and `updatedAt`. |
+| GET | `/api/public/properties/{slug}` | Now also returns `faq: [{question, answer}]` in the owner order. |
+| GET | `/api/public/reservations/{token}` | Now also returns `houseRules`, `houseGuide: [{title, body}]` (sections of the property and of the reserved cabin, only for `CONFIRMED`, `CHECKED_IN` and `OVERDUE`, empty otherwise), `checkInAllowed` and `onlineCheckIn` (null until completed). The guide is never part of a public property or cabin response and the page never contains PINs. |
+| POST | `/api/public/reservations/{token}/check-in` | Online check-in. Body `{ "estimatedArrivalTime": "HH:mm", "vehiclePlate": optional, max 16 of letters, digits, space and dash, "rulesAccepted": true }`. `200` with the saved data, a second call updates the same row. `400` for invalid input or `rulesAccepted` false, `422` unless the reservation is `CONFIRMED` and not past check-out, `404` for an invalid or revoked link. `no-store`, `no-referrer`, rate limited per IP with the stay-time request limit (`SMARTKEY_RATE_LIMIT_GUEST_LINK_STAY_REQUEST_IP`). |
+
+Anonymization (S-3) also deletes the `reservation_checkins` row of the reservation.
+
 ## Guest data anonymization (S-3)
 
 `POST /api/reservations/{id}/anonymize` (owner only, no body) removes the guest data of a finished reservation (`CHECKED_OUT`, `CANCELLED` or `REJECTED`) at once, without waiting for the retention period. It returns `200` with the reservation (`guestName` `Anonimizat`, `guestEmail` `anonymized@invalid`, `anonymized` `true`), `404` for an unknown or foreign reservation, `422` for an active reservation (`PENDING`, `CONFIRMED`, `CHECKED_IN`, `OVERDUE`). A second call changes nothing and writes no second audit entry.

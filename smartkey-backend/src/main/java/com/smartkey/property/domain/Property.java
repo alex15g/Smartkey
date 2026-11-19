@@ -82,6 +82,9 @@ public class Property {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
     protected Property() {
         // for JPA
     }
@@ -104,6 +107,7 @@ public class Property {
         this.guestCancellationEnabled = false;
         this.cancellationDeadlineHours = 24;
         this.createdAt = createdAt;
+        this.updatedAt = createdAt;
     }
 
     public void updatePublicProfile(String slug, String description, String location, String publicEmail,
@@ -132,6 +136,8 @@ public class Property {
 
     public void updateName(String name) { this.name = name; }
 
+    public void touch(Instant now) { this.updatedAt = now; }
+
     private static String slugFor(String name) {
         String slug = name.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "-")
                 .replaceAll("^-|-$", "");
@@ -155,6 +161,8 @@ public class Property {
     }
 
     public String getSlug() { return slug; }
+
+    public Instant getUpdatedAt() { return updatedAt; }
     public String getDescription() { return description; }
     public String getLocation() { return location; }
     public String getPublicEmail() { return publicEmail; }

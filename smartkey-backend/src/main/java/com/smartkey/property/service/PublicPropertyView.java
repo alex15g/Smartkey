@@ -8,8 +8,10 @@ public record PublicPropertyView(String slug, String name, String description, S
         String publicEmail, String publicPhone, LocalTime checkInTime, LocalTime checkOutTime,
         String timezone, String currency, String termsVersion, String termsText,
         String cancellationPolicyVersion, String cancellationPolicy, boolean guestCancellationEnabled,
-        int cancellationDeadlineHours, List<PaymentOption> paymentMethods, List<FeaturedCabin> featuredCabins) {
+        int cancellationDeadlineHours, List<PaymentOption> paymentMethods, List<FeaturedCabin> featuredCabins,
+        List<FaqItem> faq) {
 
     public record PaymentOption(String method, String instructions) { }
+    public record FaqItem(String question, String answer) { }
     public record FeaturedCabin(UUID id, String name, String description, int capacity, String imageUrl) { }
 }

@@ -23,10 +23,12 @@ import com.smartkey.messaging.config.MessagingProperties;
 import com.smartkey.messaging.domain.EncryptedPayload;
 import com.smartkey.messaging.domain.GuestMessageRepository;
 import com.smartkey.messaging.domain.GuestReservationView;
+import com.smartkey.owner.HouseGuideService;
 import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.domain.StayTimeKind;
 import com.smartkey.reservation.domain.StayTimeRequest;
 import com.smartkey.reservation.domain.StayTimeRequestStatus;
+import com.smartkey.reservation.service.GuestCheckInService;
 import com.smartkey.reservation.service.StayTimeRequestService;
 import com.smartkey.reservation.service.GuestCancelledReservationEvent;
 import com.smartkey.reservation.service.GuestLinkGateway;
@@ -48,13 +50,16 @@ public class GuestReservationLinkService implements GuestLinkGateway {
     private final ReservationGateway reservations;
     private final ReservationService reservationService;
     private final StayTimeRequestService stayTimeRequests;
+    private final HouseGuideService houseGuide;
+    private final GuestCheckInService checkIns;
     private final ApplicationEventPublisher events;
     private final SecureRandom random = new SecureRandom();
 
     public GuestReservationLinkService(GuestMessageRepository messages, MessagePayloadCipher cipher,
                                       MessagingProperties properties, Clock clock, CabinGateway cabins,
                                       ReservationGateway reservations, ReservationService reservationService,
-                                      StayTimeRequestService stayTimeRequests, ApplicationEventPublisher events) {
+                                      StayTimeRequestService stayTimeRequests, HouseGuideService houseGuide,
+                                      GuestCheckInService checkIns, ApplicationEventPublisher events) {
         this.events = events;
         this.messages = messages;
         this.cipher = cipher;
@@ -64,6 +69,8 @@ public class GuestReservationLinkService implements GuestLinkGateway {
         this.reservations = reservations;
         this.reservationService = reservationService;
         this.stayTimeRequests = stayTimeRequests;
+        this.houseGuide = houseGuide;
+        this.checkIns = checkIns;
     }
 
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = MessagePayloadException.class)
@@ -112,7 +119,23 @@ public class GuestReservationLinkService implements GuestLinkGateway {
                 data.cancellationPolicy(), cancellationAllowed, data.standardCheckInTime(), data.timezone(),
                 properties.getCheckInInstructions(),
                 canRequestStayTime(StayTimeKind.EARLY_CHECK_IN, status, data, stayRequests),
-                canRequestStayTime(StayTimeKind.LATE_CHECK_OUT, status, data, stayRequests), stayRequests);
+                canRequestStayTime(StayTimeKind.LATE_CHECK_OUT, status, data, stayRequests), stayRequests,
+                data.houseRules(), guideFor(link.reservationId(), status), canCheckIn(data),
+                checkIns.find(link.reservationId()));
+    }
+
+    //the house guide is only for guests with a confirmed stay, never for a request that waits for the owner
+    private List<HouseGuideService.GuestSection> guideFor(UUID reservationId, ReservationStatus status) {
+        if (status != ReservationStatus.CONFIRMED && status != ReservationStatus.CHECKED_IN
+                && status != ReservationStatus.OVERDUE) {
+            return List.of();
+        }
+        return houseGuide.forGuest(reservations.cabinId(reservationId));
+    }
+
+    private boolean canCheckIn(com.smartkey.messaging.domain.PublicGuestReservationData data) {
+        return ReservationStatus.CONFIRMED.name().equals(data.reservationStatus())
+                && data.checkOut().isAfter(clock.instant());
     }
 
     //a guest can send one request of each kind at a time
@@ -130,6 +153,16 @@ public class GuestReservationLinkService implements GuestLinkGateway {
         var link = activeLink(hash(token));
         if (link == null) throw new NotFoundException("reservation not found");
         return stayTimeRequests.createForGuest(link.reservationId(), kind, time, note);
+    }
+
+    @Transactional
+    public GuestCheckInService.GuestCheckIn checkIn(String token, LocalTime arrival, String vehiclePlate) {
+        var link = activeLink(hash(token));
+        if (link == null) throw new NotFoundException("reservation not found");
+        var data = messages.publicGuestReservationData(link.reservationId())
+                .orElseThrow(() -> new NotFoundException("reservation not found"));
+        if (!canCheckIn(data)) throw new BusinessRuleException("online check-in is not possible for this reservation");
+        return checkIns.submit(link.reservationId(), arrival, vehiclePlate, clock.instant());
     }
 
     @Transactional

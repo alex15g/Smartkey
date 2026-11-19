@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { GuestCheckInForm } from "@/components/public/GuestCheckInForm";
+import { GuestHouseGuide } from "@/components/public/GuestHouseGuide";
 import { GuestReservationActions } from "@/components/public/GuestReservationActions";
 import { GuestStayTimeRequests } from "@/components/public/GuestStayTimeRequests";
 import { serverGet } from "@/lib/api/client";
@@ -30,6 +32,8 @@ export default async function GuestReservationPage({ params }: { params: Promise
       </dl>
       {reservation.paymentInstructions && <div className="notice mt-6"><h3 className="font-bold">Instrucțiuni de plată</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6">{reservation.paymentInstructions}</p><p className="mt-2 text-xs text-stone-600">Plata nu este înregistrată automat prin această pagină.</p></div>}
       {reservation.arrivalInstructions && reservation.status === "CONFIRMED" && <div className="mt-6"><h3 className="font-bold">Instrucțiuni de sosire</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{reservation.arrivalInstructions}</p><p className="mt-2 text-xs text-stone-500">Codurile de acces se trimit numai prin emailurile SmartKey. Această pagină nu afișează PIN-uri.</p></div>}
+      <GuestCheckInForm token={token} allowed={reservation.checkInAllowed} houseRules={reservation.houseRules} checkIn={reservation.onlineCheckIn} />
+      <GuestHouseGuide sections={reservation.houseGuide ?? []} />
       {reservation.cancellationPolicy && <div className="mt-6 border-t border-stone-200 pt-5"><h3 className="font-bold">Politica de anulare {reservation.cancellationPolicyVersion ? `· ${reservation.cancellationPolicyVersion}` : ""}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{reservation.cancellationPolicy}</p></div>}
       <GuestStayTimeRequests token={token} timezone={reservation.timezone} earlyAllowed={reservation.earlyCheckInRequestAllowed}
         lateAllowed={reservation.lateCheckOutRequestAllowed} requests={reservation.stayTimeRequests ?? []} />

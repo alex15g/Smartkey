@@ -19,6 +19,7 @@ export interface PublicProperty {
   cancellationDeadlineHours: number;
   paymentMethods: { method: PaymentMethod; instructions: string }[];
   featuredCabins: { id: string; name: string; description: string; capacity: number; imageUrl: string | null }[];
+  faq: { question: string; answer: string }[];
 }
 
 export interface PublicCabin {
@@ -85,6 +86,16 @@ export interface GuestReservation {
   earlyCheckInRequestAllowed: boolean;
   lateCheckOutRequestAllowed: boolean;
   stayTimeRequests: GuestStayTimeRequest[];
+  houseRules: string | null;
+  houseGuide: { title: string; body: string }[];
+  checkInAllowed: boolean;
+  onlineCheckIn: GuestCheckIn | null;
+}
+
+export interface GuestCheckIn {
+  estimatedArrivalTime: string;
+  vehiclePlate: string | null;
+  completedAt: string;
 }
 
 export interface ReservationCreated {

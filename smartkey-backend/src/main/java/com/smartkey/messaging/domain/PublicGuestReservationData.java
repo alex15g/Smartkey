@@ -8,4 +8,4 @@ public record PublicGuestReservationData(UUID reservationId, String reservationS
         String propertyName, String location, String cabinName, Instant checkIn, Instant checkOut, int guestCount,
         String paymentMethod, String paymentInstructions, String paymentStatus, String cancellationPolicyVersion,
         String cancellationPolicy, Boolean guestCancellationEnabled, Integer cancellationDeadlineHours,
-        LocalTime standardCheckInTime, String timezone) { }
+        LocalTime standardCheckInTime, String timezone, String houseRules) { }

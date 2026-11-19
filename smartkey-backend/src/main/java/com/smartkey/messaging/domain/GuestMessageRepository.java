@@ -88,7 +88,7 @@ public class GuestMessageRepository {
                        r.check_in_at, r.check_out_at, r.guest_count, r.payment_method,
                        r.payment_instructions_snapshot, r.payment_status, r.accepted_cancellation_version,
                        r.accepted_cancellation_snapshot, r.accepted_guest_cancellation_enabled,
-                       r.accepted_cancellation_deadline_hours, p.check_in_time, p.timezone
+                       r.accepted_cancellation_deadline_hours, p.check_in_time, p.timezone, c.house_rules
                 from reservations r
                 join cabins c on c.id = r.cabin_id
                 join properties p on p.id = c.property_id
@@ -103,7 +103,8 @@ public class GuestMessageRepository {
                 rs.getString("accepted_cancellation_snapshot"),
                 (Boolean) rs.getObject("accepted_guest_cancellation_enabled"),
                 (Integer) rs.getObject("accepted_cancellation_deadline_hours"),
-                rs.getTime("check_in_time").toLocalTime(), rs.getString("timezone")), reservationId);
+                rs.getTime("check_in_time").toLocalTime(), rs.getString("timezone"),
+                rs.getString("house_rules")), reservationId);
         return rows.stream().findFirst();
     }
 

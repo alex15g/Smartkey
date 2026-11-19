@@ -28,6 +28,7 @@ export default async function PropertyPage({ params }: { params: Promise<{ slug:
           <p className="mt-5 max-w-2xl whitespace-pre-wrap text-lg leading-8 text-emerald-50/85">{property.description}</p>
           <a className="mt-3 inline-flex text-sm text-emerald-100 underline underline-offset-4" target="_blank" rel="noreferrer"
             href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(property.location)}`}>Deschide locația pe hartă</a>
+          <Link className="mt-3 inline-flex text-sm text-emerald-100 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}/contact`}>Contact și întrebări frecvente</Link>
           <p className="mt-5 text-emerald-100">Check-in {property.checkInTime} · Check-out {property.checkOutTime} · {property.timezone}</p>
           <div className="mt-7 flex flex-wrap gap-4 text-sm">{property.publicEmail && <a className="underline underline-offset-4" href={`mailto:${property.publicEmail}`}>{property.publicEmail}</a>}{property.publicPhone && <a className="underline underline-offset-4" href={`tel:${property.publicPhone}`}>{property.publicPhone}</a>}</div>
         </div>

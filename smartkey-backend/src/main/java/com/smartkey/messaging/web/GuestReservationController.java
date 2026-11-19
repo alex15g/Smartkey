@@ -13,6 +13,7 @@ import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 
 import com.smartkey.messaging.service.GuestReservationLinkService;
+import com.smartkey.reservation.service.GuestCheckInService;
 import com.smartkey.security.ratelimit.ClientAddressResolver;
 import com.smartkey.security.ratelimit.RateLimitProperties;
 import com.smartkey.security.ratelimit.RateLimitService;
@@ -53,6 +54,16 @@ public class GuestReservationController {
         links.cancel(token);
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore())
                 .header("Referrer-Policy", "no-referrer").build();
+    }
+
+    @PostMapping("/{token}/check-in")
+    public ResponseEntity<GuestCheckInService.GuestCheckIn> checkIn(@PathVariable String token,
+            @Valid @RequestBody GuestCheckInBody body, HttpServletRequest request) {
+        rateLimits.check("guest-link-checkin-ip", clientAddresses.resolve(request),
+                rateLimitProperties.guestLinkStayRequestPerIp(), rateLimitProperties.window());
+        var saved = links.checkIn(token, body.estimatedArrivalTime(), body.vehiclePlate());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("Referrer-Policy", "no-referrer")
+                .body(saved);
     }
 
     @PostMapping("/{token}/stay-time-requests")

@@ -21,7 +21,7 @@ const property: PublicProperty = {
   timezone: "Europe/Bucharest", currency: "EUR", termsVersion: "terms-2", termsText: "Termeni de test",
   cancellationPolicyVersion: "cancel-3", cancellationPolicy: "Anulare până la termen.",
   guestCancellationEnabled: true, cancellationDeadlineHours: 24,
-  paymentMethods: [{ method: "CASH", instructions: "Numerar la sosire" }], featuredCabins: [],
+  paymentMethods: [{ method: "CASH", instructions: "Numerar la sosire" }], featuredCabins: [], faq: [],
 };
 const cabin: PublicCabin = {
   id: "cabin-id", propertySlug: property.slug, propertyName: property.name, location: property.location,
