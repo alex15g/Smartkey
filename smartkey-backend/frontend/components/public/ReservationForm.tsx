@@ -27,6 +27,7 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
   const [quoteError, setQuoteError] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
+  const [guestUrl, setGuestUrl] = useState("");
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -55,6 +56,7 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
     event.preventDefault();
     setError("");
     setResult("");
+    setGuestUrl("");
     if (!acceptedTerms || !acceptedPolicy) {
       setError("Trebuie să accepți termenii și politica de anulare.");
       return;
@@ -85,6 +87,8 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
       const response = await createReservation(payload, idempotencyKey);
       clearReservationIdempotencyKey(cabin.id, idempotencyKey);
       setResult(`Cererea a fost trimisă. Status: ${response.status}. Proprietarul va confirma rezervarea, apoi vei primi emailul de confirmare.`);
+      //the link is also sent by email, only http links are shown
+      if (response.guestReservationUrl && /^https?:\/\//.test(response.guestReservationUrl)) setGuestUrl(response.guestReservationUrl);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Rezervarea nu a putut fi trimisă.");
     } finally {
@@ -131,6 +135,8 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
         <label className="mt-3 flex items-start gap-3"><input type="checkbox" checked={acceptedPolicy} onChange={(event) => setAcceptedPolicy(event.target.checked)} required /><span>Accept politica de anulare.</span></label>
       </div>
       {error && <p className="error" role="alert">{error}</p>}{result && <p className="notice" role="status">{result}</p>}
+      {guestUrl && <div className="notice text-sm leading-6"><p>Poți urmări cererea oricând pe pagina ei. Păstrează adresa privată; o primești și pe email.</p>
+        <a className="button mt-3 inline-block" href={guestUrl}>Vezi cererea de rezervare</a></div>}
       <p className="text-xs leading-5 text-stone-600">Plata este offline. Trimiterea cererii nu înseamnă că plata a fost efectuată. Rezervarea devine confirmată numai după aprobarea proprietarului.</p>
       <button className="button w-full sm:w-auto" type="submit" disabled={submitting}>{submitting ? "Se trimite…" : "Trimite cererea de rezervare"}</button>
     </form>

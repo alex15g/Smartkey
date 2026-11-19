@@ -18,6 +18,12 @@ public class DefaultMessageTemplates {
                 "<p>Hello {{guestName}},</p><p>Your reservation at {{cabinName}} is confirmed.</p>"
                         + "<p>{{checkIn}} to {{checkOut}} for {{guestCount}} guest(s).</p>"
                         + "<p><a href=\"{{reservationLink}}\">View reservation details</a></p>"));
+        templates.put(MessageType.D2A_REQUEST_RECEIVED, new TemplateText(
+                "Reservation request received: {{cabinName}}",
+                "<p>Hello {{guestName}},</p><p>We received your request for {{cabinName}}.</p>"
+                        + "<p>{{checkIn}} to {{checkOut}} for {{guestCount}} guest(s).</p>"
+                        + "<p>The host will review it and you will receive another email when it is confirmed.</p>"
+                        + "<p><a href=\"{{reservationLink}}\">View your request</a></p>"));
         templates.put(MessageType.D3_ARRIVAL_INSTRUCTIONS, new TemplateText(
                 "Arrival instructions for {{cabinName}}",
                 "<p>Hello {{guestName}},</p><p>{{checkInInstructions}}</p>"

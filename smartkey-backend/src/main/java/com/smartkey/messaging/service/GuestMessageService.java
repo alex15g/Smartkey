@@ -30,7 +30,9 @@ import com.smartkey.messaging.domain.ReservationMessageData;
 import com.smartkey.reservation.service.ReservationCancelledEvent;
 import com.smartkey.reservation.service.ReservationCheckedInEvent;
 import com.smartkey.reservation.service.ReservationCheckedOutEvent;
+import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.service.ReservationConfirmedEvent;
+import com.smartkey.reservation.service.ReservationCreatedEvent;
 import com.smartkey.reservation.service.ReservationUpdatedEvent;
 
 @Service
@@ -64,7 +66,18 @@ public class GuestMessageService {
 
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
+    public void onCreated(ReservationCreatedEvent event) {
+        if (event.status() != ReservationStatus.PENDING) return;
+        ReservationMessageData data = messages.reservationData(event.reservationId()).orElse(null);
+        if (data == null || !"PENDING".equals(data.status())) return;
+        createMessage(data, MessageType.D2A_REQUEST_RECEIVED, clock.instant(), 0, null, null);
+    }
+
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
     public void onConfirmed(ReservationConfirmedEvent event) {
+        //the confirmation replaces a request-received email that was not sent yet
+        messages.cancelUnsent(event.reservationId(), MessageType.D2A_REQUEST_RECEIVED, clock.instant());
         schedule(event.reservationId(), true, 0);
     }
 
@@ -279,7 +292,7 @@ public class GuestMessageService {
 
     public Instant scheduledAt(MessageType type, ReservationMessageData data) {
         Instant due = switch (type) {
-            case D2_CONFIRMATION -> clock.instant();
+            case D2_CONFIRMATION, D2A_REQUEST_RECEIVED -> clock.instant();
             case D3_ARRIVAL_INSTRUCTIONS -> data.checkIn().minus(properties.getInstructionsLead());
             case D4_ACCESS_CODES -> LocalDateTime.of(data.checkIn().atZone(properties.zoneId()).toLocalDate(),
                     properties.getArrivalTime()).atZone(properties.zoneId()).toInstant();

@@ -32,7 +32,8 @@ test("public visitor searches, quotes, requests a reservation, and views the gue
   await page.getByLabel("Accept politica de anulare.").check();
   await page.getByRole("button", { name: "Trimite cererea de rezervare" }).click();
   await expect(page.getByRole("status")).toContainText("PENDING");
-  await page.goto("/reservations/e2e-token");
+  await page.getByRole("link", { name: "Vezi cererea de rezervare" }).click();
+  await expect(page).toHaveURL(/\/reservations\/e2e-token$/);
   await expect(page.getByRole("heading", { name: "Bun venit, Guest E2E" })).toBeVisible();
   await expect(page.getByText("Numerar la sosire")).toBeVisible();
   await expect(page.getByText(/\b\d{6}\b/)).toHaveCount(0);

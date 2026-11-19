@@ -11,6 +11,7 @@ type Request = <T,>(path: string, init?: RequestInit) => Promise<T>;
 
 const typeLabels: Record<string, string> = {
   D2_CONFIRMATION: "D2 · Confirmare rezervare",
+  D2A_REQUEST_RECEIVED: "D2A · Cerere de rezervare primită",
   D3_ARRIVAL_INSTRUCTIONS: "D3 · Instrucțiuni de sosire",
   D4_ACCESS_CODES: "D4 · Coduri de acces",
   D5_DEPARTURE_REMINDER: "D5 · Reminder de plecare",

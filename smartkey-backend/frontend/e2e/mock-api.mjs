@@ -122,7 +122,7 @@ createServer(async (request, response) => {
   if (url.pathname === "/api/reservations" && request.method === "POST") {
     const key = request.headers["idempotency-key"];
     if (!key) return send(response, 400, { detail: "idempotency key is required" });
-    return send(response, 201, { id: "e2e-reservation", status: "PENDING" });
+    return send(response, 201, { id: "e2e-reservation", status: "PENDING", guestReservationUrl: "http://127.0.0.1:3000/reservations/e2e-token" });
   }
   if (url.pathname === "/api/public/reservations/e2e-token") return send(response, 200, {
     guestName: "Guest E2E", status: "CONFIRMED", propertyName: property.name, location: property.location,

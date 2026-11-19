@@ -17,6 +17,7 @@ Defaults are configured in `application.yml` and can be overridden with environm
 | Message | Default schedule | Behavior |
 |---|---|---|
 | D2 confirmation | Immediately on confirmation | One message per reservation revision. |
+| D2A request received | Immediately after a public `PENDING` booking | Contains the same guest link as the booking response and never a PIN. Cancelled if the owner confirms before it is sent. Created in the booking transaction, so an idempotent replay does not create a second one. |
 | D3 arrival instructions | 48 hours before check-in | Includes arrival instructions and guest reservation link. |
 | D4 arrival access | 09:00 in the configured timezone on check-in day | Includes both active PINs and explains that returning the key ends the stay. If no valid pair exists, the worker creates the pair in the same transaction as preparing the encrypted email. |
 | D5 departure reminder | 24 hours before checkout | Refers to the Departure PIN already delivered in D4; it does not create or revoke a PIN. It waits for D4 to reach `SENT`; waiting does not consume a delivery attempt. If D4 becomes `FAILED` or `CANCELLED`, D5 becomes `FAILED` with its encrypted payload cleared. Reissuing codes creates a replacement D4 and rearms D5 when the previous D5 failed only because D4 was unavailable. |
@@ -50,7 +51,7 @@ The implementation has one active encryption key and no keyring. Rotation theref
 
 Templates are scoped to the authenticated owner and a D2–D6 message type. Substitution accepts only the allowlisted variables; arbitrary expressions are not evaluated. The renderer escapes values for HTML and restricts tags and anchor attributes. An invalid template fails its message with a sanitized category and must not expose its contents in logs or the message API. D6 has an owner-customizable template. No per-owner review URL is currently available in the property model or settings, so D6 does not add a review link.
 
-The owner API returns templates and delivery metadata, but never the encrypted payload or rendered email. A guest link exposes only the read-only reservation response described in `docs/api.md`. The current backend does not include the frontend route at `/reservations/{token}`; a separate frontend must implement that route and call `/api/public/reservations/{token}`.
+The owner API returns templates and delivery metadata, but never the encrypted payload or rendered email. A guest link exposes only the read-only reservation response described in `docs/api.md`. The frontend route is `/reservations/{token}`, which calls `/api/public/reservations/{token}`. The guest link is created with the booking (also returned as `guestReservationUrl`) and later messages reuse the same token while it is valid; it expires at check-out plus `SMARTKEY_GUEST_LINK_RETENTION`. Editing a reservation revokes the link; the limitation that a `PENDING` request gets no replacement link or email after an edit is left for FN-12. PINs are never shown on the guest page (DEC-06).
 
 ## SMTP configuration and verification
 

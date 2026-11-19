@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,6 +25,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.service.ReservationService;
+import com.smartkey.reservation.service.PublicBookingResult;
 import com.smartkey.reservation.service.PublicBookingService;
 import com.smartkey.owner.OwnerAuditService;
 
@@ -52,7 +54,7 @@ public class ReservationController {
     }
 
     @PostMapping
-    public ResponseEntity<ReservationResponse> create(@Valid @RequestBody PublicReservationRequest request,
+    public ResponseEntity<PublicReservationResponse> create(@Valid @RequestBody PublicReservationRequest request,
                                                        @RequestHeader(value = "Idempotency-Key", required = false)
                                                        String idempotencyKey,
                                                        HttpServletRequest servletRequest) {
@@ -60,9 +62,9 @@ public class ReservationController {
                 rateLimitProperties.bookingPerIp(), rateLimitProperties.window());
         rateLimits.check("booking-cabin", request.cabinId().toString(),
                 rateLimitProperties.bookingPerCabin(), rateLimitProperties.window());
-        Reservation created = publicBookings.create(request.propertySlug(), request, idempotencyKey);
-        return ResponseEntity.created(URI.create("/api/reservations/" + created.getId()))
-                .body(ReservationResponse.from(created));
+        PublicBookingResult created = publicBookings.create(request.propertySlug(), request, idempotencyKey);
+        return ResponseEntity.created(URI.create("/api/reservations/" + created.reservation().getId()))
+                .cacheControl(CacheControl.noStore()).body(PublicReservationResponse.from(created));
     }
 
     @PostMapping("/manual")

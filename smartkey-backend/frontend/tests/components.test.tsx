@@ -56,7 +56,7 @@ describe("public guest components", () => {
   it("renders a quote and submits explicit policy acceptance", async () => {
     mocks.getQuote.mockResolvedValue({ currency: "EUR", nights: 2, nightly: [], accommodation: 100,
       longStayDiscount: 0, extraGuests: 0, cleaningFee: 10, total: 110 });
-    mocks.createReservation.mockResolvedValue({ status: "PENDING" });
+    mocks.createReservation.mockResolvedValue({ status: "PENDING", guestReservationUrl: "http://localhost:3000/reservations/opaque-token" });
     render(<ReservationForm property={property} cabin={cabin} initialCheckIn="2027-06-01" initialCheckOut="2027-06-03" />);
     fireEvent.click(screen.getByRole("button", { name: "Calculează prețul" }));
     await screen.findByText(/Estimare pentru 2 nopți/);
@@ -73,8 +73,21 @@ describe("public guest components", () => {
       cancellationPolicyAccepted: true,
     });
     expect(await screen.findByRole("status")).toHaveTextContent("PENDING");
+    expect(screen.getByRole("link", { name: "Vezi cererea de rezervare" })).toHaveAttribute("href", "http://localhost:3000/reservations/opaque-token");
     expect(mocks.createReservation.mock.calls[0][1]).toBe("reservation-key-1");
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it("shows no guest link when the response has none or an unsafe one", async () => {
+    mocks.createReservation.mockResolvedValue({ status: "PENDING", guestReservationUrl: "javascript:alert(1)" });
+    render(<ReservationForm property={property} cabin={cabin} initialCheckIn="2027-06-01" initialCheckOut="2027-06-03" />);
+    fireEvent.change(screen.getByLabelText("Nume complet"), { target: { value: "Guest Example" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "guest@example.com" } });
+    fireEvent.click(screen.getByLabelText("Accept termenii sejurului."));
+    fireEvent.click(screen.getByLabelText("Accept politica de anulare."));
+    fireEvent.click(screen.getByRole("button", { name: "Trimite cererea de rezervare" }));
+    await screen.findByRole("status");
+    expect(screen.queryByRole("link", { name: "Vezi cererea de rezervare" })).toBeNull();
   });
 
   it("reuses the key after a network failure and stores no guest details", async () => {

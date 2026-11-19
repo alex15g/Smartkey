@@ -34,7 +34,7 @@ Messaging endpoints require an owner JWT except for the opaque guest reservation
 
 | Method | Endpoint | Contract |
 |---|---|---|
-| GET | `/api/message-templates` | Lists the owner's custom templates and defaults for D2–D6. |
+| GET | `/api/message-templates` | Lists the owner's custom templates and defaults for D2–D6 and D2A. |
 | POST | `/api/message-templates` | Creates a custom template for one message type. |
 | PUT | `/api/message-templates/{id}` | Updates an owned template; its message type is immutable. |
 | PATCH | `/api/message-templates/{id}/enabled` | Enables or disables an owned template. |
@@ -90,8 +90,8 @@ Public reads are available without authentication. Public writes require explici
 | GET | `/api/public/properties/{slug}/cabins/{cabinId}/availability?from=YYYY-MM-DD&to=YYYY-MM-DD` | Blocking reservation periods in property timezone. |
 | GET | `/api/public/properties/{slug}/search?checkIn=YYYY-MM-DD&checkOut=YYYY-MM-DD&guests=2` | Active, available cabins with sufficient capacity. |
 | GET | `/api/public/cabins/{cabinId}/quote?checkIn=...&checkOut=...&guests=2` | Existing backend pricing breakdown, with ISO-8601 instants. |
-| POST | `/api/public/properties/{slug}/reservations` | Property-scoped public booking request. |
-| POST | `/api/reservations` | Compatibility route for public booking; body must include `propertySlug`. |
+| POST | `/api/public/properties/{slug}/reservations` | Property-scoped public booking request. The `201` body is the reservation plus `guestReservationUrl`, the opaque guest link (`null` if it cannot be issued). The response is `no-store`. A replay with the same `Idempotency-Key` returns the same link and creates no second token or email. The link stays valid until the retention period after check-out and opens the guest page for a `PENDING` request (no PINs). |
+| POST | `/api/reservations` | Compatibility route for public booking; body must include `propertySlug`. Same response and idempotency as the property-scoped route. |
 | GET | `/api/public/cabin-images/{photoId}` | Public image for an active cabin under a visible property. |
 | GET | `/api/public/reservations/{token}` | Guest-safe details for a valid opaque link. |
 | POST | `/api/public/reservations/{token}/cancel` | Cancellation only if accepted policy permits it and the reservation is still eligible. |

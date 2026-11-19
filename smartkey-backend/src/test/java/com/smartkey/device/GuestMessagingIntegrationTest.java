@@ -187,6 +187,87 @@ class GuestMessagingIntegrationTest extends DeviceTestSupport {
     }
 
     @Test
+    void publicBookingReturnsGuestLinkOnceAndSchedulesOneRequestReceivedEmail() throws Exception {
+        String ownerToken = registerAndGetToken();
+        String slug = publishProperty(ownerToken);
+        String cabinId = createCabin(ownerToken);
+        Instant base = Instant.now();
+        String body = publicReservationBody(slug, cabinId, "guest-" + UUID.randomUUID() + "@example.com",
+                base.plus(40, ChronoUnit.DAYS), base.plus(42, ChronoUnit.DAYS));
+        String key = "fn04-" + UUID.randomUUID();
+
+        MvcResult first = mvc.perform(post("/api/public/properties/" + slug + "/reservations")
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING")).andReturn();
+        assertThat(first.getResponse().getHeader("Cache-Control")).contains("no-store");
+        String url = readField(first, "guestReservationUrl");
+        UUID reservationId = UUID.fromString(readField(first, "id"));
+        Matcher link = Pattern.compile("^http://localhost:3000/reservations/([A-Za-z0-9_-]{43})$").matcher(url);
+        assertThat(link.matches()).isTrue();
+        String tokenHash = jdbc.queryForObject("select token_hash from reservation_guest_links "
+                + "where reservation_id = ?", String.class, reservationId);
+
+        //replaying the same key returns the same link and creates nothing new
+        MvcResult replay = mvc.perform(post("/api/public/properties/" + slug + "/reservations")
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn();
+        assertThat(readField(replay, "guestReservationUrl")).isEqualTo(url);
+        assertThat(readField(replay, "id")).isEqualTo(reservationId.toString());
+        assertThat(jdbc.queryForObject("select count(*) from reservation_guest_links where reservation_id = ?",
+                Integer.class, reservationId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select token_hash from reservation_guest_links where reservation_id = ?",
+                String.class, reservationId)).isEqualTo(tokenHash);
+        assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ?",
+                Integer.class, reservationId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
+                + "and message_type = 'D2A_REQUEST_RECEIVED'", Integer.class, reservationId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select expires_at > check_out_at from reservation_guest_links l "
+                + "join reservations r on r.id = l.reservation_id where r.id = ?", Boolean.class, reservationId))
+                .isTrue();
+
+        //the email carries the same link and no pin
+        assertThat(dispatcher.dispatchDue()).isEqualTo(1);
+        assertThat(accepted).hasSize(1);
+        assertThat(accepted.getFirst().htmlBody()).contains("href=\"" + url + "\"");
+        assertThat(Pattern.compile("(?<!\\d)\\d{6}(?!\\d)").matcher(accepted.getFirst().htmlBody()).find())
+                .isFalse();
+
+        //the guest page shows the pending request and never a pin
+        MvcResult page = mvc.perform(get("/api/public/reservations/" + link.group(1)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING")).andReturn();
+        assertThat(page.getResponse().getContentAsString()).doesNotContain("arrivalCode", "departureCode");
+        assertThat(Pattern.compile("(?<!\\d)\\d{6}(?!\\d)").matcher(page.getResponse().getContentAsString())
+                .find()).isFalse();
+    }
+
+    @Test
+    void confirmationReusesTheGuestLinkAndCancelsAnUnsentRequestReceivedEmail() throws Exception {
+        String ownerToken = registerAndGetToken();
+        String slug = publishProperty(ownerToken);
+        String cabinId = createCabin(ownerToken);
+        Instant base = Instant.now();
+        MvcResult created = mvc.perform(post("/api/public/properties/" + slug + "/reservations")
+                        .header("Idempotency-Key", "fn04-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(publicReservationBody(slug, cabinId, "guest-" + UUID.randomUUID() + "@example.com",
+                                base.plus(40, ChronoUnit.DAYS), base.plus(42, ChronoUnit.DAYS))))
+                .andExpect(status().isCreated()).andReturn();
+        UUID reservationId = UUID.fromString(readField(created, "id"));
+        String tokenHash = jdbc.queryForObject("select token_hash from reservation_guest_links "
+                + "where reservation_id = ?", String.class, reservationId);
+
+        mvc.perform(post("/api/reservations/" + reservationId + "/confirm")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk());
+
+        assertThat(statusOf(reservationId, MessageType.D2A_REQUEST_RECEIVED)).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
+                + "and message_type = 'D2_CONFIRMATION'", Integer.class, reservationId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select token_hash from reservation_guest_links where reservation_id = ?",
+                String.class, reservationId)).isEqualTo(tokenHash);
+    }
+
+    @Test
     void rolledBackConfirmationDoesNotLeaveReservationOrGuestMessageChanges() throws Exception {
         String ownerToken = registerAndGetToken();
         String propertySlug = publishProperty(ownerToken);

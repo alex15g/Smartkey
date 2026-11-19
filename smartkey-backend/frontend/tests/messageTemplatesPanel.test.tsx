@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessageTemplatesPanel, templateErrorText, templateVariables, type MessageTemplate } from "@/components/owner/MessageTemplatesPanel";
 
-const types = ["D2_CONFIRMATION", "D3_ARRIVAL_INSTRUCTIONS", "D4_ACCESS_CODES", "D5_DEPARTURE_REMINDER", "D6_POST_STAY_REVIEW"];
+const types = ["D2_CONFIRMATION", "D2A_REQUEST_RECEIVED", "D3_ARRIVAL_INSTRUCTIONS", "D4_ACCESS_CODES", "D5_DEPARTURE_REMINDER", "D6_POST_STAY_REVIEW"];
 
 function defaults(): MessageTemplate[] {
   return types.map((type) => ({ id: null, type, subjectTemplate: `Subiect ${type}`, bodyTemplate: `<p>Corp ${type}</p>`, enabled: true, customizable: false }));
@@ -48,12 +48,18 @@ function card(label: RegExp) {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("message templates panel", () => {
+  it("labels the request received template in romanian", () => {
+    setup(defaults());
+    expect(card(/^D2A ·/)).toHaveTextContent("Cerere de rezervare primită");
+    expect(screen.getByTestId("template-status-D2A_REQUEST_RECEIVED")).toHaveTextContent("Implicit");
+  });
+
   it("lists all template types with subject and state", () => {
     setup([custom("D2_CONFIRMATION", false), ...defaults().slice(1)]);
-    expect(screen.getAllByRole("region")).toHaveLength(5);
+    expect(screen.getAllByRole("region")).toHaveLength(6);
     expect(screen.getByTestId("template-status-D2_CONFIRMATION")).toHaveTextContent("Personalizat · Dezactivat");
     expect(screen.getByTestId("template-status-D3_ARRIVAL_INSTRUCTIONS")).toHaveTextContent("Implicit");
-    expect(within(card(/^D2/)).getByText(/Subiect propriu/)).toBeInTheDocument();
+    expect(within(card(/^D2 ·/)).getByText(/Subiect propriu/)).toBeInTheDocument();
     expect(screen.getByText(/se folosește șablonul implicit/)).toBeInTheDocument();
   });
 
@@ -71,7 +77,7 @@ describe("message templates panel", () => {
     const { calls, setCurrent } = setup([custom("D2_CONFIRMATION"), ...defaults().slice(1)], {
       "PUT message-templates/id-D2_CONFIRMATION": () => { setCurrent([saved, ...defaults().slice(1)]); return saved; },
     });
-    fireEvent.click(within(card(/^D2/)).getByRole("button", { name: "Editează" }));
+    fireEvent.click(within(card(/^D2 ·/)).getByRole("button", { name: "Editează" }));
     fireEvent.change(screen.getByLabelText("Subiect"), { target: { value: "Salut {{guestName}}" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvează" }));
 
@@ -86,9 +92,9 @@ describe("message templates panel", () => {
   it("creates a custom template from a default with post", async () => {
     const created = custom("D3_ARRIVAL_INSTRUCTIONS");
     const { calls, setCurrent } = setup(defaults(), {
-      "POST message-templates": () => { setCurrent([defaults()[0], created, ...defaults().slice(2)]); return created; },
+      "POST message-templates": () => { setCurrent([defaults()[0], defaults()[1], created, ...defaults().slice(3)]); return created; },
     });
-    fireEvent.click(within(card(/^D3/)).getByRole("button", { name: "Editează" }));
+    fireEvent.click(within(card(/^D3 ·/)).getByRole("button", { name: "Editează" }));
     fireEvent.change(screen.getByLabelText("Corp mesaj"), { target: { value: "<p>{{checkInInstructions}}</p>" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvează" }));
 
@@ -104,7 +110,7 @@ describe("message templates panel", () => {
     const { calls, setCurrent } = setup([custom("D2_CONFIRMATION"), ...defaults().slice(1)], {
       "PATCH message-templates/id-D2_CONFIRMATION/enabled": () => { setCurrent([disabled, ...defaults().slice(1)]); return disabled; },
     });
-    fireEvent.click(within(card(/^D2/)).getByRole("button", { name: "Dezactivează" }));
+    fireEvent.click(within(card(/^D2 ·/)).getByRole("button", { name: "Dezactivează" }));
 
     await waitFor(() => expect(calls("PATCH message-templates/id-D2_CONFIRMATION/enabled")).toHaveLength(1));
     expect(JSON.parse(String(calls("PATCH message-templates/id-D2_CONFIRMATION/enabled")[0][1]?.body))).toEqual({ enabled: false });
@@ -113,14 +119,14 @@ describe("message templates panel", () => {
 
   it("does not offer a toggle for a default template", () => {
     setup(defaults());
-    const d2 = card(/^D2/);
+    const d2 = card(/^D2 ·/);
     expect(within(d2).queryByRole("button", { name: /Dezactivează|Activează/ })).not.toBeInTheDocument();
     expect(within(d2).getByText(/Salvează o dată o variantă proprie/)).toBeInTheDocument();
   });
 
   it("blocks an empty subject and an empty body without a request", () => {
     const { request } = setup(defaults());
-    fireEvent.click(within(card(/^D2/)).getByRole("button", { name: "Editează" }));
+    fireEvent.click(within(card(/^D2 ·/)).getByRole("button", { name: "Editează" }));
     fireEvent.change(screen.getByLabelText("Subiect"), { target: { value: "  " } });
     fireEvent.click(screen.getByRole("button", { name: "Salvează" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Subiectul nu poate fi gol.");
@@ -136,7 +142,7 @@ describe("message templates panel", () => {
     setup(defaults(), {
       "POST message-templates": () => { throw new ApiError("unsupported template variable: secret", 400); },
     });
-    fireEvent.click(within(card(/^D2/)).getByRole("button", { name: "Editează" }));
+    fireEvent.click(within(card(/^D2 ·/)).getByRole("button", { name: "Editează" }));
     fireEvent.change(screen.getByLabelText("Corp mesaj"), { target: { value: "<p>{{secret}}</p>" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvează" }));
 

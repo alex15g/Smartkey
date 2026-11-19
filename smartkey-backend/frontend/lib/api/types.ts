@@ -79,6 +79,7 @@ export interface GuestReservation {
 
 export interface ReservationCreated {
   status: string;
+  guestReservationUrl?: string | null;
   checkIn: string;
   checkOut: string;
 }

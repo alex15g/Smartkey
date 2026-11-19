@@ -9,6 +9,8 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,13 +21,16 @@ import com.smartkey.messaging.domain.EncryptedPayload;
 import com.smartkey.messaging.domain.GuestMessageRepository;
 import com.smartkey.messaging.domain.GuestReservationView;
 import com.smartkey.reservation.domain.ReservationStatus;
+import com.smartkey.reservation.service.GuestLinkGateway;
 import com.smartkey.reservation.service.ReservationGateway;
 import com.smartkey.reservation.service.ReservationService;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.shared.error.NotFoundException;
 
 @Service
-public class GuestReservationLinkService {
+public class GuestReservationLinkService implements GuestLinkGateway {
+
+    private static final Logger log = LoggerFactory.getLogger(GuestReservationLinkService.class);
 
     private final GuestMessageRepository messages;
     private final MessagePayloadCipher cipher;
@@ -61,10 +66,22 @@ public class GuestReservationLinkService {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        Instant expiresAt = now.plus(properties.getGuestLinkRetention());
+        //valid until the retention period after check-out, like the message payloads
+        Instant expiresAt = linkExpiresAt(reservationId, now);
         EncryptedPayload encrypted = cipher.encrypt(context(reservationId), token, expiresAt);
         messages.saveGuestLink(reservationId, hash(token), encrypted, expiresAt, now);
         return publicUrl(token);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = MessagePayloadException.class)
+    public String guestUrlFor(UUID reservationId) {
+        try {
+            return urlFor(reservationId);
+        } catch (MessagePayloadException ex) {
+            log.warn("guest link could not be issued for reservation {}: {}", reservationId, ex.category());
+            return null;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -108,6 +125,11 @@ public class GuestReservationLinkService {
     @Transactional(propagation = Propagation.MANDATORY)
     public int clearExpired() {
         return messages.clearExpiredGuestLinks(clock.instant());
+    }
+
+    private Instant linkExpiresAt(UUID reservationId, Instant now) {
+        Instant checkOut = messages.reservationData(reservationId).map(data -> data.checkOut()).orElse(now);
+        return (checkOut.isAfter(now) ? checkOut : now).plus(properties.getGuestLinkRetention());
     }
 
     private String publicUrl(String token) {

@@ -13,6 +13,7 @@ import com.smartkey.property.domain.PropertyRepository;
 import com.smartkey.property.domain.PropertyPaymentOptionRepository;
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationSource;
+import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.web.PublicReservationRequest;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.shared.error.NotFoundException;
@@ -24,19 +25,21 @@ public class PublicBookingService {
     private final PropertyPaymentOptionRepository paymentOptions;
     private final CabinRepository cabins;
     private final ReservationService reservations;
+    private final GuestLinkGateway guestLinks;
     private final Clock clock;
 
     public PublicBookingService(PropertyRepository properties, PropertyPaymentOptionRepository paymentOptions,
-                                CabinRepository cabins, ReservationService reservations, Clock clock) {
+                                CabinRepository cabins, ReservationService reservations, GuestLinkGateway guestLinks, Clock clock) {
         this.properties = properties;
         this.paymentOptions = paymentOptions;
         this.cabins = cabins;
         this.reservations = reservations;
+        this.guestLinks = guestLinks;
         this.clock = clock;
     }
 
     @Transactional
-    public Reservation create(String slug, PublicReservationRequest request, String idempotencyKey) {
+    public PublicBookingResult create(String slug, PublicReservationRequest request, String idempotencyKey) {
         if (slug == null || slug.isBlank()) throw new BusinessRuleException("property slug is required");
         slug = slug.trim().toLowerCase(Locale.ROOT);
         if (request.propertySlug() != null && !request.propertySlug().isBlank()
@@ -67,8 +70,12 @@ public class PublicBookingService {
                 property.getTermsVersion(), property.getTermsText(), property.getCancellationPolicyVersion(),
                 property.getCancellationPolicy(), property.isGuestCancellationEnabled(),
                 property.getCancellationDeadlineHours(), request.paymentMethod(), payment.getInstructions());
-        return reservations.create(command, idempotencyKey,
+        Reservation created = reservations.create(command, idempotencyKey,
                 "public:" + request.guestEmail().trim().toLowerCase(Locale.ROOT));
+        //same url on an idempotent replay, no link for a reservation that is no longer open
+        boolean open = created.getStatus() == ReservationStatus.PENDING
+                || created.getStatus() == ReservationStatus.CONFIRMED;
+        return new PublicBookingResult(created, open ? guestLinks.guestUrlFor(created.getId()) : null);
     }
 
     private String clean(String value) { return value == null ? null : value.trim(); }
