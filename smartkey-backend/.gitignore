@@ -45,10 +45,20 @@ secrets/
 .DS_Store
 Thumbs.db
 
-#local codex files
-/AGENTS.md
+#local ai instructions and handoff files
+AGENTS.md
 /CODEX_HANDOFF_SMARTKEY.md
 /PASUL5_README.md
+
+#internal development notes
+/docs/development/AI_CONTEXT.md
+/docs/development/SESSION_HANDOFF.md
+/docs/development/CURRENT_STATE.md
+/docs/development/NEXT_TASKS.md
+/docs/development/IMPLEMENTATION_LOG.md
+/docs/development/FEATURE_AUDIT.md
+/docs/development/MASTER_ROADMAP.md
+/docs/development/PROJECT_CONTEXT.md
 
 #generated files
 /repomix-output.xml

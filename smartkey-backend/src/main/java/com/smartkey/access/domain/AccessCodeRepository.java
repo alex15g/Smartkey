@@ -38,6 +38,10 @@ public interface AccessCodeRepository extends JpaRepository<AccessCode, UUID> {
     Optional<AccessCode> findActiveByCabinIdAndHmacForUpdate(@Param("cabinId") UUID cabinId,
                                                              @Param("hmac") String hmac);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from AccessCode c where c.id = :id")
+    Optional<AccessCode> findByIdForUpdate(@Param("id") UUID id);
+
     @Modifying
     @Query("""
             update AccessCode c set c.revokedAt = :now

@@ -106,6 +106,22 @@ public class AccessCode {
         return phase;
     }
 
+    //undoes one consumption, used only when the box proved that the door stayed locked
+    public boolean restore(AccessPhase phase) {
+        if (revokedAt != null) {
+            return false;
+        }
+        if (phase == AccessPhase.ARRIVAL && arrivalConsumedAt != null) {
+            arrivalConsumedAt = null;
+            return true;
+        }
+        if (phase == AccessPhase.DEPARTURE && departureConsumedAt != null) {
+            departureConsumedAt = null;
+            return true;
+        }
+        return false;
+    }
+
     private boolean inside(Instant now, Instant from, Instant until) {
         return !now.isBefore(from) && now.isBefore(until);
     }

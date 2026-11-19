@@ -22,6 +22,25 @@ import org.springframework.test.web.servlet.MvcResult;
 class KeyBoxControllerIntegrationTest extends DeviceTestSupport {
 
     @Test
+    void withoutProvisioningTheBoxRegistersWithAPendingAccount() throws Exception {
+        String token = registerAndGetToken();
+        String deviceId = newDeviceId();
+        MvcResult created = mvc.perform(post("/api/key-boxes").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"deviceId\":\"" + deviceId + "\",\"name\":\"box\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.mqttCredentials").doesNotExist()).andReturn();
+        String boxId = readField(created, "id");
+
+        mvc.perform(get("/api/key-boxes/" + boxId + "/mqtt-credentials").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.username").value(deviceId));
+        mvc.perform(post("/api/key-boxes/" + boxId + "/mqtt-credentials").header("Authorization", "Bearer " + token))
+                .andExpect(status().isServiceUnavailable());
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                "select last_error from device_mqtt_credentials where device_id = ?", String.class, deviceId))
+                .isEqualTo("PROVISIONING_DISABLED");
+    }
+
+    @Test
     void ownerRegistersABoxAndAssignsACabinToASlot() throws Exception {
         String token = registerAndGetToken();
         String cabinId = createCabin(token);

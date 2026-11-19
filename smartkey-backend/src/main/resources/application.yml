@@ -23,6 +23,13 @@ management:
       exposure:
         include: health,info
 
+#api documentation is off unless the development profile or SMARTKEY_API_DOCS_ENABLED switches it on
+springdoc:
+  api-docs:
+    enabled: ${SMARTKEY_API_DOCS_ENABLED:false}
+  swagger-ui:
+    enabled: ${SMARTKEY_API_DOCS_ENABLED:false}
+
 logging:
   level:
     org.springframework.web.servlet.mvc.method.annotation: INFO
@@ -68,6 +75,14 @@ smartkey:
     client-id: ${SMARTKEY_MQTT_CLIENT_ID:smartkey-backend}
     username: ${SMARTKEY_MQTT_USER:}
     password: ${SMARTKEY_MQTT_PASSWORD:}
+    #production: ssl://broker:8883 and the pkcs12 truststore with the broker ca
+    truststore-path: ${SMARTKEY_MQTT_TRUSTSTORE_PATH:}
+    truststore-password: ${SMARTKEY_MQTT_TRUSTSTORE_PASSWORD:}
+    #per-device accounts through the dynamic security plugin, required outside the development profile
+    provisioning:
+      enabled: ${SMARTKEY_MQTT_PROVISIONING_ENABLED:false}
+      admin-username: ${SMARTKEY_MQTT_ADMIN_USER:}
+      admin-password: ${SMARTKEY_MQTT_ADMIN_PASSWORD:}
   device:
     unlock-ttl: 90s
     ack-timeout: 15s

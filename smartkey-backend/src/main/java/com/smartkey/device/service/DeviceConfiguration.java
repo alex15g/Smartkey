@@ -4,8 +4,9 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Configuration;
 
 import com.smartkey.device.mqtt.MqttProperties;
+import com.smartkey.device.mqtt.MqttProvisioningProperties;
 
 @Configuration
-@EnableConfigurationProperties({DeviceProperties.class, MqttProperties.class})
+@EnableConfigurationProperties({DeviceProperties.class, MqttProperties.class, MqttProvisioningProperties.class})
 public class DeviceConfiguration {
 }

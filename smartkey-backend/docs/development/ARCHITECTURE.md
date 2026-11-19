@@ -1,0 +1,160 @@
+# SmartKey – architecture
+
+How the current system works. Planned parts are marked as such. Contracts are in `docs/mqtt-protocol.md` and `docs/api.md`.
+
+## Overview
+
+```mermaid
+flowchart LR
+    G[Guest browser] -->|HTTPS| FE[Next.js frontend<br/>public site, owner and staff portal]
+    O[Owner / staff browser] -->|HTTPS| FE
+    FE -->|/api rewrite| BE[Spring Boot backend<br/>modular monolith]
+    BE -->|JDBC, Flyway| DB[(PostgreSQL 16)]
+    BE <-->|MQTT QoS 1, TLS in production| MQ[Mosquitto broker<br/>Dynamic Security]
+    BOX[Key box<br/>ESP32 planned / Java simulator] <-->|MQTT| MQ
+    BE -->|SMTP, disabled by default| MAIL[Mail server]
+    BE -->|HTTPS fetch| ICAL[External iCal feeds]
+```
+
+- One deployable backend; modules are Java packages under `com.smartkey`.
+- The frontend never talks to the database or the broker. It calls the backend through the Next.js `/api` rewrite, whose target `SMARTKEY_API_URL` is fixed at build time.
+- PostgreSQL is the coordination point for all instances: row locks, `FOR UPDATE SKIP LOCKED` job claims, rate-limit counters, idempotency keys. There is no Redis.
+
+## Backend modules and boundaries
+
+| Package | Owns | Talks to others through |
+|---|---|---|
+| `auth` | users, tokens, roles, security filter chain | used by every controller via JWT |
+| `property`, `cabin` | properties, public profiles, cabins, media | `CabinGateway` (locks, ownership checks) |
+| `pricing` | price rules and quotes | quote service used by reservations |
+| `reservation` | reservations, status machine, overdue job | `ReservationGateway`; events `ReservationCreatedEvent`, `ReservationConfirmedEvent`, `ReservationCheckedOutEvent`, cancellations |
+| `calendar` | blocks, holds, availability | `CalendarBlockGateway` |
+| `ical` | import feeds, events, export tokens | calendar availability queries read its events |
+| `payment` | offline payment records | reservation repository |
+| `access` | PIN issue, verification, consumption, restore | `AccessGateway` (`verify`, `restoreAfterUnlockNotPerformed`) |
+| `device` | key boxes, slots, MQTT gateway, commands, events, DLQ, broker accounts | `CommandPublisher`, `DeviceCredentialBroker` interfaces (MQTT vs disabled/no-op implementations); `DeviceAlertEvent` |
+| `messaging` | guest message templates, schedule, encryption, SMTP | listens to reservation events |
+| `owner` | notifications plus outbox, audit, expenses, reports, cleaning, maintenance, staff | listens to device alerts, reservation and checkout events; `OwnerAuditService` used by controllers |
+| `security` | rate limiting, client address resolution | used by auth, booking and scan paths |
+| `shared` | errors (Problem Details), idempotency, clock, scheduling, OpenAPI | everyone |
+| `simulator` | key-box simulator (separate main class) | MQTT only |
+
+Cross-module rules: a module does not reach into another module's repositories when a gateway exists. Side effects that belong to other modules (alerts, notifications, guest messages, cleaning tasks) are Spring events handled in the publisher's transaction (`Propagation.MANDATORY`) or after commit.
+
+## Booking flow
+
+```mermaid
+sequenceDiagram
+    participant Guest
+    participant FE as Frontend
+    participant BE as Backend
+    participant DB as PostgreSQL
+    Guest->>FE: search, quote, booking form
+    FE->>BE: POST /api/reservations (Idempotency-Key, terms accepted)
+    BE->>DB: lock cabin, check blocks/holds/iCal, insert PENDING (exclusion constraint)
+    BE-->>BE: ReservationCreatedEvent -> owner notification + email outbox
+    BE-->>FE: 201 PENDING, opaque guest link
+    Note over BE: owner confirms in the portal
+    BE->>DB: status CONFIRMED
+    BE-->>BE: ReservationConfirmedEvent -> guest messages scheduled
+    Note over BE: owner issues PINs: POST /api/reservations/{id}/access-code (HMAC stored, PIN shown once)
+```
+
+Manual bookings by the owner (`POST /api/reservations/manual`) skip the `PENDING` step. iCal imports create unavailable periods (flagged as conflicts instead of rejected).
+
+## Guest access and unlock flow
+
+```mermaid
+sequenceDiagram
+    participant Box as Key box
+    participant MQ as Broker
+    participant BE as Backend
+    participant DB as PostgreSQL
+    Box->>MQ: smartkey/devices/{id}/scan {messageId, slot, code}
+    MQ->>BE: deliver (QoS 1)
+    BE->>DB: one transaction: dedup messageId, rate limit, verify + consume PIN phase,<br/>insert UNLOCK (or DENY) command linked to the code
+    BE->>MQ: after commit: publish command to .../{id}/commands
+    MQ->>Box: UNLOCK {commandId, slot, phase, expiresAt}
+    Box->>MQ: .../{id}/acks {commandId, status}
+    MQ->>BE: ack -> command ACKED or REJECTED
+    BE->>MQ: PUBACK for each inbound message only after its transaction committed
+```
+
+- **Retries:** an unacknowledged command is re-sent after `ackTimeout` until `maxAttempts`, then it becomes `FAILED`. A command never runs after `expiresAt`, because the box also refuses expired commands.
+- **Outcomes** (`UnlockOutcomes`):
+  - `REJECTED`, or expired before any publish call started: the PIN phase is restored;
+  - `FAILED`, expired after sending, or an uncertain publish: the PIN stays consumed and the owner is alerted.
+- **Inbound failures:** a temporary database failure leaves the MQTT message unacknowledged so the broker redelivers it. A permanent failure stores a sanitised dead letter and then acknowledges.
+
+## Key pickup and key return
+
+```mermaid
+stateDiagram-v2
+    [*] --> CONFIRMED
+    CONFIRMED --> CHECKED_IN: KEY_REMOVED (door OPEN or UNKNOWN)
+    CHECKED_IN --> CHECKED_OUT: KEY_RETURNED after departure PIN
+    CHECKED_IN --> OVERDUE: key not returned after check-out + tolerance (scheduled job)
+    OVERDUE --> CHECKED_OUT: KEY_RETURNED
+```
+
+- The firmware state machine (planned, from the master plan) is `LOCKED → INPUT → VALIDATING → UNLOCKING → WAITING_DOOR_OPEN → WAITING_KEY_EVENT → WAITING_DOOR_CLOSE → LOCKED`. The backend rules follow it.
+- `KEY_REMOVED` behind a `CLOSED` door changes nothing and raises `KEY_STATE_CONFLICT`.
+- Events older than the last event of the slot are kept in history only.
+- Checkout publishes `ReservationCheckedOutEvent`, which creates a cleaning task.
+
+## Notifications and scheduled jobs
+
+```mermaid
+flowchart LR
+    EV[Device event recorder] -->|DeviceAlertEvent| ON[OwnerNotificationService]
+    RC[ReservationCreatedEvent] --> ON
+    ON -->|row + email outbox| DB[(owner_notifications)]
+    DISP[OwnerNotificationDispatcher<br/>every 10 s] -->|claim, send, retry/backoff| MAIL[EmailSender]
+    RE[Reservation events] --> GM[GuestMessageService] --> GMS[GuestMessageScheduler<br/>every 5 s]
+```
+
+| Job | Interval |
+|---|---|
+| command dispatch, unacknowledged requeue (`DeviceScheduler`) | every 1 s |
+| device watchdog (offline boxes) | every 30 s |
+| expired rate-limit counters purge | every 5 minutes |
+| device cleanup (old processed message ids, finished commands) | 03:30 daily |
+| overdue reservations (`ReservationScheduler`) | every 1 minute |
+| iCal sync | `smartkey.ical.sync-delay`, default 5 minutes |
+| guest message dispatch | every 5 s; expired guest links cleared at 03:00 |
+| owner notification emails | every 10 s |
+
+All jobs are off when `smartkey.scheduling.enabled=false` (tests call them directly).
+
+## Device provisioning (production broker)
+
+```mermaid
+sequenceDiagram
+    participant Owner
+    participant BE as Backend
+    participant DB as PostgreSQL
+    participant MQ as Mosquitto Dynamic Security
+    Owner->>BE: POST /api/key-boxes {deviceId}
+    BE->>DB: insert key box + credential row PENDING (commit)
+    BE->>DB: lock credential row
+    BE->>MQ: $CONTROL/dynamic-security/v1: createRole smartkey-box-{id}, createClient/setClientPassword, enableClient
+    MQ-->>BE: response (correlationData)
+    BE->>DB: ACTIVE, version+1 (only after the broker confirmed)
+    BE-->>Owner: 201 with one-time password (no-store)
+    Note over BE,MQ: broker down -> 503 / box stays PENDING, last_error saved, call can be repeated
+```
+
+- **Rotation:** the same call, with a new password. The broker closes sessions opened with the old one.
+- **Revocation:** `disableClient` closes the open session and blocks reconnects.
+- **Bootstrap:** the admin and backend accounts are created by `mosquitto/dynsec-setup.sh`.
+- **Not covered:** the password reaching the physical box is outside the backend (BLOCKED until firmware exists).
+
+## Infrastructure
+
+| Environment | Components |
+|---|---|
+| Local development | `docker-compose.yml` (PostgreSQL 16 on 5433, anonymous Mosquitto on 1883); backend with `mvn spring-boot:run` and the `development` profile (Swagger, the dev HTTP scan endpoint and relaxed MQTT checks); frontend with `npm run dev` |
+| Tests | Testcontainers PostgreSQL 16 and Mosquitto, cleaned up by Ryuk; the frontend E2E uses a mock API (`frontend/e2e/mock-api.mjs`) |
+| Images | `Dockerfile` (backend, user `smartkey`, port 8080) and `frontend/Dockerfile` (standalone Next.js, user `node`, port 3000). Secrets are given at run time through environment variables |
+| CI | `.github/workflows/ci.yml`: backend `mvn clean verify` + jar artifact; frontend lint/typecheck/Vitest/Playwright/build; Docker image builds after both |
+| Production | not deployed. The broker example is `mosquitto/production.conf.example` (TLS 8883, Dynamic Security) |

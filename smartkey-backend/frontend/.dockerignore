@@ -1,0 +1,16 @@
+#dependencies and build output are recreated inside the image
+node_modules
+.next
+out
+test-results
+playwright-report
+blob-report
+coverage
+debug.log
+*.tsbuildinfo
+.env
+.env.*
+.vscode
+.idea
+Dockerfile
+.dockerignore

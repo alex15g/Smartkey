@@ -22,7 +22,7 @@ class SimulatedKeyBoxTest {
     void duplicateCommandRepeatsItsOriginalAcknowledgement() throws Exception {
         List<String> acknowledgements = new ArrayList<>();
         SimulatorTransport transport = transport(acknowledgements);
-        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null), transport);
+        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null, null, null), transport);
         box.setDropAcks(true);
         String command = command("command-1", "UNLOCK", Instant.now().plusSeconds(30));
 
@@ -41,7 +41,7 @@ class SimulatedKeyBoxTest {
     void expiredCommandIsRejectedAndNeverExecuted() throws Exception {
         List<String> acknowledgements = new ArrayList<>();
         Instant now = Instant.parse("2026-11-12T10:00:00Z");
-        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null),
+        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null, null, null),
                 transport(acknowledgements), Clock.fixed(now, ZoneOffset.UTC));
 
         box.onCommand(command("command-2", "UNLOCK", now));
@@ -55,7 +55,7 @@ class SimulatedKeyBoxTest {
     @Test
     void physicalEventsAreBufferedDuringCrashAndSentAfterReconnect() throws Exception {
         RecordingTransport transport = new RecordingTransport();
-        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null),
+        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null, null, null),
                 transport);
         box.connect();
         transport.messages.clear();
@@ -75,7 +75,7 @@ class SimulatedKeyBoxTest {
     @Test
     void statusAndModeEventsIncludeTheCurrentDeviceState() throws Exception {
         RecordingTransport transport = new RecordingTransport();
-        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null),
+        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null, null, null),
                 transport);
         box.connect();
         assertThat(transport.messages).anySatisfy(message ->

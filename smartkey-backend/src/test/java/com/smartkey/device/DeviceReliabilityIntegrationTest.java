@@ -34,9 +34,9 @@ import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.service.ReservationService;
 
 //timers are off in tests, every job is called by hand
-//ack timeout 0 makes a sent command late at once, two attempts keep the retry test short
+//the smallest valid ack timeout makes a sent command late almost at once, two attempts keep the retry test short
 @TestPropertySource(properties = {
-        "smartkey.device.ack-timeout=0s",
+        "smartkey.device.ack-timeout=1ms",
         "smartkey.device.max-attempts=2"
 })
 class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
@@ -60,7 +60,7 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
         DeviceCommand command = latestCommand(setup);
         assertThat(command.getStatus()).isEqualTo(CommandStatus.SENT);
 
-        dispatcher.requeueUnacked();
+        requeueLateCommands();
         assertThat(reload(command).getStatus()).isEqualTo(CommandStatus.PENDING);
 
         dispatcher.dispatchPending();
@@ -69,7 +69,7 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
         //same bytes, so the box can recognise the repeated command id
         verify(publisher, times(2)).publish(eq(Topics.commands(setup.deviceId())), eq(command.getPayload()));
 
-        dispatcher.requeueUnacked();
+        requeueLateCommands();
         assertThat(reload(command).getStatus()).isEqualTo(CommandStatus.FAILED);
         assertThat(eventTypesOf(setup)).contains(EventType.COMMAND_FAILED);
     }
@@ -81,7 +81,7 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
         DeviceCommand command = latestCommand(setup);
         sendAck(setup, command.getId(), "OK");
 
-        dispatcher.requeueUnacked();
+        requeueLateCommands();
 
         assertThat(reload(command).getStatus()).isEqualTo(CommandStatus.ACKED);
     }
@@ -128,7 +128,7 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
 
         jdbc.update("update device_commands set expires_at = ? where id = ?",
                 Timestamp.from(Instant.now().minusSeconds(5)), command.getId());
-        dispatcher.requeueUnacked();
+        requeueLateCommands();
 
         assertThat(reload(command).getStatus()).isEqualTo(CommandStatus.EXPIRED);
         //only the first failed try reached the publisher
@@ -147,11 +147,11 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
         assertThat(command.getAttempts()).isEqualTo(1);
         jdbc.update("update device_commands set last_publish_attempt_at = ? where id = ?",
                 Timestamp.from(Instant.now().minusSeconds(20)), command.getId());
-        dispatcher.requeueUnacked();
+        requeueLateCommands();
         dispatcher.dispatchPending();
         jdbc.update("update device_commands set last_publish_attempt_at = ? where id = ?",
                 Timestamp.from(Instant.now().minusSeconds(20)), command.getId());
-        dispatcher.requeueUnacked();
+        requeueLateCommands();
 
         assertThat(reload(command).getStatus()).isEqualTo(CommandStatus.FAILED);
         assertThat(reload(command).getAttempts()).isEqualTo(2);
@@ -345,5 +345,11 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
 
     private int count(String table, String column, UUID id) {
         return jdbc.queryForObject("select count(*) from " + table + " where " + column + " = ?", Integer.class, id);
+    }
+
+    //waits past the 1ms ack timeout, so the sent command is late like in production after 15s
+    private void requeueLateCommands() throws InterruptedException {
+        Thread.sleep(5);
+        dispatcher.requeueUnacked();
     }
 }

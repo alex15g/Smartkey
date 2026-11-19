@@ -19,13 +19,17 @@ public enum EventType {
     DEVICE_OFFLINE,
     COMMAND_FAILED,
     ACCESS_LOCKED_OUT,
-    KEY_NOT_RETURNED;
+    KEY_NOT_RETURNED,
+    KEY_STATE_CONFLICT,
+    UNLOCK_UNCONFIRMED,
+    DEVICE_MESSAGE_REJECTED;
 
     //events that the owner must hear about
     public boolean isAlert() {
         return switch (this) {
             case TAMPER, POWER_LOST, BATTERY_LOW, UNAUTHORIZED_DOOR_OPEN, DEVICE_OFFLINE, COMMAND_FAILED,
-                    ACCESS_LOCKED_OUT, KEY_NOT_RETURNED -> true;
+                    ACCESS_LOCKED_OUT, KEY_NOT_RETURNED, KEY_STATE_CONFLICT,
+                    UNLOCK_UNCONFIRMED, DEVICE_MESSAGE_REJECTED -> true;
             default -> false;
         };
     }

@@ -90,7 +90,7 @@ public class ScanService {
         AccessDecision decision = access.verify(slot.getCabinId(), scan.code());
         if (decision.outcome() == AccessOutcome.GRANTED) {
             recorder.record(box, slot.getSlotNumber(), EventType.SCAN_ACCEPTED, scan.scannedAt(), null);
-            commands.enqueueUnlock(box, slot.getSlotNumber(), decision.phase());
+            commands.enqueueUnlock(box, slot.getSlotNumber(), decision.phase(), decision.codeId());
             return;
         }
         recorder.record(box, slot.getSlotNumber(), EventType.SCAN_REJECTED, scan.scannedAt(), decision.outcome().name());

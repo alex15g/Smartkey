@@ -16,8 +16,20 @@ import com.smartkey.shared.error.BusinessRuleException;
 @Component
 public class IcalFeedClient {
 
+    static final int MAX_BYTES = 2_000_000;
+
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER).build();
+    private final Duration requestTimeout;
+
+    public IcalFeedClient() {
+        this(Duration.ofSeconds(10));
+    }
+
+    //tests use a short timeout, production keeps ten seconds
+    IcalFeedClient(Duration requestTimeout) {
+        this.requestTimeout = requestTimeout;
+    }
 
     public byte[] fetch(String rawUrl) {
         URI uri = validate(rawUrl);
@@ -25,7 +37,18 @@ public class IcalFeedClient {
             for (InetAddress address : InetAddress.getAllByName(uri.getHost())) {
                 if (isPrivate(address)) throw invalidUrl();
             }
-            HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
+        } catch (BusinessRuleException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new IllegalStateException("ICAL_FETCH_FAILED");
+        }
+        return download(uri);
+    }
+
+    //the http part after the url and the addresses were accepted: no redirects, only 200, bounded size and time
+    byte[] download(URI uri) {
+        try {
+            HttpRequest request = HttpRequest.newBuilder(uri).timeout(requestTimeout)
                     .header("Accept", "text/calendar, text/plain;q=0.8")
                     .header("User-Agent", "SmartKey-iCal-Sync/1.0").GET().build();
             HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
@@ -37,13 +60,17 @@ public class IcalFeedClient {
                 int read;
                 while ((read = input.read(buffer)) >= 0) {
                     total += read;
-                    if (total > 2_000_000) throw new IllegalStateException("ICAL_TOO_LARGE");
+                    if (total > MAX_BYTES) throw new IllegalStateException("ICAL_TOO_LARGE");
                     output.write(buffer, 0, read);
                 }
                 return output.toByteArray();
             }
         } catch (BusinessRuleException exception) {
             throw exception;
+        } catch (IllegalStateException exception) {
+            //keep our own categories (too large, bad status), the generic catch below would hide them
+            if (exception.getMessage() != null && exception.getMessage().startsWith("ICAL_")) throw exception;
+            throw new IllegalStateException("ICAL_FETCH_FAILED");
         } catch (Exception exception) {
             throw new IllegalStateException("ICAL_FETCH_FAILED");
         }

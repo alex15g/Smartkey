@@ -48,7 +48,7 @@ codul de scanare este unul dintre cele doua coduri numerice de 6 cifre emise sep
 |:--|:--|:--|
 | `DOOR_OPENED` | da | usa devine OPEN. fara un unlock recent (2 minute) apare si `UNAUTHORIZED_DOOR_OPEN` (nu in mod DEGRADED) |
 | `DOOR_CLOSED` | da | usa devine CLOSED |
-| `KEY_REMOVED` | da | cheia WITH_GUEST, rezervarea confirmata care ruleaza trece in CHECKED_IN |
+| `KEY_REMOVED` | da | cheia WITH_GUEST, rezervarea confirmata care ruleaza trece in CHECKED_IN. Acceptat doar cu usa OPEN (sau UNKNOWN, cutie fara raport de usa); cu usa CLOSED starea nu se schimba si apare alerta `KEY_STATE_CONFLICT`. Un KEY_REMOVED repetat cand cheia este deja WITH_GUEST ramane doar in istoric |
 | `KEY_RETURNED` | da | se aplica doar daca starea anterioara a cheii este WITH_GUEST; altfel evenimentul ramane in istoric si nu schimba starea |
 | `SCAN_REJECTED` | da | doar istoric |
 | `TAMPER` | nu | istoric + alerta |
@@ -97,8 +97,22 @@ daca nu vine nimic 90 de secunde, backend-ul marcheaza cutia offline singur (o c
 6. ACK-ul MQTT QoS 1 se confirma numai dupa commit-ul handlerului. Erorile tranzitorii de persistenta lasa mesajul neconfirmat pentru redelivery; inserarea `messageId` si efectul handlerului sunt in aceeasi tranzactie
 7. mesajele duplicate de la cutie se ignora dupa `messageId` (retinute 7 zile)
 
+## comenzi unlock esuate si codul oaspetelui
+- un `UNLOCK` retine id-ul codului si faza consumata (`device_commands.access_code_id`, `access_phase`, migrarea V29), niciodata PIN-ul
+- esec definitiv (ack `REJECTED`, inclusiv intarziat, sau comanda expirata inainte de orice incercare de publicare): faza codului redevine utilizabila o singura data
+- rezultat incert (fara ack dupa toate incercarile -> `COMMAND_FAILED`, sau expirata dupa trimitere -> `UNLOCK_UNCONFIRMED`): codul ramane consumat, proprietarul primeste alerta cu instructiunea de a emite coduri noi
+- un ack duplicat pentru o comanda terminala nu mai schimba nimic
+- validare la pornire: `max-attempts x (ack-timeout + 2s planificare) <= unlock-ttl`, valori zero sau negative opresc pornirea
+
 ## securitate
 - brokerul din `docker-compose.yml` accepta conexiuni anonime, doar pentru dezvoltare
+- in afara profilului `development` backend-ul cere credentiale si url `ssl://`; certificatul brokerului este validat cu truststore-ul PKCS12 din `SMARTKEY_MQTT_TRUSTSTORE_PATH` si verificarea numelui de host
+- `mosquitto/production.conf.example`: un singur listener TLS 8883, fara anonimi, conturile si ACL-urile sunt in pluginul Mosquitto Dynamic Security. `mosquitto/dynsec-setup.sh init` creeaza contul admin (broker oprit), `dynsec-setup.sh backend` creeaza rolul si contul runtime al backend-ului (broker pornit); parolele vin doar din variabile de mediu
+- provizionare per cutie (`smartkey.mqtt.provisioning.*`, obligatorie in afara profilului `development` cand MQTT este activ): la inregistrarea cutiei se creeaza randul `device_mqtt_credentials` (V30, `PENDING`), apoi backend-ul creeaza prin `$CONTROL/dynamic-security/v1` contul `username = deviceId` cu rolul propriu `smartkey-box-{deviceId}` (publish doar pe `scan/acks/events/status` proprii, subscribe doar pe `commands` proprii). Parola este afisata o singura data in raspuns (`Cache-Control: no-store`) si nu este stocata de backend
+- rotatie: `POST /api/key-boxes/{id}/mqtt-credentials` seteaza o parola noua (versiune +1). Broker-ul inchide imediat si sesiunea deschisa cu parola veche, deci cutia trebuie sa primeasca parola noua inainte de urmatoarea conectare
+- revocare: `DELETE /api/key-boxes/{id}/mqtt-credentials` dezactiveaza contul, inchide sesiunea activa si blocheaza reconectarea; o emitere noua il reactiveaza cu alta parola
+- consistenta: baza de date se schimba doar dupa confirmarea broker-ului; daca broker-ul nu raspunde, API-ul intoarce 503, starea si parola anterioara raman valide, eroarea se pastreaza in `last_error`, iar apelul poate fi repetat (operatiile sunt idempotente). O cutie inregistrata cand broker-ul e indisponibil ramane `PENDING` pana la o emitere reusita
+- limitare: daca broker-ul confirma o parola noua dar commit-ul in baza de date esueaza, parola returnata se pierde; recuperarea este o emitere noua. Livrarea parolei catre cutie este manuala (nu exista firmware in repository)
 - pentru hardware: broker autentificat cu utilizator separat pentru fiecare cutie si ACL care limiteaza dispozitivul la propriile topicuri; backend-ul foloseste credentalele sale. Exemplele sunt in `mosquitto/production.conf.example` si `mosquitto/acl.example`; fisierul activ din compose ramane exclusiv development
 - in exemplul ACL, numele de utilizator MQTT al cutiei trebuie sa fie identic cu `deviceId`-ul canonic inregistrat in baza de date
 - fara ACL, oricine poate publica pe topicul altei cutii, iar scanarea nu are alta autentificare pe cale mqtt

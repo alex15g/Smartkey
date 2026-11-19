@@ -21,10 +21,19 @@ smartkey:
     #test only values
     pepper: c21hcnRrZXktdGVzdC1wZXBwZXItZm9yLWFjY2Vzcy1jb2RlLXRlc3RzLTIwMjY=
     device-key: test-device-key
+  ical:
+    #test only value, aes-256 key for stored feed urls
+    encryption-key: dGVzdC1vbmx5LWljYWwta2V5LWZvci1zbWFydGtleTE=
   #no broker and no timers in tests, the jobs are called by hand
   mqtt:
     enabled: false
   scheduling:
+    enabled: false
+#same secure default as the production application.yml, the development profile switches the docs on
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
     enabled: false
 spring:
   datasource:

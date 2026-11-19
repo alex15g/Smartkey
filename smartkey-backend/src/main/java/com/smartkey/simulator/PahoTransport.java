@@ -8,6 +8,7 @@ import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 
+import com.smartkey.device.mqtt.MqttTls;
 import com.smartkey.device.protocol.Channel;
 import com.smartkey.device.protocol.Topics;
 
@@ -37,6 +38,10 @@ public class PahoTransport implements SimulatorTransport {
         if (config.username() != null) {
             options.setUserName(config.username());
             options.setPassword(config.password() == null ? new char[0] : config.password().toCharArray());
+        }
+        if (MqttTls.isTls(config.brokerUrl())) {
+            options.setSocketFactory(MqttTls.socketFactory(config.truststore(), config.truststorePassword()));
+            options.setHttpsHostnameVerificationEnabled(true);
         }
         client.connect(options);
         client.subscribe(Topics.commands(config.deviceId()), QOS, (topic, message) ->

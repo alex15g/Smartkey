@@ -1,0 +1,6 @@
+#local development only: swagger ui and the openapi schema are public here
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

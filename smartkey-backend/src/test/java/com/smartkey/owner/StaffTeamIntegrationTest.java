@@ -1,5 +1,6 @@
 package com.smartkey.owner;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -110,6 +111,87 @@ class StaffTeamIntegrationTest extends DeviceTestSupport {
         mvc.perform(post("/api/public/staff-invitations/" + expiredToken + "/accept")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"A-strong-test-password\"}"))
                 .andExpect(status().isNotFound());
+        mvc.perform(get("/api/owner/team").header("Authorization", "Bearer " + setup.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.invitations").isEmpty());
+    }
+
+    @Test
+    void anotherOwnerCannotInviteToOrRevokeTheTeamOfACabin() throws Exception {
+        Setup setup = setupAroundNow();
+        String staffToken = acceptInvitation(setup, "RESERVATIONS");
+        var pending = createInvitation(setup, "pending-" + UUID.randomUUID() + "@example.test", "CLEANING");
+        UUID grantId = jdbc.queryForObject("select id from owner_staff_grants where cabin_id = ?", UUID.class,
+                UUID.fromString(setup.cabinId()));
+        String intruder = createVerifiedOwnerToken();
+
+        mvc.perform(post("/api/owner/team/invitations").header("Authorization", "Bearer " + intruder)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"intruder-staff@example.test\",\"cabinId\":\"" + setup.cabinId()
+                                + "\",\"permission\":\"RESERVATIONS\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete("/api/owner/team/grants/" + grantId).header("Authorization", "Bearer " + intruder))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete("/api/owner/team/invitations/" + pending.get("id").asText())
+                        .header("Authorization", "Bearer " + intruder))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/owner/team").header("Authorization", "Bearer " + intruder))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.grants").isEmpty())
+                .andExpect(jsonPath("$.invitations").isEmpty());
+
+        assertThat(jdbc.queryForObject("select count(*) from owner_staff_grants where id = ?",
+                Integer.class, grantId)).isEqualTo(1);
+        mvc.perform(get("/api/staff/reservations").header("Authorization", "Bearer " + staffToken)
+                        .param("from", Instant.now().minusSeconds(86400).toString())
+                        .param("to", Instant.now().plusSeconds(172800).toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].cabinId").value(setup.cabinId()));
+    }
+
+    @Test
+    void staffCannotManageTheTeamOrUseAnotherPermission() throws Exception {
+        Setup setup = setupAroundNow();
+        String cleaner = acceptInvitation(setup, "CLEANING");
+        String from = Instant.now().minusSeconds(86400).toString();
+        String to = Instant.now().plusSeconds(172800).toString();
+
+        mvc.perform(get("/api/owner/team").header("Authorization", "Bearer " + cleaner)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/owner/team/invitations").header("Authorization", "Bearer " + cleaner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"escalate@example.test\",\"cabinId\":\"" + setup.cabinId()
+                                + "\",\"permission\":\"RESERVATIONS\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/staff/reservations").header("Authorization", "Bearer " + cleaner)
+                        .param("from", from).param("to", to))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get("/api/maintenance/tickets").header("Authorization", "Bearer " + cleaner))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/reservations/" + setup.reservationId() + "/access-code")
+                        .header("Authorization", "Bearer " + cleaner))
+                .andExpect(status().isForbidden());
+
+        assertThat(jdbc.queryForObject("select count(*) from owner_staff_invites where email = 'escalate@example.test'",
+                Integer.class)).isZero();
+    }
+
+    @Test
+    void invitationRejectsInvalidRequestsAndExistingAccounts() throws Exception {
+        Setup setup = setupAroundNow();
+        String[] invalid = {
+                "{\"email\":\"not-an-email\",\"cabinId\":\"" + setup.cabinId() + "\",\"permission\":\"CLEANING\"}",
+                "{\"email\":\"x@example.test\",\"cabinId\":\"" + setup.cabinId() + "\",\"permission\":\"OWNER\"}",
+                "{\"email\":\"x@example.test\",\"permission\":\"CLEANING\"}"};
+        for (String body : invalid) {
+            mvc.perform(post("/api/owner/team/invitations").header("Authorization", "Bearer " + setup.token())
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        String ownerEmail = jdbc.queryForObject("select u.email from users u join properties p on p.owner_id = u.id "
+                + "join cabins c on c.property_id = p.id where c.id = ?", String.class, UUID.fromString(setup.cabinId()));
+        mvc.perform(post("/api/owner/team/invitations").header("Authorization", "Bearer " + setup.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + ownerEmail + "\",\"cabinId\":\"" + setup.cabinId()
+                                + "\",\"permission\":\"CLEANING\"}"))
+                .andExpect(status().isConflict());
+
         mvc.perform(get("/api/owner/team").header("Authorization", "Bearer " + setup.token()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.invitations").isEmpty());
     }

@@ -33,22 +33,27 @@ public class CommandService {
     private final ObjectMapper mapper;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final UnlockOutcomes unlockOutcomes;
 
     public CommandService(DeviceCommandRepository commands, DeviceProperties properties, ObjectMapper mapper,
-                          ApplicationEventPublisher events, Clock clock) {
+                          ApplicationEventPublisher events, Clock clock, UnlockOutcomes unlockOutcomes) {
         this.commands = commands;
         this.properties = properties;
         this.mapper = mapper;
         this.events = events;
         this.clock = clock;
+        this.unlockOutcomes = unlockOutcomes;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public DeviceCommand enqueueUnlock(KeyBox box, int slot, AccessPhase phase) {
+    public DeviceCommand enqueueUnlock(KeyBox box, int slot, AccessPhase phase, UUID accessCodeId) {
         Instant now = clock.instant();
         UUID id = UUID.randomUUID();
         Instant expiresAt = now.plus(properties.unlockTtl());
-        return save(box, slot, CommandType.UNLOCK, CommandMessage.unlock(id, slot, phase, now, expiresAt), now, expiresAt);
+        CommandMessage message = CommandMessage.unlock(id, slot, phase, now, expiresAt);
+        DeviceCommand command = new DeviceCommand(id, box, slot, CommandType.UNLOCK, toJson(message), now, expiresAt);
+        command.linkAccessCode(accessCodeId, phase);
+        return save(command);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -72,13 +77,18 @@ public class CommandService {
             }
             Instant now = clock.instant();
             if (command.isExpiredAt(now)) {
+                //a late ok cannot revive the command, a late rejection still proves the door stayed locked
                 command.expire();
+                if (ack.status() == AckStatus.REJECTED) {
+                    unlockOutcomes.rejected(command);
+                }
                 return;
             }
             if (ack.status() == AckStatus.OK) {
                 command.acknowledge(now);
             } else {
                 command.reject(now);
+                unlockOutcomes.rejected(command);
                 log.warn("command {} was rejected by the box", command.getId());
             }
         }, () -> log.warn("ack for unknown command {}", ack.commandId()));
@@ -86,7 +96,10 @@ public class CommandService {
 
     private DeviceCommand save(KeyBox box, int slot, CommandType type, CommandMessage message,
                                Instant now, Instant expiresAt) {
-        DeviceCommand command = new DeviceCommand(message.commandId(), box, slot, type, toJson(message), now, expiresAt);
+        return save(new DeviceCommand(message.commandId(), box, slot, type, toJson(message), now, expiresAt));
+    }
+
+    private DeviceCommand save(DeviceCommand command) {
         commands.save(command);
         events.publishEvent(new CommandQueuedEvent());
         return command;

@@ -5,6 +5,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +22,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.smartkey.device.domain.EventType;
+import com.smartkey.device.domain.KeyBoxRepository;
 import com.smartkey.device.protocol.Channel;
 import com.smartkey.device.protocol.DeviceTopic;
 import com.smartkey.device.protocol.Topics;
@@ -36,14 +39,21 @@ public class DeadLetterStore {
     private static final List<String> EVENT_FIELDS = List.of("messageId", "type", "slot", "occurredAt");
     private static final List<String> STATUS_FIELDS = List.of("online", "firmware", "mode", "at");
 
+    private static final Duration ALERT_INTERVAL = Duration.ofHours(1);
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final KeyBoxRepository boxes;
+    private final DeviceEventRecorder recorder;
 
-    public DeadLetterStore(JdbcTemplate jdbc, ObjectMapper mapper, Clock clock) {
+    public DeadLetterStore(JdbcTemplate jdbc, ObjectMapper mapper, Clock clock, KeyBoxRepository boxes,
+                           DeviceEventRecorder recorder) {
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.clock = clock;
+        this.boxes = boxes;
+        this.recorder = recorder;
     }
 
     //own transaction, the handler transaction is already rolled back and must not take this row with it
@@ -68,6 +78,25 @@ public class DeadLetterStore {
                 target.map(found -> truncate(found.deviceId(), 64)).orElse(null),
                 channel == null ? null : channel.name(), sanitize(channel, json, messageId),
                 reason.name(), errorType == null ? null : truncate(errorType, 300), now, now);
+    }
+
+    //one owner alert per box and hour, a box that keeps sending bad messages does not flood the owner
+    //called after the dead letter is committed, a failure here never blocks the acknowledgement
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void alertOwner(String topic) {
+        Optional<DeviceTopic> target = Topics.parse(topic);
+        if (target.isEmpty()) {
+            return;
+        }
+        boxes.findByDeviceId(target.get().deviceId()).ifPresent(box -> {
+            Instant now = clock.instant();
+            Boolean recent = jdbc.queryForObject("select exists (select 1 from device_events where key_box_id = ? "
+                            + "and type = ? and received_at > ?)", Boolean.class, box.getId(),
+                    EventType.DEVICE_MESSAGE_REJECTED.name(), Timestamp.from(now.minus(ALERT_INTERVAL)));
+            if (!Boolean.TRUE.equals(recent)) {
+                recorder.record(box, null, EventType.DEVICE_MESSAGE_REJECTED, now, null);
+            }
+        });
     }
 
     //the box id is unique, without it a hash of a non scan message stands in, a scan is never hashed

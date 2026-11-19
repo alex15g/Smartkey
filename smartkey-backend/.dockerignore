@@ -1,0 +1,21 @@
+#only pom.xml and src are needed for the backend image
+.git
+.github
+.idea
+.vscode
+target
+frontend
+http
+docs
+mosquitto
+.smartkey-uploads
+*.md
+*.ps1
+repomix-output.xml
+docker-compose.yml
+.env
+.env.*
+**/*.p12
+**/*.key
+**/*.pem
+**/*.crt

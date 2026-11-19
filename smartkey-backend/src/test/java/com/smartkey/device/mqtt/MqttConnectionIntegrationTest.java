@@ -47,7 +47,7 @@ class MqttConnectionIntegrationTest {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("production");
         MqttConnection connection = new MqttConnection(new MqttProperties(true, "tcp://localhost:1883", "backend",
-                null, null, Duration.ofSeconds(1), Duration.ofSeconds(1)),
+                null, null, Duration.ofSeconds(1), Duration.ofSeconds(1), null, null),
                 org.mockito.Mockito.mock(DeviceMessageRouter.class), org.mockito.Mockito.mock(DeadLetterStore.class),
                 environment);
 
@@ -154,6 +154,43 @@ class MqttConnectionIntegrationTest {
                 Thread.sleep(1500);
                 assertThat(invalidDeliveries.get()).isEqualTo(1);
                 verify(deadLetters).save(EVENTS_TOPIC, "null", DeadLetterStore.Reason.INVALID_PAYLOAD, null);
+            } finally {
+                close(device, backend);
+            }
+        }
+    }
+
+    @Test
+    void ownerAlertRunsAfterTheDeadLetterAndItsFailureStillAcknowledges() throws Exception {
+        DeviceMessageRouter router = org.mockito.Mockito.mock(DeviceMessageRouter.class);
+        AtomicInteger deliveries = new AtomicInteger();
+        doAnswer(invocation -> {
+            deliveries.incrementAndGet();
+            throw new org.springframework.dao.DataIntegrityViolationException("value violates a constraint");
+        }).when(router).route(anyString(), anyString());
+        DeadLetterStore deadLetters = org.mockito.Mockito.mock(DeadLetterStore.class);
+        CountDownLatch alerted = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            alerted.countDown();
+            throw new IllegalStateException("notification table unavailable");
+        }).when(deadLetters).alertOwner(anyString());
+
+        try (GenericContainer<?> broker = startBroker()) {
+            String brokerUrl = brokerUrl(broker);
+            MqttConnection backend = startBackend(brokerUrl, newClientId("be"), router, deadLetters);
+            MqttClient device = connectDevice(brokerUrl);
+            try {
+                publish(device, "{\"messageId\":\"constraint\"}");
+
+                assertThat(alerted.await(15, TimeUnit.SECONDS)).isTrue();
+                Thread.sleep(1500);
+                //constraint violations are permanent: stored once, acknowledged, never sent again
+                assertThat(deliveries.get()).isEqualTo(1);
+                org.mockito.InOrder order = org.mockito.Mockito.inOrder(deadLetters);
+                order.verify(deadLetters).save(eq(EVENTS_TOPIC), anyString(), eq(DeadLetterStore.Reason.PROCESSING_FAILED),
+                        contains("DataIntegrityViolationException"));
+                order.verify(deadLetters).alertOwner(EVENTS_TOPIC);
+                assertThat(backend.isSubscribed()).isTrue();
             } finally {
                 close(device, backend);
             }
@@ -307,7 +344,7 @@ class MqttConnectionIntegrationTest {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("development");
         MqttConnection backend = new MqttConnection(new MqttProperties(true, brokerUrl, clientId,
-                null, null, Duration.ofMillis(250), Duration.ofSeconds(2)), router, deadLetters, environment);
+                null, null, Duration.ofMillis(250), Duration.ofSeconds(2), null, null), router, deadLetters, environment);
         backend.start();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (!backend.isSubscribed() && System.nanoTime() < deadline) Thread.sleep(25);

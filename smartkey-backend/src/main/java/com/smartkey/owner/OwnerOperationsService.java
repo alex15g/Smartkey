@@ -179,8 +179,9 @@ public class OwnerOperationsService {
         if (!Boolean.TRUE.equals(owned)) throw new NotFoundException("cabin not found");
     }
 
+    //a ticket of another owner is reported as missing, so no update or history entry can touch it
     private Map<String, Object> maintenanceTicket(UUID ownerId, UUID id) {
-        return jdbc.query("select t.id,t.cabin_id as \"cabinId\",c.name as \"cabinName\",t.title,t.category,t.description, "
+        Map<String, Object> ticket = jdbc.query("select t.id,t.cabin_id as \"cabinId\",c.name as \"cabinName\",t.title,t.category,t.description, "
                         + "t.status,t.cost,t.currency,t.opened_at as \"openedAt\",t.resolved_at as \"resolvedAt\",t.updated_at as \"updatedAt\" "
                         + "from maintenance_tickets t join cabins c on c.id=t.cabin_id join properties p on p.id=c.property_id "
                         + "where t.id=? and p.owner_id=?", result -> result.next() ? Map.ofEntries(
@@ -190,6 +191,8 @@ public class OwnerOperationsService {
                         Map.entry("status", result.getString("status")), Map.entry("cost", result.getBigDecimal("cost") == null ? BigDecimal.ZERO : result.getBigDecimal("cost")),
                         Map.entry("currency", result.getString("currency")), Map.entry("openedAt", result.getDate("openedAt").toLocalDate()),
                         Map.entry("updatedAt", result.getTimestamp("updatedAt").toInstant())) : null, id, ownerId);
+        if (ticket == null) throw new NotFoundException("maintenance ticket not found");
+        return ticket;
     }
 
     private void recordMaintenanceEvent(UUID ticketId, UUID actorId, String action, String detail) {

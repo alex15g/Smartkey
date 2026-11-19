@@ -3,6 +3,8 @@ package com.smartkey.device.domain;
 import java.time.Instant;
 import java.util.UUID;
 
+import com.smartkey.access.domain.AccessPhase;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -61,6 +63,13 @@ public class DeviceCommand {
     @Column(name = "acked_at")
     private Instant ackedAt;
 
+    @Column(name = "access_code_id", updatable = false)
+    private UUID accessCodeId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "access_phase", updatable = false, length = 20)
+    private AccessPhase accessPhase;
+
     protected DeviceCommand() {
         //for jpa
     }
@@ -76,6 +85,12 @@ public class DeviceCommand {
         this.status = CommandStatus.PENDING;
         this.createdAt = createdAt;
         this.expiresAt = expiresAt;
+    }
+
+    //the code phase this unlock consumed, needed to give it back after a definitive failure
+    public void linkAccessCode(UUID codeId, AccessPhase phase) {
+        this.accessCodeId = codeId;
+        this.accessPhase = phase;
     }
 
     public boolean isExpiredAt(Instant now) {
@@ -174,6 +189,14 @@ public class DeviceCommand {
 
     public String getLastPublishError() {
         return lastPublishError;
+    }
+
+    public UUID getAccessCodeId() {
+        return accessCodeId;
+    }
+
+    public AccessPhase getAccessPhase() {
+        return accessPhase;
     }
 
     public Instant getAckedAt() {

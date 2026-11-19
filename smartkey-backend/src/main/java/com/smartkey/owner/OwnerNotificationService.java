@@ -31,11 +31,26 @@ public class OwnerNotificationService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void onDeviceAlert(DeviceAlertEvent event) {
         String title = "Alertă dispozitiv: " + event.type();
-        String body = "Dispozitivul " + event.deviceId() + ", slot "
-                + (event.slotNumber() == null ? "necunoscut" : event.slotNumber())
-                + " a raportat evenimentul " + event.type() + ". Verifică starea cutiei în portal.";
+        String body = alertBody(event);
         notifications.insert(event.ownerId(), "DEVICE_" + event.type(), title, body,
                 "KEY_BOX", event.keyBoxId(), event.eventId(), clock.instant());
+    }
+
+    //unlock problems tell the owner what to do, never which code was used
+    private String alertBody(DeviceAlertEvent event) {
+        String where = "Dispozitivul " + event.deviceId() + ", slot "
+                + (event.slotNumber() == null ? "necunoscut" : event.slotNumber());
+        return switch (event.type()) {
+            case COMMAND_FAILED, UNLOCK_UNCONFIRMED -> where + ": comanda trimisă cutiei (de exemplu o deblocare) "
+                    + "nu a fost confirmată. Codul folosit de oaspete nu se reactivează automat, pentru că ușa "
+                    + "s-ar fi putut deschide. Verifică împreună cu oaspetele dacă a primit cheia și, dacă nu, "
+                    + "emite coduri noi din pagina rezervării.";
+            case DEVICE_MESSAGE_REJECTED -> where + " a trimis un mesaj care nu a putut fi procesat. Mesajul a fost "
+                    + "păstrat pentru investigare; verifică firmware-ul și conexiunea cutiei.";
+            case KEY_STATE_CONFLICT -> where + " a raportat scoaterea cheii cu ușa închisă. Starea cheii nu a fost "
+                    + "schimbată; verifică fizic cutia.";
+            default -> where + " a raportat evenimentul " + event.type() + ". Verifică starea cutiei în portal.";
+        };
     }
 
     @EventListener

@@ -2,7 +2,9 @@ package com.smartkey.ical;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -80,7 +82,12 @@ public class IcalImportFeedRepository {
     @Transactional
     public void replaceEvents(UUID feedId, UUID cabinId, List<IcalEvent> events, Instant now) {
         jdbc.update("delete from ical_import_events where feed_id = ?", feedId);
+        Set<String> seenUids = new HashSet<>();
         for (IcalEvent event : events) {
+            //a repeated uid (recurrence override) keeps the first occurrence instead of failing the whole feed
+            if (!seenUids.add(event.uid())) {
+                continue;
+            }
             Boolean conflict = jdbc.queryForObject("select exists (select 1 from reservations where cabin_id = ? "
                             + "and status in ('PENDING', 'CONFIRMED', 'CHECKED_IN', 'OVERDUE') "
                             + "and check_in_at < ? and check_out_at > ?) or exists "

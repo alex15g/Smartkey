@@ -12,10 +12,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.device.domain.DeviceCommandRepository;
 import com.smartkey.device.domain.DeviceEventRepository;
+import com.smartkey.device.domain.DoorState;
 import com.smartkey.device.domain.EventType;
 import com.smartkey.device.domain.KeyBox;
 import com.smartkey.device.domain.KeyBoxMode;
 import com.smartkey.device.domain.KeyBoxRepository;
+import com.smartkey.device.domain.KeyState;
 import com.smartkey.device.domain.Slot;
 import com.smartkey.device.domain.SlotRepository;
 import com.smartkey.device.protocol.EventMessage;
@@ -144,7 +146,7 @@ public class DeviceEventService {
         switch (type) {
             case DOOR_OPENED -> onDoorOpened(box, slot, occurredAt);
             case DOOR_CLOSED -> slot.doorClosed();
-            case KEY_REMOVED -> onKeyRemoved(slot, reservationId);
+            case KEY_REMOVED -> onKeyRemoved(box, slot, occurredAt, reservationId);
             case KEY_RETURNED -> onKeyReturned(slot, reservationId);
             default -> {
                 //the other types are only history and alerts
@@ -165,7 +167,18 @@ public class DeviceEventService {
         }
     }
 
-    private void onKeyRemoved(Slot slot, UUID reservationId) {
+    //the box releases a key only behind an open door (waiting door open, then waiting key event)
+    //unknown door state is accepted because a box may not have reported its doors yet
+    private void onKeyRemoved(KeyBox box, Slot slot, Instant occurredAt, UUID reservationId) {
+        if (slot.getDoorState() == DoorState.CLOSED) {
+            warnInvalid(box.getDeviceId(), EventType.KEY_REMOVED, slot.getSlotNumber(), "door is closed");
+            recorder.record(box, slot.getSlotNumber(), EventType.KEY_STATE_CONFLICT, occurredAt, null);
+            return;
+        }
+        if (slot.getKeyState() == KeyState.WITH_GUEST) {
+            warnInvalid(box.getDeviceId(), EventType.KEY_REMOVED, slot.getSlotNumber(), "key is already with the guest");
+            return;
+        }
         slot.keyRemoved();
         boolean updated = reservationId != null && reservations.markCheckedInReservation(reservationId);
         if (!updated) {
@@ -174,7 +187,7 @@ public class DeviceEventService {
     }
 
     private void onKeyReturned(Slot slot, UUID reservationId) {
-        if (slot.getKeyState() != com.smartkey.device.domain.KeyState.WITH_GUEST) {
+        if (slot.getKeyState() != KeyState.WITH_GUEST) {
             log.atWarn().addKeyValue("slot", slot.getSlotNumber()).addKeyValue("reason", "key was not with guest")
                     .log("key return ignored");
             return;

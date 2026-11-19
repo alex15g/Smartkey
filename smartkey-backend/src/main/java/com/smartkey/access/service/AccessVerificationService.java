@@ -56,6 +56,12 @@ public class AccessVerificationService implements AccessGateway {
         return decision;
     }
 
+    @Override
+    @Transactional
+    public boolean restoreAfterUnlockNotPerformed(UUID accessCodeId, AccessPhase phase) {
+        return codes.findByIdForUpdate(accessCodeId).map(code -> code.restore(phase)).orElse(false);
+    }
+
     private AccessDecision decide(UUID cabinId, String code, Instant now) {
         if (isLockedOut(cabinId, now)) {
             return AccessDecision.lockedOut();
@@ -74,7 +80,8 @@ public class AccessVerificationService implements AccessGateway {
                             .map(locked -> locked.phaseForHmac(hmac)
                                     .filter(phase::equals)
                                     .filter(lockedPhase -> locked.isUsable(lockedPhase, now))
-                                    .map(lockedPhase -> AccessDecision.granted(locked.consume(lockedPhase, now)))
+                                    .map(lockedPhase -> AccessDecision.granted(locked.consume(lockedPhase, now),
+                                            locked.getId()))
                                     .orElseGet(AccessDecision::denied))
                             .orElseGet(AccessDecision::denied);
                 })

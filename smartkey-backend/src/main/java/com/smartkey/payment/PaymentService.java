@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
+import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.shared.error.NotFoundException;
 
@@ -30,6 +31,10 @@ public class PaymentService {
     public PaymentView record(UUID ownerId, UUID reservationId, PaymentRequest request) {
         Reservation reservation = reservations.findOwnedByIdForUpdate(reservationId, ownerId)
                 .orElseThrow(() -> new NotFoundException("reservation not found"));
+        //a rejected request never became a stay, money for it is a refund and not a payment
+        if (reservation.getStatus() == ReservationStatus.REJECTED) {
+            throw new BusinessRuleException("a rejected reservation cannot accept a payment record");
+        }
         if (reservation.getTotalPrice() == null) {
             throw new BusinessRuleException("a reservation without a price cannot accept a payment record");
         }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { validSearchDates } from "@/lib/booking";
 
 export function SearchForm({ slug, compact = false }: { slug: string; compact?: boolean }) {
@@ -10,9 +10,8 @@ export function SearchForm({ slug, compact = false }: { slug: string; compact?: 
   const [checkOut, setCheckOut] = useState("");
   const [guests, setGuests] = useState("2");
   const [error, setError] = useState("");
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => setReady(true), []);
+  //false in the server html, true once the client has hydrated, so the inputs are not used before react is ready
+  const ready = useSyncExternalStore(subscribeToNothing, () => true, () => false);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -31,4 +30,8 @@ export function SearchForm({ slug, compact = false }: { slug: string; compact?: 
     <div className="flex items-end"><button className="button w-full" type="submit" disabled={!ready}>Caută disponibilitate</button></div>
     {error && <p className="error text-sm sm:col-span-2 lg:col-span-4" role="alert">{error}</p>}
   </form>;
+}
+
+function subscribeToNothing() {
+  return () => undefined;
 }

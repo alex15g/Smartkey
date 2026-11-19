@@ -1,3 +1,5 @@
+#reference only: the production broker keeps accounts and acls in the dynamic security plugin
+#the backend gives every box its own role with exactly these topics, see docs/mqtt-protocol.md
 pattern read smartkey/devices/%u/commands
 pattern write smartkey/devices/%u/scan
 pattern write smartkey/devices/%u/acks

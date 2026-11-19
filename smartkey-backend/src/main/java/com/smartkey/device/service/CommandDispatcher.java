@@ -33,10 +33,12 @@ public class CommandDispatcher {
     private final DeviceProperties properties;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
+    private final UnlockOutcomes unlockOutcomes;
 
     public CommandDispatcher(DeviceCommandRepository commands, KeyBoxRepository boxes, CommandPublisher publisher,
                              DeviceEventRecorder recorder, DeviceProperties properties, Clock clock,
-                             PlatformTransactionManager transactionManager) {
+                             PlatformTransactionManager transactionManager, UnlockOutcomes unlockOutcomes) {
+        this.unlockOutcomes = unlockOutcomes;
         this.commands = commands;
         this.boxes = boxes;
         this.publisher = publisher;
@@ -68,6 +70,7 @@ public class CommandDispatcher {
             Instant now = clock.instant();
             if (command.isExpiredAt(now)) {
                 command.expire();
+                unlockOutcomes.expired(command, command.getAttempts());
                 return Optional.of(PublishAttempt.skipped());
             }
             if (command.getAttempts() >= properties.maxAttempts()) {
@@ -94,6 +97,7 @@ public class CommandDispatcher {
             }
             if (command.isExpiredAt(now)) {
                 command.expire();
+                unlockOutcomes.expired(command, command.getAttempts());
                 continue;
             }
             command.requeue(properties.maxAttempts());
@@ -107,8 +111,12 @@ public class CommandDispatcher {
     private boolean publish(PublishAttempt attempt) {
         if (attempt.id() == null) return false;
         if (!attempt.expiresAt().isAfter(clock.instant())) {
+            //this attempt was counted but its publish call never started
             transactionTemplate.executeWithoutResult(status -> commands.findById(attempt.id())
-                    .filter(command -> !command.isTerminal()).ifPresent(DeviceCommand::expire));
+                    .filter(command -> !command.isTerminal()).ifPresent(command -> {
+                        command.expire();
+                        unlockOutcomes.expired(command, command.getAttempts() - 1);
+                    }));
             return false;
         }
         try {

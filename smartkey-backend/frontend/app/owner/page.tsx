@@ -3,14 +3,14 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../../lib/auth";
-import { addCalendarDays, calendarRangeInstants, calendarRangeQuery, isValidCalendarDate, isValidCalendarRange, propertyInstant, propertyStayInstants } from "../../lib/calendar-dates";
+import { calendarRangeInstants, calendarRangeQuery, isValidCalendarRange, propertyInstant } from "../../lib/calendar-dates";
 import { ownerFetch } from "../../lib/owner-api";
 import { clearReservationIdempotencyKey, getReservationIdempotencyKey } from "../../lib/reservationIdempotency";
 import { CalendarTimeline } from "../../components/owner/CalendarTimeline";
 import { CabinForm, CabinPhotoUpload, OwnerCabin } from "../../components/owner/CabinForms";
 import { OwnerPhoto } from "../../components/owner/OwnerPhoto";
 import { OwnerProperty, PropertyProfileForm } from "../../components/owner/PropertyProfileForm";
-import { OwnerCalendarReservation, OwnerIcalEvent, useOwnerCalendarData } from "../../lib/use-owner-calendar-data";
+import { OwnerCalendarReservation, useOwnerCalendarData } from "../../lib/use-owner-calendar-data";
 
 type Cabin = OwnerCabin;
 type Reservation = OwnerCalendarReservation;
@@ -81,7 +81,7 @@ export default function OwnerPage() {
   const [notice, setNotice] = useState("");
 
   const request = useCallback(<T,>(path: string, init?: RequestInit) => ownerFetch<T>(path, auth.accessToken, init), [auth.accessToken]);
-  const { reservations, icalEvents: calendarIcalEvents, loading: calendarLoading, refresh: refreshReservations } = useOwnerCalendarData({
+  const { reservations, icalEvents: calendarIcalEvents, refresh: refreshReservations } = useOwnerCalendarData({
     cabins, from, to, timezone: property?.timezone ?? "", request, onError: setError,
   });
   const loadExpenses = useCallback(async () => {
@@ -205,17 +205,31 @@ export default function OwnerPage() {
     catch (reason) { setError(reason instanceof Error ? reason.message : "Operațiunea nu a reușit."); return undefined; }
   }
 
-  async function loadBlocks() { setBlocks(await request<Block[]>(`calendar/blocks?from=${encodeURIComponent(startInstant(from))}&to=${encodeURIComponent(endInstant(to))}`)); }
-  async function loadHolds() { setHolds(await request<Hold[]>(`calendar/holds?from=${encodeURIComponent(startInstant(from))}&to=${encodeURIComponent(endInstant(to))}`)); }
+  //the selected dates as instants in the property time zone, null while the range is invalid
+  function selectedRangeQuery(extra: Record<string, string> = {}) {
+    return calendarRangeQuery(from, to, property?.timezone ?? "Europe/Bucharest", extra);
+  }
+
+  async function loadBlocks() {
+    const query = selectedRangeQuery();
+    if (query) setBlocks(await request<Block[]>(`calendar/blocks?${query}`));
+  }
+  async function loadHolds() {
+    const query = selectedRangeQuery();
+    if (query) setHolds(await request<Hold[]>(`calendar/holds?${query}`));
+  }
   async function loadIcal() {
+    const query = selectedRangeQuery(selectedCabin ? { cabinId: selectedCabin } : {});
+    if (!query) return;
     const [feedRows, eventRows] = await Promise.all([
       request<Feed[]>(`ical/import-feeds${selectedCabin ? `?cabinId=${selectedCabin}` : ""}`),
-      request<Row[]>(`ical/events?from=${encodeURIComponent(startInstant(from))}&to=${encodeURIComponent(endInstant(to))}${selectedCabin ? `&cabinId=${selectedCabin}` : ""}`),
+      request<Row[]>(`ical/events?${query}`),
     ]); setFeeds(feedRows); setEvents(eventRows);
   }
 
   async function downloadReport() {
-    const query = `from=${encodeURIComponent(startInstant(from))}&to=${encodeURIComponent(endInstant(to))}`;
+    const query = selectedRangeQuery();
+    if (!query) return;
     const response = await fetch(`/api/reports/summary.csv?${query}`, { headers: { Authorization: `Bearer ${auth.accessToken}` } });
     if (!response.ok) { setError("Exportul raportului nu a reușit."); return; }
     const file = await response.blob(); const url = URL.createObjectURL(file); const link = document.createElement("a");
@@ -311,7 +325,7 @@ export default function OwnerPage() {
 
     {section === "reservations" && <section className="mt-6 grid gap-5">
       <div className="card grid gap-4 p-5 md:grid-cols-[1fr_1fr_auto_auto]"><div className="field"><label htmlFor="from">De la</label><input id="from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div className="field"><label htmlFor="to">Până la</label><input id="to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div><button className="button self-end" onClick={() => void refreshReservations()}>Actualizează</button><button className="button button-secondary self-end" onClick={() => void Promise.all([loadBlocks(), loadHolds()])}>Încarcă blocări</button></div>
-      <article className="card p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Calendar și listă</h2><p className="text-sm text-stone-500">Calendar lunar sau cronologie pentru toate cabanele, cu rezervări colorate după stare și sursă.</p></div><div className="flex gap-2"><button className={`button ${calendarMode === "month" ? "" : "button-secondary"}`} onClick={() => setCalendarMode("month")}>Lunar</button><button className={`button ${calendarMode === "timeline" ? "" : "button-secondary"}`} onClick={() => setCalendarMode("timeline")}>Cronologie</button></div></div><CalendarTimeline cabins={cabins} reservations={reservations} from={from} mode={calendarMode} /><div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Field name="reservationSearch" label="Caută oaspete sau cabană" value={reservationSearch} onChange={setReservationSearch} /><SelectField name="reservationCabinFilter" label="Cabană" value={reservationCabin} options={[["", "Toate cabanele"], ...cabins.map((c) => [c.id, c.name] as [string, string])]} onChange={setReservationCabin} /><SelectField name="reservationStatusFilter" label="Stare" value={reservationStatus} options={[["", "Toate stările"], ...["PENDING", "CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "OVERDUE", "CANCELLED", "REJECTED"].map((v) => [v, v] as [string, string])]} onChange={setReservationStatus} /><SelectField name="reservationSourceFilter" label="Sursă" value={reservationSource} options={[["", "Toate sursele"], ...["DIRECT", "MANUAL", "AIRBNB_ICAL"].map((v) => [v, v] as [string, string])]} onChange={setReservationSource} /></div><div className="mt-4 grid gap-3">{visibleReservations.map((reservation) => <ReservationCard key={reservation.id} row={reservation} boxes={boxes} messages={messages} request={request} onChanged={async () => { await refreshReservations(); await refreshOverview(); }} onError={setError} />)}{visibleReservations.length === 0 && <p className="notice">Nu există rezervări care să corespundă filtrelor și intervalului ales.</p>}</div></article>
+      <article className="card p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Calendar și listă</h2><p className="text-sm text-stone-500">Calendar lunar sau cronologie pentru toate cabanele, cu rezervări colorate după stare și sursă.</p></div><div className="flex gap-2"><button className={`button ${calendarMode === "month" ? "" : "button-secondary"}`} onClick={() => setCalendarMode("month")}>Lunar</button><button className={`button ${calendarMode === "timeline" ? "" : "button-secondary"}`} onClick={() => setCalendarMode("timeline")}>Cronologie</button></div></div><CalendarTimeline cabins={cabins} reservations={reservations} icalEvents={calendarIcalEvents} from={from} timezone={property?.timezone ?? "Europe/Bucharest"} mode={calendarMode} /><div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Field name="reservationSearch" label="Caută oaspete sau cabană" value={reservationSearch} onChange={setReservationSearch} /><SelectField name="reservationCabinFilter" label="Cabană" value={reservationCabin} options={[["", "Toate cabanele"], ...cabins.map((c) => [c.id, c.name] as [string, string])]} onChange={setReservationCabin} /><SelectField name="reservationStatusFilter" label="Stare" value={reservationStatus} options={[["", "Toate stările"], ...["PENDING", "CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "OVERDUE", "CANCELLED", "REJECTED"].map((v) => [v, v] as [string, string])]} onChange={setReservationStatus} /><SelectField name="reservationSourceFilter" label="Sursă" value={reservationSource} options={[["", "Toate sursele"], ...["DIRECT", "MANUAL", "AIRBNB_ICAL"].map((v) => [v, v] as [string, string])]} onChange={setReservationSource} /></div><div className="mt-4 grid gap-3">{visibleReservations.map((reservation) => <ReservationCard key={reservation.id} row={reservation} boxes={boxes} messages={messages} request={request} onChanged={async () => { await refreshReservations(); await refreshOverview(); }} onError={setError} />)}{visibleReservations.length === 0 && <p className="notice">Nu există rezervări care să corespundă filtrelor și intervalului ales.</p>}</div></article>
       <div className="grid gap-5 lg:grid-cols-2"><article className="card p-5"><h2 className="text-lg font-bold">Adaugă rezervare manuală</h2><p className="text-sm text-stone-500">Rezervările manuale sunt confirmate imediat și verifică automat conflictele.</p><form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={async (event) => {
         event.preventDefault(); setError(""); setNotice("");
         const data = new FormData(event.currentTarget);
@@ -354,7 +368,7 @@ export default function OwnerPage() {
 
     {section === "ical" && <section className="mt-6 grid gap-5"><div className="grid gap-5 lg:grid-cols-2"><form className="card grid gap-3 p-5" onSubmit={async (e) => { e.preventDefault(); const d = new FormData(e.currentTarget); await run(`ical/import-feeds/cabins/${String(d.get("cabinId"))}`, "POST", { url: String(d.get("url")) }); await loadIcal(); }}><h2 className="text-lg font-bold">Importă calendar extern</h2><p className="text-sm text-stone-500">Feed-ul iCal este sincronizat automat; URL-ul nu este afișat ulterior.</p><SelectField name="cabinId" label="Cabană" options={cabins.map((c) => [c.id, c.name])} /><Field name="url" label="URL HTTPS iCal" type="url" placeholder="https://…" /><button className="button">Adaugă feed</button></form><article className="card p-5"><h2 className="text-lg font-bold">Export disponibilități</h2><SelectField name="exportCabin" label="Cabană" value={selectedCabin} options={cabins.map((c) => [c.id, c.name])} onChange={setSelectedCabin} /><p className="mt-3 text-sm text-stone-500">Linkul de export este un secret bearer. Este afișat doar la creare sau rotire.</p><button className="button mt-3" onClick={async () => { const result = await run<{ url?: string }>(`ical/export-feeds/cabins/${selectedCabin}`, "POST"); if (result?.url) setNotice(`Copiază acum linkul iCal: ${result.url}`); }}>Creează / rotește linkul</button><button className="button button-secondary ml-2 mt-3" onClick={() => void run(`ical/export-feeds/cabins/${selectedCabin}`, "DELETE")}>Revocă linkul</button></article></div><article className="card p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-bold">Feed-uri de import</h2><button className="button button-secondary" onClick={() => void loadIcal()}>Reîncarcă</button></div><div className="mt-3 grid gap-2">{feeds.map((feed) => <div key={feed.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-50 p-3"><span>{cabins.find((c) => c.id === feed.cabinId)?.name} · {feed.enabled ? "Activ" : "Inactiv"} · ultima sincronizare: {feed.lastSyncedAt ?? "niciodată"}{feed.lastErrorCategory && ` · eroare: ${feed.lastErrorCategory}`}</span><span className="flex gap-3"><button className="text-emerald-800 underline" onClick={async () => { await run(`ical/import-feeds/${feed.id}/sync`, "POST"); await loadIcal(); }}>Sincronizează acum</button><button className="text-red-700 underline" onClick={() => void run(`ical/import-feeds/${feed.id}`, "DELETE").then(loadIcal)}>Elimină</button></span></div>)}</div><h3 className="mt-5 font-bold">Conflicte și evenimente importate</h3><Rows rows={events} empty="Nu există evenimente importate în interval." fields={["cabinId", "startAt", "endAt", "summary", "conflicted"]} /></article></section>}
 
-    {section === "reports" && <section className="mt-6 grid gap-5"><div className="card grid gap-3 p-5 sm:grid-cols-[1fr_1fr_auto_auto]"><Field name="reportFrom" label="De la" type="date" value={from} onChange={setFrom} /><Field name="reportTo" label="Până la" type="date" value={to} onChange={setTo} /><button className="button self-end" onClick={async () => { await refreshOverview(); setReport(await request<Row>(`reports/summary?from=${encodeURIComponent(startInstant(from))}&to=${encodeURIComponent(endInstant(to))}`)); }}>Actualizeaza</button><button className="button button-secondary self-end" onClick={() => window.print()}>Save PDF</button></div><article id="owner-report-document" className="card p-5"><h2 className="text-xl font-bold">Valoare rezervări și încasări</h2><p className="mt-1 text-sm text-stone-500">Agregări din rezervările și încasările înregistrate. Fără estimări sintetice.</p><Rows rows={(report?.byCurrency as Row[]) ?? []} empty="Nu există activitate financiară în perioada aleasă." fields={["currency", "reservations", "booking_value", "collected"]} /><h3 className="mt-5 font-bold">Rezervări după status</h3><Rows rows={(report?.statuses as Row[]) ?? []} empty="Nu există rezervări în perioada aleasă." fields={["status", "count"]} /><h3 className="mt-5 font-bold">Indicatori pe cabana</h3><Rows rows={(report?.byCabin as Row[]) ?? []} empty="Nu exista date pentru cabane in perioada aleasa." fields={["cabinName", "currency", "reservations", "bookingValue", "collected", "expenses", "netProfit", "occupiedNights", "occupancyPercent", "averageNightlyRate", "averageStayNights"]} /><h3 className="mt-5 font-bold">Rezervari dupa sursa</h3><Rows rows={(report?.bySource as Row[]) ?? []} empty="Nu exista rezervari in perioada aleasa." fields={["source", "count"]} /><h3 className="mt-5 font-bold">Tendinta lunara</h3><Rows rows={(report?.monthly as Row[]) ?? []} empty="Nu exista rezervari in perioada aleasa." fields={["month", "currency", "reservations", "booking_value"]} /></article></section>}
+    {section === "reports" && <section className="mt-6 grid gap-5"><div className="card grid gap-3 p-5 sm:grid-cols-[1fr_1fr_auto_auto]"><Field name="reportFrom" label="De la" type="date" value={from} onChange={setFrom} /><Field name="reportTo" label="Până la" type="date" value={to} onChange={setTo} /><button className="button self-end" onClick={async () => { await refreshOverview(); const query = selectedRangeQuery(); if (query) setReport(await request<Row>(`reports/summary?${query}`)); }}>Actualizeaza</button><button className="button button-secondary self-end" onClick={() => window.print()}>Save PDF</button></div><article id="owner-report-document" className="card p-5"><h2 className="text-xl font-bold">Valoare rezervări și încasări</h2><p className="mt-1 text-sm text-stone-500">Agregări din rezervările și încasările înregistrate. Fără estimări sintetice.</p><Rows rows={(report?.byCurrency as Row[]) ?? []} empty="Nu există activitate financiară în perioada aleasă." fields={["currency", "reservations", "booking_value", "collected"]} /><h3 className="mt-5 font-bold">Rezervări după status</h3><Rows rows={(report?.statuses as Row[]) ?? []} empty="Nu există rezervări în perioada aleasă." fields={["status", "count"]} /><h3 className="mt-5 font-bold">Indicatori pe cabana</h3><Rows rows={(report?.byCabin as Row[]) ?? []} empty="Nu exista date pentru cabane in perioada aleasa." fields={["cabinName", "currency", "reservations", "bookingValue", "collected", "expenses", "netProfit", "occupiedNights", "occupancyPercent", "averageNightlyRate", "averageStayNights"]} /><h3 className="mt-5 font-bold">Rezervari dupa sursa</h3><Rows rows={(report?.bySource as Row[]) ?? []} empty="Nu exista rezervari in perioada aleasa." fields={["source", "count"]} /><h3 className="mt-5 font-bold">Tendinta lunara</h3><Rows rows={(report?.monthly as Row[]) ?? []} empty="Nu exista rezervari in perioada aleasa." fields={["month", "currency", "reservations", "booking_value"]} /></article></section>}
 
     {section === "notifications" && <section className="mt-6 grid gap-5"><article className="card p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Notificări proprietar</h2><p className="text-sm text-stone-600">Cereri noi și alerte importante ale dispozitivelor. Emailul este livrat separat prin coada persistentă.</p></div><button className="button button-secondary" onClick={() => void loadNotifications().catch((e) => setError(e.message))}>Reîncarcă</button></div><p className="mt-4 text-sm font-semibold">Necitite: {ownerNotifications.unreadCount}</p><div className="mt-3 grid gap-3">{ownerNotifications.items.map((notification) => <article key={notification.id} className={`rounded-xl border p-4 ${notification.readAt ? "border-stone-200 bg-white" : "border-emerald-300 bg-emerald-50"}`}><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">{notification.title}</h3><p className="mt-1 text-sm text-stone-700">{notification.body}</p><p className="mt-2 text-xs text-stone-500">{new Date(notification.createdAt).toLocaleString("ro-RO")} · email: {notification.emailStatus}</p></div>{!notification.readAt && <button className="text-sm text-emerald-900 underline" onClick={async () => { await request(`owner/notifications/${notification.id}/read`, { method: "PATCH" }); await loadNotifications(); }}>Marchează ca citită</button>}</div></article>)}{ownerNotifications.items.length === 0 && <p className="notice">Nu există notificări.</p>}</div></article></section>}
   </main>;
@@ -377,41 +391,12 @@ function Rows({ rows, empty, fields }: { rows: Row[]; empty: string; fields: str
   return <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[600px] text-left text-sm"><thead><tr>{fields.map((field) => <th key={field} className="border-b border-stone-200 px-3 py-2 font-semibold">{field}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id ?? index)}>{fields.map((field) => <td key={field} className="border-b border-stone-100 px-3 py-2">{formatValue(row[field])}</td>)}</tr>)}</tbody></table></div>;
 }
 
-function CalendarTimeline({ cabins, reservations, from, mode = "timeline" }: { cabins: Cabin[]; reservations: Reservation[]; from: string; mode?: "month" | "timeline" }) {
-  const selected = new Date(`${from}T12:00:00`);
-  const first = mode === "month" ? new Date(selected.getFullYear(), selected.getMonth(), 1, 12) : selected;
-  const dayCount = mode === "month" ? new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate() : 14;
-  const days = Array.from({ length: dayCount }, (_, index) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + index, 12));
-  return <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[980px] border-collapse text-center text-xs"><thead><tr><th className="sticky left-0 bg-white p-2 text-left">Cabană</th>{days.map((day) => <th key={day.toISOString()} className="border-b p-2">{day.toLocaleDateString("ro-RO", { weekday: "short", day: "2-digit", month: "2-digit" })}</th>)}</tr></thead><tbody>{cabins.map((cabin) => <tr key={cabin.id}><th className="sticky left-0 border-b bg-white p-2 text-left">{cabin.name}</th>{days.map((day) => {
-    const next = new Date(day); next.setDate(day.getDate() + 1);
-    const dayStart = day.getTime(); const dayEnd = next.getTime();
-    const active = reservations.find((reservation) => reservation.cabinId === cabin.id
-      && new Date(reservation.checkIn).getTime() < dayEnd && new Date(reservation.checkOut).getTime() > dayStart);
-    const tone = active?.status === "PENDING" ? "bg-amber-200 text-amber-950" : active?.source === "AIRBNB_ICAL" ? "bg-violet-700 text-white" : active?.source === "MANUAL" ? "bg-sky-700 text-white" : active ? "bg-emerald-800 text-white" : "bg-stone-50 text-stone-300";
-    return <td key={day.toISOString()} className="border-b p-1"><div title={active ? `${active.guestName} · ${active.status} · ${active.source}` : "Disponibil"} className={`rounded-md px-1 py-2 ${tone}`}>{active ? mode === "month" ? active.guestName.slice(0, 8) : active.guestName : "·"}</div></td>;
-  })}</tr>)}</tbody></table></div>;
-}
-
 function formatValue(value: unknown) {
   if (value == null || value === "") return "—";
   if (typeof value === "boolean") return value ? "Da" : "Nu";
   const stringValue = String(value);
   if (/\d{4}-\d\d-\d\dT/.test(stringValue)) return new Date(stringValue).toLocaleString("ro-RO");
   return stringValue;
-}
-
-function propertyInstant(date: string, time: string, timezone: string) {
-  const target = `${date}T${time || "00:00"}:00`;
-  const [year, month, day, hour, minute, second] = target.match(/\d+/g)!.map(Number);
-  const desiredUtc = Date.UTC(year, month - 1, day, hour, minute, second);
-  let instant = desiredUtc;
-  const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const parts = Object.fromEntries(formatter.formatToParts(new Date(instant)).map((part) => [part.type, part.value]));
-    const representedUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
-    instant += desiredUtc - representedUtc;
-  }
-  return new Date(instant).toISOString();
 }
 
 function Checklist({ items, onSelect }: { items: [string, boolean][]; onSelect: (section: (typeof sections)[number][0]) => void }) {

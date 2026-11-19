@@ -9,6 +9,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import javax.net.ssl.SSLSocketFactory;
+
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
 import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
 import org.eclipse.paho.client.mqttv3.MqttClient;
@@ -50,6 +52,7 @@ public class MqttConnection implements MqttCallbackExtended {
     });
     private final AtomicBoolean reconnectScheduled = new AtomicBoolean();
     private MqttClient client;
+    private SSLSocketFactory socketFactory;
     private volatile boolean subscribed;
 
     public MqttConnection(MqttProperties properties, DeviceMessageRouter router, DeadLetterStore deadLetters,
@@ -62,10 +65,16 @@ public class MqttConnection implements MqttCallbackExtended {
 
     @PostConstruct
     void start() throws MqttException {
-        if (!Set.of(environment.getActiveProfiles()).contains("development")
-                && (properties.username() == null || properties.username().isBlank()
+        boolean development = Set.of(environment.getActiveProfiles()).contains("development");
+        if (!development && (properties.username() == null || properties.username().isBlank()
                 || properties.password() == null || properties.password().isBlank())) {
             throw new IllegalStateException("mqtt credentials are required outside the development profile");
+        }
+        if (!development && !MqttTls.isTls(properties.brokerUrl())) {
+            throw new IllegalStateException("mqtt over tls (ssl://) is required outside the development profile");
+        }
+        if (MqttTls.isTls(properties.brokerUrl())) {
+            socketFactory = MqttTls.socketFactory(properties.truststorePath(), properties.truststorePassword());
         }
         client = new MqttClient(properties.brokerUrl(), properties.clientId(), new MemoryPersistence());
         client.setTimeToWait(properties.publishTimeout().toMillis());
@@ -119,6 +128,10 @@ public class MqttConnection implements MqttCallbackExtended {
         options.setAutomaticReconnect(false);
         options.setConnectionTimeout(10);
         options.setKeepAliveInterval(30);
+        if (socketFactory != null) {
+            options.setSocketFactory(socketFactory);
+            options.setHttpsHostnameVerificationEnabled(true);
+        }
         if (properties.username() != null && !properties.username().isBlank()) {
             options.setUserName(properties.username());
             options.setPassword(properties.password() == null ? new char[0] : properties.password().toCharArray());
@@ -185,13 +198,19 @@ public class MqttConnection implements MqttCallbackExtended {
     private boolean deadLetter(String topic, String payload, DeadLetterStore.Reason reason, String errorType) {
         try {
             deadLetters.save(topic, payload, reason, errorType);
-            return true;
         } catch (RuntimeException ex) {
             log.warn("mqtt message on {} could not be stored as a dead letter ({}); delivery will be retried",
                     topic, describe(ex));
             scheduleReconnect(true);
             return false;
         }
+        try {
+            deadLetters.alertOwner(topic);
+        } catch (RuntimeException ex) {
+            //the message is already stored, a missing alert must not make the broker send it again
+            log.warn("owner alert for the dead letter on {} failed ({})", topic, describe(ex));
+        }
+        return true;
     }
 
     private void acknowledge(MqttMessage message) {

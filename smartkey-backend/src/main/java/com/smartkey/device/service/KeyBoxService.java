@@ -39,14 +39,18 @@ public class KeyBoxService {
     private final CabinGateway cabins;
     private final Clock clock;
 
+    private final DeviceCredentialService credentials;
+
     public KeyBoxService(KeyBoxRepository boxes, SlotRepository slots, DeviceEventRepository events,
-                         DeviceCommandRepository commands, CabinGateway cabins, Clock clock) {
+                         DeviceCommandRepository commands, CabinGateway cabins, Clock clock,
+                         DeviceCredentialService credentials) {
         this.boxes = boxes;
         this.slots = slots;
         this.events = events;
         this.commands = commands;
         this.cabins = cabins;
         this.clock = clock;
+        this.credentials = credentials;
     }
 
     @Transactional
@@ -56,6 +60,7 @@ public class KeyBoxService {
         }
         try {
             KeyBox box = boxes.saveAndFlush(new KeyBox(ownerId, deviceId, name, clock.instant()));
+            credentials.createPending(box);
             return new KeyBoxView(box, List.of());
         } catch (DataIntegrityViolationException ex) {
             throw new ConflictException("a key box with this device id already exists");

@@ -180,6 +180,44 @@ class DeadLetterStoreIntegrationTest extends DeviceTestSupport {
         assertThat(eventTypesOf(setup)).containsOnlyOnce(EventType.TAMPER);
     }
 
+    @Test
+    void permanentFailureOfAKnownBoxAlertsTheOwnerOnlyOncePerHour() throws Exception {
+        Setup setup = setupAroundNow();
+        String topic = Topics.of(setup.deviceId(), Channel.EVENTS);
+
+        deadLetters.alertOwner(topic);
+        deadLetters.alertOwner(topic);
+        deadLetters.alertOwner(Topics.of(setup.deviceId(), Channel.SCAN));
+
+        assertThat(eventTypesOf(setup)).containsOnlyOnce(EventType.DEVICE_MESSAGE_REJECTED);
+        String body = jdbc.queryForObject("select n.body from owner_notifications n join key_boxes b on b.owner_id = n.owner_id "
+                + "where b.id = ? and n.category = 'DEVICE_DEVICE_MESSAGE_REJECTED'", String.class, UUID.fromString(setup.keyBoxId()));
+        assertThat(body).contains("păstrat pentru investigare");
+    }
+
+    @Test
+    void alertComesBackAfterTheQuietHour() throws Exception {
+        Setup setup = setupAroundNow();
+        String topic = Topics.of(setup.deviceId(), Channel.EVENTS);
+        deadLetters.alertOwner(topic);
+        jdbc.update("update device_events set received_at = received_at - interval '2 hours' where key_box_id = ? "
+                + "and type = 'DEVICE_MESSAGE_REJECTED'", UUID.fromString(setup.keyBoxId()));
+
+        deadLetters.alertOwner(topic);
+
+        assertThat(eventTypesOf(setup).stream().filter(type -> type == EventType.DEVICE_MESSAGE_REJECTED)).hasSize(2);
+    }
+
+    @Test
+    void unknownDeviceOrTopicCreatesNoAlert() {
+        deadLetters.alertOwner(Topics.of("box-that-is-not-registered", Channel.EVENTS));
+        deadLetters.alertOwner("not/a/smartkey/topic");
+
+        assertThat(jdbc.queryForObject("select count(*) from device_events where type = 'DEVICE_MESSAGE_REJECTED' "
+                + "and received_at > now() - interval '1 minute' and key_box_id not in (select id from key_boxes)",
+                Integer.class)).isZero();
+    }
+
     private Map<String, Object> rowFor(UUID messageId) {
         return jdbc.queryForMap("select * from device_dead_letters where message_id = ?", messageId);
     }

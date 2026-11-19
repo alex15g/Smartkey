@@ -1,7 +1,19 @@
-listener 1883
+#production broker: one tls listener, no anonymous clients, one mqtt account per key box
+#accounts and acls live in the dynamic security plugin, the backend creates, rotates and disables box accounts
+#mount the certificates from outside the repository and never commit them
+#first start: run mosquitto/dynsec-setup.sh init (broker stopped), then dynsec-setup.sh backend (broker running)
+per_listener_settings false
+
+listener 8883
+cafile /mosquitto/certs/ca.crt
+certfile /mosquitto/certs/server.crt
+keyfile /mosquitto/certs/server.key
+#tls 1.2 and 1.3 are allowed by default, clients authenticate with username and password over tls
+
 allow_anonymous false
-password_file /mosquitto/config/password_file
-acl_file /mosquitto/config/acl
+plugin /usr/lib/mosquitto_dynamic_security.so
+plugin_opt_config_file /mosquitto/data/dynamic-security.json
+
 persistence true
 persistence_location /mosquitto/data/
 log_dest stdout

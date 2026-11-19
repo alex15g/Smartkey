@@ -2,7 +2,9 @@
 
 ## OpenAPI and Swagger UI
 
-The running backend generates its OpenAPI schema at `GET /v3/api-docs`. Swagger UI is available at `/swagger-ui/index.html`. Both endpoints are unauthenticated so developers can inspect the contract; do not expose the development service directly to the public internet.
+With the `development` profile the backend serves its OpenAPI schema at `GET /v3/api-docs` and Swagger UI at `/swagger-ui/index.html`, both without authentication. In every other profile SpringDoc is disabled and Spring Security denies these paths (401 anonymous, 403 authenticated). `SMARTKEY_API_DOCS_ENABLED=true` switches them on explicitly; do not do that on a publicly reachable deployment.
+
+Offline payments are recorded per reservation: `GET/POST /api/reservations/{id}/payments` (owner only). A payment cannot exceed the outstanding balance, the reservation must have a price, and a `REJECTED` reservation cannot receive payments; the reservation payment status becomes `PARTIAL` or `PAID`.
 
 ## Rate limits
 

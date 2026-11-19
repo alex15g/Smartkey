@@ -4,6 +4,9 @@ import java.util.List;
 import java.util.UUID;
 import java.time.Instant;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -15,6 +18,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.smartkey.device.service.CredentialBrokerException;
+import com.smartkey.device.service.DeviceCredentialService;
 import com.smartkey.device.service.KeyBoxService;
 
 import jakarta.validation.Valid;
@@ -23,17 +28,32 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/key-boxes")
 public class KeyBoxController {
 
-    private final KeyBoxService service;
+    private static final Logger log = LoggerFactory.getLogger(KeyBoxController.class);
 
-    public KeyBoxController(KeyBoxService service) {
+    private final KeyBoxService service;
+    private final DeviceCredentialService credentials;
+
+    public KeyBoxController(KeyBoxService service, DeviceCredentialService credentials) {
         this.service = service;
+        this.credentials = credentials;
     }
 
+    //the box is committed first, then its broker account is created
+    //if the broker does not answer the box stays registered with a PENDING account that can be issued again
     @PostMapping
     public ResponseEntity<KeyBoxResponse> register(@Valid @RequestBody KeyBoxRequest request,
                                                    @AuthenticationPrincipal Jwt jwt) {
         var view = service.register(ownerId(jwt), request.deviceId(), request.name());
-        return ResponseEntity.status(201).body(KeyBoxResponse.from(view));
+        MqttCredentialsResponse issued = null;
+        if (credentials.isProvisioningEnabled()) {
+            try {
+                issued = MqttCredentialsResponse.from(credentials.issue(ownerId(jwt), view.box().getId()));
+            } catch (CredentialBrokerException ex) {
+                log.warn("key box {} registered, its mqtt account is still pending ({})", view.box().getId(), ex.category());
+            }
+        }
+        return ResponseEntity.status(201).cacheControl(CacheControl.noStore())
+                .body(KeyBoxResponse.withCredentials(view, issued));
     }
 
     @GetMapping
