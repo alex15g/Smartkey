@@ -18,7 +18,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.smartkey.pricing.domain.Season;
 import com.smartkey.pricing.service.PricingConfigService;
-import com.smartkey.owner.OwnerAuditService;
 
 import jakarta.validation.Valid;
 
@@ -27,19 +26,15 @@ import jakarta.validation.Valid;
 public class PricingController {
 
     private final PricingConfigService service;
-    private final OwnerAuditService audit;
 
-    public PricingController(PricingConfigService service, OwnerAuditService audit) {
+    public PricingController(PricingConfigService service) {
         this.service = service;
-        this.audit = audit;
     }
 
     @PutMapping("/pricing")
     public PricingResponse savePricing(@PathVariable UUID cabinId, @Valid @RequestBody PricingRequest request,
                                        @AuthenticationPrincipal Jwt jwt) {
-        PricingResponse response = PricingResponse.from(service.save(cabinId, ownerId(jwt), request.toPolicy()));
-        audit.record(ownerId(jwt), "PRICING_UPDATED", "CABIN", cabinId, "pricing policy updated");
-        return response;
+        return PricingResponse.from(service.save(cabinId, ownerId(jwt), request.toPolicy()));
     }
 
     @GetMapping("/pricing")
@@ -52,7 +47,6 @@ public class PricingController {
                                                     @Valid @RequestBody SeasonRequest request,
                                                     @AuthenticationPrincipal Jwt jwt) {
         Season created = service.addSeason(cabinId, ownerId(jwt), request.name(), request.toRule());
-        audit.record(ownerId(jwt), "SEASON_CREATED", "SEASON", created.getId(), "cabin=" + cabinId);
         return ResponseEntity.created(URI.create("/api/cabins/" + cabinId + "/seasons/" + created.getId()))
                 .body(SeasonResponse.from(created));
     }
@@ -66,7 +60,6 @@ public class PricingController {
     public ResponseEntity<Void> deleteSeason(@PathVariable UUID cabinId, @PathVariable UUID seasonId,
                                              @AuthenticationPrincipal Jwt jwt) {
         service.deleteSeason(cabinId, seasonId, ownerId(jwt));
-        audit.record(ownerId(jwt), "SEASON_DELETED", "SEASON", seasonId, "cabin=" + cabinId);
         return ResponseEntity.noContent().build();
     }
 

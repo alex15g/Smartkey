@@ -10,6 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.cabin.domain.Cabin;
 import com.smartkey.cabin.domain.CabinRepository;
+import com.smartkey.owner.AuditChanges;
+import com.smartkey.owner.OwnerAuditService;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.shared.error.NotFoundException;
 import com.smartkey.property.domain.Property;
@@ -20,11 +22,14 @@ public class CabinService implements CabinGateway {
 
     private final CabinRepository cabins;
     private final PropertyRepository properties;
+    private final OwnerAuditService audit;
     private final Clock clock;
 
-    public CabinService(CabinRepository cabins, PropertyRepository properties, Clock clock) {
+    public CabinService(CabinRepository cabins, PropertyRepository properties, OwnerAuditService audit,
+                        Clock clock) {
         this.cabins = cabins;
         this.properties = properties;
+        this.audit = audit;
         this.clock = clock;
     }
 
@@ -50,7 +55,10 @@ public class CabinService implements CabinGateway {
         Cabin cabin = new Cabin(property, name, description, capacity, clock.instant());
         cabin.updatePublicContent(name, description, capacity, houseRules == null ? "" : houseRules,
                 facilities == null ? List.of() : facilities, featured);
-        return cabins.save(cabin);
+        Cabin saved = cabins.save(cabin);
+        audit.record(ownerId, "CABIN_CREATED", "CABIN", saved.getId(),
+                "name=" + name + " capacity=" + capacity + " featured=" + featured);
+        return saved;
     }
 
     @Transactional
@@ -58,8 +66,19 @@ public class CabinService implements CabinGateway {
                                 String houseRules, List<String> facilities, boolean featured) {
         Cabin cabin = cabins.findByIdAndPropertyOwnerId(cabinId, ownerId)
                 .orElseThrow(() -> notFound(cabinId));
-        cabin.updatePublicContent(name, description, capacity, houseRules == null ? "" : houseRules,
-                facilities == null ? List.of() : facilities, featured);
+        String newRules = houseRules == null ? "" : houseRules;
+        List<String> newFacilities = facilities == null ? List.of() : facilities;
+        //short values show old and new, long text only names the field
+        String detail = new AuditChanges()
+                .value("name", cabin.getName(), name)
+                .value("capacity", cabin.getCapacity(), capacity)
+                .value("featured", cabin.isFeatured(), featured)
+                .touched("description", cabin.getDescription(), description)
+                .touched("houseRules", cabin.getHouseRules(), newRules)
+                .touched("facilities", cabin.getFacilities(), newFacilities)
+                .toDetail();
+        cabin.updatePublicContent(name, description, capacity, newRules, newFacilities, featured);
+        audit.record(ownerId, "CABIN_UPDATED", "CABIN", cabinId, detail);
         return cabin;
     }
 
@@ -76,7 +95,11 @@ public class CabinService implements CabinGateway {
     @Transactional
     public Cabin deactivateForOwner(UUID id, UUID ownerId) {
         Cabin cabin = cabins.findByIdAndPropertyOwnerId(id, ownerId).orElseThrow(() -> notFound(id));
+        boolean wasActive = cabin.isActive();
         cabin.deactivate();
+        if (wasActive) {
+            audit.record(ownerId, "CABIN_DEACTIVATED", "CABIN", id, "active true -> false");
+        }
         return cabin;
     }
 

@@ -16,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 import com.smartkey.cabin.domain.Cabin;
 import com.smartkey.cabin.domain.CabinPhotoRepository;
 import com.smartkey.cabin.domain.CabinRepository;
+import com.smartkey.owner.AuditChanges;
+import com.smartkey.owner.OwnerAuditService;
 import com.smartkey.property.domain.Property;
 import com.smartkey.property.domain.PropertyPaymentOption;
 import com.smartkey.property.domain.PropertyPaymentOptionRepository;
@@ -33,13 +35,15 @@ public class PropertyProfileService {
     private final PropertyPaymentOptionRepository paymentOptions;
     private final CabinRepository cabins;
     private final CabinPhotoRepository photos;
+    private final OwnerAuditService audit;
 
     public PropertyProfileService(PropertyRepository properties, PropertyPaymentOptionRepository paymentOptions,
-                                  CabinRepository cabins, CabinPhotoRepository photos) {
+                                  CabinRepository cabins, CabinPhotoRepository photos, OwnerAuditService audit) {
         this.properties = properties;
         this.paymentOptions = paymentOptions;
         this.cabins = cabins;
         this.photos = photos;
+        this.audit = audit;
     }
 
     @Transactional(readOnly = true)
@@ -113,6 +117,28 @@ public class PropertyProfileService {
             throw new BusinessRuleException("at least one offline payment method is required before publishing");
         }
 
+        //short values show old and new, text and contact data only name the field
+        AuditChanges changes = new AuditChanges()
+                .value("name", property.getName(), request.name().trim())
+                .value("slug", property.getSlug(), slug)
+                .value("publicVisible", property.isPublicVisible(), request.publicVisible())
+                .value("checkInTime", property.getCheckInTime(), request.checkInTime())
+                .value("checkOutTime", property.getCheckOutTime(), request.checkOutTime())
+                .value("timezone", property.getTimezone(), request.timezone())
+                .value("currency", property.getCurrency(), request.currency())
+                .value("termsVersion", property.getTermsVersion(), request.termsVersion().trim())
+                .value("cancellationPolicyVersion", property.getCancellationPolicyVersion(),
+                        request.cancellationPolicyVersion().trim())
+                .value("guestCancellationEnabled", property.isGuestCancellationEnabled(),
+                        request.guestCancellationEnabled())
+                .value("cancellationDeadlineHours", property.getCancellationDeadlineHours(),
+                        request.cancellationDeadlineHours())
+                .touched("description", property.getDescription(), clean(request.description()))
+                .touched("location", property.getLocation(), request.location().trim())
+                .touched("publicEmail", property.getPublicEmail(), clean(request.publicEmail()))
+                .touched("publicPhone", property.getPublicPhone(), clean(request.publicPhone()))
+                .touched("termsText", property.getTermsText(), request.termsText().trim())
+                .touched("cancellationPolicy", property.getCancellationPolicy(), request.cancellationPolicy().trim());
         property.updateName(request.name().trim());
         property.updatePublicProfile(slug, clean(request.description()), request.location().trim(),
                 clean(request.publicEmail()), clean(request.publicPhone()), request.publicVisible(),
@@ -127,6 +153,9 @@ public class PropertyProfileService {
         for (OfflinePaymentMethod method : OfflinePaymentMethod.values()) {
             var setting = methods.get(method);
             PropertyPaymentOption option = existingOptions.get(method);
+            changes.value("payment." + method + " enabled", option != null && option.isEnabled(), setting.enabled())
+                    .touched("payment." + method + " instructions", option == null ? "" : option.getInstructions(),
+                            clean(setting.instructions()));
             if (option == null) {
                 option = new PropertyPaymentOption(property, method, setting.enabled(), clean(setting.instructions()));
             } else {
@@ -135,6 +164,7 @@ public class PropertyProfileService {
             updated.add(option);
         }
         paymentOptions.saveAll(updated);
+        audit.record(ownerId, "PROPERTY_PROFILE_UPDATED", "PROPERTY", property.getId(), changes.toDetail());
         return ownerView(property, methods.values().stream()
                 .map(item -> new OwnerPropertyProfile.PaymentMethodSetting(item.method(), item.enabled(),
                         clean(item.instructions())))

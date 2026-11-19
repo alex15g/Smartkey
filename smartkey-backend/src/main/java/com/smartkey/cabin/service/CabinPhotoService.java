@@ -14,6 +14,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.smartkey.cabin.domain.CabinPhoto;
 import com.smartkey.cabin.domain.CabinPhotoRepository;
 import com.smartkey.cabin.domain.CabinRepository;
+import com.smartkey.owner.OwnerAuditService;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.shared.error.NotFoundException;
 
@@ -25,13 +26,15 @@ public class CabinPhotoService {
     private final CabinRepository cabins;
     private final CabinPhotoRepository photos;
     private final LocalCabinPhotoStorage storage;
+    private final OwnerAuditService audit;
     private final Clock clock;
 
     public CabinPhotoService(CabinRepository cabins, CabinPhotoRepository photos,
-                             LocalCabinPhotoStorage storage, Clock clock) {
+                             LocalCabinPhotoStorage storage, OwnerAuditService audit, Clock clock) {
         this.cabins = cabins;
         this.photos = photos;
         this.storage = storage;
+        this.audit = audit;
         this.clock = clock;
     }
 
@@ -48,6 +51,8 @@ public class CabinPhotoService {
         int order = (int) photoCount;
         CabinPhoto photo = photos.save(new CabinPhoto(UUID.randomUUID(), cabin, stored.storageKey(),
                 stored.contentType(), stored.size(), order, clock.instant()));
+        audit.record(ownerId, "CABIN_PHOTO_ADDED", "CABIN_PHOTO", photo.getId(),
+                "cabin=" + cabinId + " photos=" + (photoCount + 1));
         return ownerView(photo);
     }
 
@@ -81,6 +86,8 @@ public class CabinPhotoService {
         photos.saveAllAndFlush(remaining);
         for (int index = 0; index < remaining.size(); index++) remaining.get(index).setSortOrder(index);
         photos.saveAllAndFlush(remaining);
+        audit.record(ownerId, "CABIN_PHOTO_DELETED", "CABIN_PHOTO", photoId,
+                "cabin=" + cabinId + " photos=" + remaining.size());
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() { storage.delete(key); }
@@ -105,6 +112,7 @@ public class CabinPhotoService {
                     .setSortOrder(index);
         }
         photos.saveAllAndFlush(current);
+        audit.record(ownerId, "CABIN_PHOTOS_REORDERED", "CABIN", cabinId, "photos=" + current.size());
         return photos.findAllByCabinIdOrderBySortOrderAsc(cabinId).stream().map(this::ownerView).toList();
     }
 
