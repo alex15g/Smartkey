@@ -10,6 +10,7 @@ export type OwnerCalendarReservation = {
   currency: string | null; paymentStatus: string; ownerNote?: string; decisionReason?: string;
   depositAmount?: number | null; depositDueAt?: string | null; balanceDueAt?: string | null;
   depositOverdue?: boolean; balanceOverdue?: boolean; paymentOverdue?: boolean; priceManuallySet?: boolean;
+  cancellationPenaltyAmount?: number | null; cancellationPenaltyNote?: string | null;
 };
 export type OwnerIcalEvent = {
   id: string; cabinId: string; startAt: string; endAt: string; summary: string; conflicted: boolean;

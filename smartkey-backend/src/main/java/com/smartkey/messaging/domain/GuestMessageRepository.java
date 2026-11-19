@@ -48,7 +48,9 @@ public class GuestMessageRepository {
                            c.name as cabin_name, r.check_in_at, r.check_out_at, r.status,
                            r.total_price, r.price_currency, t.revision, t.due_at,
                            t.target - coalesce((select sum(pay.amount) from reservation_payments pay
-                                                where pay.reservation_id = r.id), 0) as amount_due
+                                                where pay.reservation_id = r.id), 0)
+                                    + coalesce((select sum(rf.amount) from reservation_refunds rf
+                                                where rf.reservation_id = r.id), 0) as amount_due
                     from reservations r
                     join cabins c on c.id = r.cabin_id
                     join properties p on p.id = c.property_id

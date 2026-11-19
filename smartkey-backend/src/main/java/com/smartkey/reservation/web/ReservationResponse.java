@@ -30,7 +30,9 @@ public record ReservationResponse(
         boolean depositOverdue,
         boolean balanceOverdue,
         boolean paymentOverdue,
-        boolean priceManuallySet) {
+        boolean priceManuallySet,
+        BigDecimal cancellationPenaltyAmount,
+        String cancellationPenaltyNote) {
 
     //a freshly created reservation has no payment terms yet, so nothing can be overdue
     public static ReservationResponse from(Reservation reservation) {
@@ -49,6 +51,7 @@ public record ReservationResponse(
                 reservation.getDecisionReason(), reservation.getOwnerNote(),
                 reservation.getDepositAmount(), reservation.getDepositDueAt(), reservation.getBalanceDueAt(),
                 depositOverdue, balanceOverdue, depositOverdue || balanceOverdue,
-                reservation.isPriceManuallySet());
+                reservation.isPriceManuallySet(),
+                reservation.getCancellationPenaltyAmount(), reservation.getCancellationPenaltyNote());
     }
 }

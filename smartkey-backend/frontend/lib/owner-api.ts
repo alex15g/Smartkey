@@ -9,7 +9,7 @@ export class OwnerApiError extends Error {
   }
 }
 
-export async function ownerFetch<T>(path: string, token: string | null, init: RequestInit = {}): Promise<T> {
+async function ownerSend(path: string, token: string | null, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   const activeToken = token ?? getAccessToken();
   if (activeToken) headers.set("Authorization", `Bearer ${activeToken}`);
@@ -28,6 +28,17 @@ export async function ownerFetch<T>(path: string, token: string | null, init: Re
       : typeof problem.detail === "string" ? problem.detail : `Request failed (${response.status})`;
     throw new OwnerApiError(detail, response.status, problem);
   }
+  return response;
+}
+
+export async function ownerFetch<T>(path: string, token: string | null, init: RequestInit = {}): Promise<T> {
+  const response = await ownerSend(path, token, init);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+//binary download, for example the pro-forma pdf
+export async function ownerDownload(path: string, token: string | null): Promise<Blob> {
+  const response = await ownerSend(path, token);
+  return response.blob();
 }

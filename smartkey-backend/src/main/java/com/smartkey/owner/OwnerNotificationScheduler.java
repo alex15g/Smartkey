@@ -16,10 +16,13 @@ public class OwnerNotificationScheduler {
     private static final Logger log = LoggerFactory.getLogger(OwnerNotificationScheduler.class);
 
     private final OwnerAccessWatchdog watchdog;
+    private final OwnerPaymentWatchdog paymentWatchdog;
     private final Clock clock;
 
-    public OwnerNotificationScheduler(OwnerAccessWatchdog watchdog, Clock clock) {
+    public OwnerNotificationScheduler(OwnerAccessWatchdog watchdog, OwnerPaymentWatchdog paymentWatchdog,
+                                      Clock clock) {
         this.watchdog = watchdog;
+        this.paymentWatchdog = paymentWatchdog;
         this.clock = clock;
     }
 
@@ -28,6 +31,14 @@ public class OwnerNotificationScheduler {
         int found = watchdog.notifyMissingAccessCodes(clock.instant());
         if (found > 0) {
             log.warn("{} confirmed stays are close to arrival without delivered access codes", found);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "PT5M", initialDelayString = "PT2M")
+    public void checkOverduePayments() {
+        int found = paymentWatchdog.notifyOverduePayments(clock.instant());
+        if (found > 0) {
+            log.info("{} deposits or balances are past their due date", found);
         }
     }
 }

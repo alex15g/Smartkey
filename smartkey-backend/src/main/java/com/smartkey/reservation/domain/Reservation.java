@@ -112,6 +112,12 @@ public class Reservation {
     @Column(name = "balance_due_at")
     private Instant balanceDueAt;
 
+    @Column(name = "cancellation_penalty_amount", precision = 10, scale = 2)
+    private BigDecimal cancellationPenaltyAmount;
+
+    @Column(name = "cancellation_penalty_note", length = 500)
+    private String cancellationPenaltyNote;
+
     @Column(name = "decision_reason", length = 500)
     private String decisionReason;
 
@@ -199,6 +205,12 @@ public class Reservation {
         this.balanceDueAt = balanceDueAt;
     }
 
+    //a null amount clears the penalty
+    public void applyCancellationPenalty(BigDecimal amount, String note) {
+        this.cancellationPenaltyAmount = amount;
+        this.cancellationPenaltyNote = amount == null ? null : note;
+    }
+
     //the deposit is still open while nothing or less than the deposit was paid
     public boolean isDepositOverdue(Instant now) {
         boolean depositOpen = "NOT_RECORDED".equals(paymentStatus) || "PENDING".equals(paymentStatus)
@@ -276,6 +288,8 @@ public class Reservation {
 
     public String getPublicPaymentStatus() { return paymentStatus; }
     public BigDecimal getDepositAmount() { return depositAmount; }
+    public BigDecimal getCancellationPenaltyAmount() { return cancellationPenaltyAmount; }
+    public String getCancellationPenaltyNote() { return cancellationPenaltyNote; }
     public Instant getDepositDueAt() { return depositDueAt; }
     public Instant getBalanceDueAt() { return balanceDueAt; }
     public String getDecisionReason() { return decisionReason; }

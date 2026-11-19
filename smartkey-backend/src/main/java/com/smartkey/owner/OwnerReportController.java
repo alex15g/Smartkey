@@ -34,7 +34,8 @@ public class OwnerReportController {
         UUID ownerId = UUID.fromString(jwt.getSubject());
         List<Map<String, Object>> byCurrency = jdbc.queryForList("select r.price_currency as currency, count(*) as reservations, "
                 + "coalesce(sum(r.total_price) filter (where r.status not in ('CANCELLED','REJECTED')), 0) as booking_value, "
-                + "coalesce(sum((select sum(pay.amount) from reservation_payments pay where pay.reservation_id = r.id)), 0) as collected "
+                + "coalesce(sum(coalesce((select sum(pay.amount) from reservation_payments pay where pay.reservation_id = r.id), 0) "
+                + "- coalesce((select sum(rf.amount) from reservation_refunds rf where rf.reservation_id = r.id), 0)), 0) as collected "
                 + "from reservations r join cabins c on c.id = r.cabin_id join properties p on p.id = c.property_id "
                 + "where p.owner_id = ? and r.created_at >= ? and r.created_at < ? group by r.price_currency order by r.price_currency",
                 ownerId, Timestamp.from(from), Timestamp.from(to));
@@ -85,7 +86,8 @@ public class OwnerReportController {
                 + "extract(epoch from (r.check_out_at - r.check_in_at)) / 86400.0 as stay_nights "
                 + "from reservations r join cabins c on c.id = r.cabin_id join properties p on p.id = c.property_id "
                 + "where p.owner_id = ? and r.status not in ('CANCELLED','REJECTED') and r.check_in_at < ? and r.check_out_at > ?), "
-                + "payments as (select reservation_id, sum(amount) as collected from reservation_payments group by reservation_id), "
+                + "payments as (select reservation_id, sum(amount) as collected from (select reservation_id, amount from reservation_payments "
+                + "union all select reservation_id, -amount from reservation_refunds) money group by reservation_id), "
                 + "costs as (select cabin_id, currency, sum(amount) as expenses from ("
                 + "select e.cabin_id,e.currency,e.amount from owner_expenses e join cabins ec on ec.id=e.cabin_id "
                 + "join properties ep on ep.id=ec.property_id where ep.owner_id=? and e.spent_at >= ? and e.spent_at < ? "

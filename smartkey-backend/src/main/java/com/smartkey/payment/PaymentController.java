@@ -38,6 +38,11 @@ public class PaymentController {
         return payments.list(ownerId(jwt), reservationId);
     }
 
+    @GetMapping("/summary")
+    public PaymentSummary summary(@PathVariable UUID reservationId, @AuthenticationPrincipal Jwt jwt) {
+        return payments.summary(ownerId(jwt), reservationId);
+    }
+
     @PostMapping
     public PaymentView record(@PathVariable UUID reservationId, @Valid @RequestBody PaymentRequest request,
                               @AuthenticationPrincipal Jwt jwt) {

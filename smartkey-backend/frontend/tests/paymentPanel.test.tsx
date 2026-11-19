@@ -1,8 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ownerDownload } from "@/lib/owner-api";
 import { PaymentPanel, toLocalInput } from "@/components/owner/PaymentPanel";
 import { paymentStatusLabel } from "@/lib/payment-status";
 import type { OwnerCalendarReservation } from "@/lib/use-owner-calendar-data";
+
+vi.mock("@/lib/owner-api", () => ({ ownerDownload: vi.fn(async () => new Blob(["%PDF-"])) }));
+
+const SUMMARY = { netPaid: 200, refundedTotal: 0, cancellationPenaltyAmount: null, suggestedRefund: null };
 
 function reservation(overrides: Partial<OwnerCalendarReservation> = {}): OwnerCalendarReservation {
   return {
@@ -16,6 +21,8 @@ function setup(res: OwnerCalendarReservation, handlers: Record<string, (init?: R
   const request = vi.fn(async (path: string, init?: RequestInit) => {
     const key = `${init?.method ?? "GET"} ${path}`;
     if (key === "GET reservations/res-1/payments") return [];
+    if (key === "GET reservations/res-1/refunds") return [];
+    if (key === "GET reservations/res-1/payments/summary") return SUMMARY;
     if (handlers[key]) return handlers[key](init);
     throw new Error(`unexpected ${key}`);
   });
@@ -94,6 +101,8 @@ describe("PaymentPanel", () => {
     const post = vi.fn(() => { recorded = true; return {}; });
     const request = vi.fn(async (path: string, init?: RequestInit) => {
       if (init?.method === "POST") return post();
+      if (path.endsWith("/summary")) return SUMMARY;
+      if (path.endsWith("/refunds")) return [];
       return recorded ? [{ amount: 50, method: "CASH", receivedAt: "2027-03-01T10:00:00Z" }] : [];
     });
     const onChanged = vi.fn(async () => {});
@@ -103,5 +112,61 @@ describe("PaymentPanel", () => {
 
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByText(/50 CASH/)).toBeTruthy());
+  });
+
+  it("records a refund with the expected payload and reloads the money summary", async () => {
+    let refunded = false;
+    const post = vi.fn((init: RequestInit) => { refunded = init.method === "POST"; return {}; });
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      if (init?.method === "POST" && path.endsWith("/refunds")) return post(init);
+      if (path.endsWith("/summary")) return refunded ? { ...SUMMARY, netPaid: 150, refundedTotal: 50 } : SUMMARY;
+      if (path.endsWith("/refunds")) return refunded ? [{ amount: 50, method: "BANK_TRANSFER", refundedAt: "2027-03-05T10:00:00Z" }] : [];
+      return [];
+    });
+    const onChanged = vi.fn(async () => {});
+    render(<PaymentPanel reservation={reservation({ status: "CANCELLED" })} request={request as never} onChanged={onChanged} />);
+    await waitFor(() => expect(screen.getByText(/Încasat net: 200/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Sumă rambursare"), { target: { value: "50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Înregistrează rambursarea" }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    const body = JSON.parse((post.mock.calls[0] as unknown as [RequestInit])[0].body as string);
+    expect(body.amount).toBe(50);
+    expect(body.method).toBe("BANK_TRANSFER");
+    await waitFor(() => expect(screen.getByText(/Încasat net: 150/)).toBeTruthy());
+    expect(screen.getByText(/Rambursări: 50 BANK_TRANSFER/)).toBeTruthy();
+  });
+
+  it("shows the server error when the refund is refused", async () => {
+    const post = vi.fn(() => { throw new Error("the refund is greater than the amount paid"); });
+    setup(reservation(), { "POST reservations/res-1/refunds": post });
+    fireEvent.change(screen.getByLabelText("Sumă rambursare"), { target: { value: "900" } });
+    fireEvent.click(screen.getByRole("button", { name: "Înregistrează rambursarea" }));
+    await waitFor(() => expect(screen.getByText("the refund is greater than the amount paid")).toBeTruthy());
+  });
+
+  it("offers the penalty only for a cancelled reservation and saves it", async () => {
+    const { unmount } = render(<PaymentPanel reservation={reservation()} request={(async () => []) as never} onChanged={async () => {}} />);
+    expect(screen.queryByLabelText("Penalizare anulare")).toBeNull();
+    unmount();
+
+    const put = vi.fn(() => ({}));
+    setup(reservation({ status: "CANCELLED" }), { "PUT reservations/res-1/cancellation-penalty": put });
+    fireEvent.change(screen.getByLabelText("Penalizare anulare"), { target: { value: "120.5" } });
+    fireEvent.change(screen.getByLabelText("Notă penalizare"), { target: { value: "anulare târzie" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvează penalizarea" }));
+
+    await waitFor(() => expect(screen.getByText("Penalizarea a fost salvată.")).toBeTruthy());
+    const body = JSON.parse((put.mock.calls[0] as unknown as [RequestInit])[0].body as string);
+    expect(body).toEqual({ amount: 120.5, note: "anulare târzie" });
+  });
+
+  it("downloads the informational pro-forma", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:test");
+    URL.revokeObjectURL = vi.fn();
+    setup(reservation());
+    fireEvent.click(screen.getByRole("button", { name: /Descarcă proforma/ }));
+    await waitFor(() => expect(ownerDownload).toHaveBeenCalledWith("reservations/res-1/pro-forma.pdf", null));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalled());
   });
 });

@@ -33,8 +33,10 @@ public class OwnerAuditService {
         return jdbc.queryForList("select id, action, entity_type as \"entityType\", entity_id as \"entityId\", "
                 + "detail, created_at as \"createdAt\" from owner_audit_log where owner_id=? and "
                 + "((entity_type='RESERVATION' and entity_id=?) or (entity_type='PAYMENT' and entity_id in "
-                + "(select id from reservation_payments where reservation_id=?))) "
-                + "order by created_at desc,id desc limit ?", ownerId, reservationId, reservationId, limit);
+                + "(select id from reservation_payments where reservation_id=? "
+                + "union all select id from reservation_refunds where reservation_id=?))) "
+                + "order by created_at desc,id desc limit ?", ownerId, reservationId, reservationId, reservationId,
+                limit);
     }
 
     @Transactional(readOnly = true)

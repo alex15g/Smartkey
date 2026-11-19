@@ -23,15 +23,17 @@ public class PaymentService {
 
     private final ReservationRepository reservations;
     private final PaymentRecordRepository payments;
+    private final RefundRecordRepository refunds;
     private final JdbcTemplate jdbc;
     private final OwnerAuditService audit;
     private final ApplicationEventPublisher events;
 
-    public PaymentService(ReservationRepository reservations, PaymentRecordRepository payments, JdbcTemplate jdbc,
-                          OwnerAuditService audit, ApplicationEventPublisher events) {
+    public PaymentService(ReservationRepository reservations, PaymentRecordRepository payments,
+                          RefundRecordRepository refunds, JdbcTemplate jdbc, OwnerAuditService audit, ApplicationEventPublisher events) {
         this.events = events;
         this.reservations = reservations;
         this.payments = payments;
+        this.refunds = refunds;
         this.jdbc = jdbc;
         this.audit = audit;
     }
@@ -56,6 +58,70 @@ public class PaymentService {
                 request.method(), request.receivedAt(), request.note() == null ? null : request.note().trim()));
         reservation.updatePaymentStatus(statusFor(next, reservation.getDepositAmount(), reservation.getTotalPrice()));
         return PaymentView.from(saved);
+    }
+
+    //money can be returned for any reservation, but never more than what is still held
+    @Transactional
+    public RefundView refund(UUID ownerId, UUID reservationId, RefundRequest request) {
+        Reservation reservation = reservations.findOwnedByIdForUpdate(reservationId, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found"));
+        BigDecimal net = paidTotal(reservationId);
+        if (request.amount().compareTo(net) > 0) {
+            throw new BusinessRuleException("the refund is greater than the amount paid");
+        }
+        RefundRecord saved = refunds.save(new RefundRecord(reservationId, ownerId, request.amount(),
+                request.method(), request.refundedAt(), request.note() == null ? null : request.note().trim()));
+        if (reservation.getTotalPrice() != null) {
+            reservation.updatePaymentStatus(statusFor(net.subtract(request.amount()),
+                    reservation.getDepositAmount(), reservation.getTotalPrice()));
+        }
+        return RefundView.from(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RefundView> listRefunds(UUID ownerId, UUID reservationId) {
+        if (!reservations.existsByIdAndOwnerId(reservationId, ownerId)) {
+            throw new NotFoundException("reservation not found");
+        }
+        return refunds.findAllByReservationIdOrderByRefundedAtDesc(reservationId).stream()
+                .map(RefundView::from).toList();
+    }
+
+    //the penalty is the part of the money the owner keeps after a cancellation
+    @Transactional
+    public Reservation setCancellationPenalty(UUID ownerId, UUID reservationId, CancellationPenaltyRequest request) {
+        Reservation reservation = reservations.findOwnedByIdForUpdate(reservationId, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found"));
+        if (reservation.getStatus() != ReservationStatus.CANCELLED) {
+            throw new BusinessRuleException("a cancellation penalty needs a cancelled reservation");
+        }
+        BigDecimal amount = request.amount();
+        if (amount.signum() > 0 && (reservation.getTotalPrice() == null
+                || amount.compareTo(reservation.getTotalPrice()) > 0)) {
+            throw new BusinessRuleException("the penalty is greater than the total price");
+        }
+        boolean cleared = amount.signum() == 0;
+        String note = request.note() == null || request.note().isBlank() ? null : request.note().trim();
+        reservation.applyCancellationPenalty(cleared ? null : amount, note);
+        return reservation;
+    }
+
+    @Transactional(readOnly = true)
+    public PaymentSummary summary(UUID ownerId, UUID reservationId) {
+        if (!reservations.existsByIdAndOwnerId(reservationId, ownerId)) {
+            throw new NotFoundException("reservation not found");
+        }
+        Reservation reservation = reservations.findById(reservationId)
+                .orElseThrow(() -> new NotFoundException("reservation not found"));
+        BigDecimal paid = sumOf("reservation_payments", reservationId);
+        BigDecimal refunded = sumOf("reservation_refunds", reservationId);
+        BigDecimal net = paid.subtract(refunded);
+        BigDecimal total = reservation.getTotalPrice();
+        BigDecimal balance = total == null ? null : total.subtract(net).max(BigDecimal.ZERO);
+        BigDecimal penalty = reservation.getCancellationPenaltyAmount();
+        BigDecimal suggested = penalty == null ? null : net.subtract(penalty).max(BigDecimal.ZERO);
+        return new PaymentSummary(total, reservation.getPriceCurrency(), reservation.getDepositAmount(), paid,
+                refunded, net, balance, penalty, reservation.getCancellationPenaltyNote(), suggested);
     }
 
     @Transactional
@@ -172,9 +238,14 @@ public class PaymentService {
                 .map(PaymentView::from).toList();
     }
 
+    //the paid total is the money still held: payments minus refunds
     private BigDecimal paidTotal(UUID reservationId) {
-        BigDecimal amount = jdbc.queryForObject("select coalesce(sum(amount), 0) from reservation_payments "
-                + "where reservation_id = ?", BigDecimal.class, reservationId);
+        return sumOf("reservation_payments", reservationId).subtract(sumOf("reservation_refunds", reservationId));
+    }
+
+    private BigDecimal sumOf(String table, UUID reservationId) {
+        BigDecimal amount = jdbc.queryForObject("select coalesce(sum(amount), 0) from " + table
+                + " where reservation_id = ?", BigDecimal.class, reservationId);
         return amount == null ? BigDecimal.ZERO : amount;
     }
 }
