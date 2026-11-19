@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { signInAsOwner } from "./session-helpers";
 
 test("owner portal displays an alert notification and marks it read", async ({ page }) => {
-  await page.goto("/owner");
-  await expect(page.getByRole("heading", { name: "Pensiunea Codru" })).toBeVisible();
+  await signInAsOwner(page);
   await page.getByRole("button", { name: "Notificări" }).click();
   await expect(page.getByRole("heading", { name: "Alertă dispozitiv: TAMPER" })).toBeVisible();
   await expect(page.getByText("Necitite: 1")).toBeVisible();

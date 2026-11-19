@@ -13,7 +13,37 @@ const cabin = { id: cabinId, propertySlug: property.slug, propertyName: property
   houseRules: "Fără fumat.", timezone: property.timezone, currency: "EUR", checkInTime: "15:00:00",
   checkOutTime: "11:00:00", photos: [] };
 const send = (response, status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); };
-const ownerToken = `header.${Buffer.from(JSON.stringify({ role: "OWNER" })).toString("base64url")}.signature`;
+//test-only owner account of the mock backend
+const ownerAccount = { email: "owner-e2e@example.test", password: "e2e-only-owner-password" };
+//sessions mirror the backend auth contract: rotating refresh tokens, revocation on logout
+const activeRefreshTokens = new Set();
+const activeAccessTokens = new Set();
+let tokenSequence = 0;
+function issueSession() {
+  tokenSequence += 1;
+  const accessToken = `header.${Buffer.from(JSON.stringify({ role: "OWNER", n: tokenSequence })).toString("base64url")}.signature`;
+  const refreshToken = `e2e-refresh-${tokenSequence}`;
+  activeAccessTokens.add(accessToken);
+  activeRefreshTokens.add(refreshToken);
+  return { accessToken, refreshToken, tokenType: "Bearer", expiresInSeconds: 900 };
+}
+async function readJson(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  } catch {
+    return {};
+  }
+}
+function isPublicPath(url, method) {
+  return url.pathname === "/ready" || url.pathname.startsWith("/__test/") || url.pathname.startsWith("/api/public/")
+    || url.pathname.startsWith("/api/auth/") || (url.pathname === "/api/reservations" && method === "POST");
+}
+function hasValidAccessToken(request) {
+  const header = request.headers.authorization ?? "";
+  return header.startsWith("Bearer ") && activeAccessTokens.has(header.slice("Bearer ".length));
+}
 const notification = { id: "notification-e2e", category: "DEVICE_TAMPER", title: "Alertă dispozitiv: TAMPER",
   body: "Dispozitivul box-e2e a raportat evenimentul TAMPER.", entityType: "KEY_BOX", entityId: "box-e2e",
   createdAt: "2027-06-01T10:00:00Z", readAt: null, emailStatus: "PENDING" };
@@ -21,7 +51,39 @@ const notification = { id: "notification-e2e", category: "DEVICE_TAMPER", title:
 createServer(async (request, response) => {
   const url = new URL(request.url, "http://localhost");
   if (url.pathname === "/ready") return send(response, 200, { ready: true });
-  if (url.pathname === "/api/auth/refresh" && request.method === "POST") return send(response, 200, { accessToken: ownerToken });
+  //test control: simulate the expiry of every issued access token
+  if (url.pathname === "/__test/expire-access-tokens" && request.method === "POST") {
+    activeAccessTokens.clear();
+    response.writeHead(204);
+    return response.end();
+  }
+  if (url.pathname === "/api/auth/login" && request.method === "POST") {
+    const body = await readJson(request);
+    if (body.email !== ownerAccount.email || body.password !== ownerAccount.password) {
+      return send(response, 401, { detail: "Invalid email or password" });
+    }
+    return send(response, 200, issueSession());
+  }
+  if (url.pathname === "/api/auth/refresh" && request.method === "POST") {
+    const body = await readJson(request);
+    if (typeof body.refreshToken !== "string" || !body.refreshToken.trim()) {
+      return send(response, 400, { detail: "refreshToken must not be blank" });
+    }
+    if (!activeRefreshTokens.delete(body.refreshToken)) return send(response, 401, { detail: "Invalid refresh token" });
+    return send(response, 200, issueSession());
+  }
+  if (url.pathname === "/api/auth/logout" && request.method === "POST") {
+    const body = await readJson(request);
+    if (typeof body.refreshToken !== "string" || !body.refreshToken.trim()) {
+      return send(response, 400, { detail: "refreshToken must not be blank" });
+    }
+    activeRefreshTokens.delete(body.refreshToken);
+    response.writeHead(204);
+    return response.end();
+  }
+  if (!isPublicPath(url, request.method) && !hasValidAccessToken(request)) {
+    return send(response, 401, { detail: "Authentication required" });
+  }
   if (url.pathname === "/api/cabins" && request.method === "GET") return send(response, 200, [cabin]);
   if (url.pathname === "/api/properties/me/public-profile") return send(response, 200, { ...property, publicVisible: true,
     publicEmail: property.publicEmail, publicPhone: "", featuredCabins: undefined });
@@ -30,6 +92,11 @@ createServer(async (request, response) => {
   if (url.pathname === "/api/owner/dashboard") return send(response, 200, { counts: {}, upcoming: [], activeCabins: 1, cabinStates: [], alerts: [] });
   if (url.pathname === "/api/reports/summary") return send(response, 200, { byCurrency: [], statuses: [], bySource: [], byCabin: [], monthly: [] });
   if (url.pathname === `/api/reservations` && request.method === "GET") return send(response, 200, []);
+  if (url.pathname === `/api/cabins/${cabinId}/images` && request.method === "POST") {
+    let receivedBytes = 0;
+    for await (const chunk of request) receivedBytes += chunk.length;
+    return send(response, 201, { receivedBytes, contentType: request.headers["content-type"] ?? "" });
+  }
   if (url.pathname === `/api/cabins/${cabinId}/images`) return send(response, 200, []);
   if (url.pathname === `/api/cabins/${cabinId}/pricing`) return send(response, 200, {});
   if (url.pathname === `/api/cabins/${cabinId}/seasons`) return send(response, 200, []);

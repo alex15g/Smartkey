@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-#frontend image: next.js standalone server, built with the backend address, run as the unprivileged node user
-#SMARTKEY_API_URL is read by the /api rewrite when the app is built, so it is a build argument
+#frontend image: next.js standalone server, run as the unprivileged node user
+#SMARTKEY_API_URL is read at runtime by the /api route handler and server pages, set it with docker run -e
 
 FROM node:22-alpine AS deps
 WORKDIR /app
@@ -9,9 +9,7 @@ RUN npm ci
 
 FROM node:22-alpine AS build
 WORKDIR /app
-ARG SMARTKEY_API_URL=http://backend:8080
-ENV SMARTKEY_API_URL=${SMARTKEY_API_URL} \
-    NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
@@ -20,6 +18,7 @@ FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
+    SMARTKEY_API_URL=http://backend:8080 \
     PORT=3000 \
     HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/.next/standalone ./

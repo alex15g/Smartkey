@@ -41,18 +41,10 @@ async function handle(request: NextRequest, context: Context) {
     return authRequest(request, path, { cookieAction: "rotate", refreshToken: token });
   }
   if (path === "auth/logout" && request.method === "POST") {
-    const token = request.cookies.get(refreshCookie)?.value;
-    if (token) await fetch(backendUrl(path, ""), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken: token }),
-      cache: "no-store",
-    }).catch(() => undefined);
-    const response = new NextResponse(null, { status: 204 });
-    response.cookies.set(refreshCookie, "", { ...cookieOptions(), maxAge: 0 });
-    return response;
+    return logout(request, path);
   }
 
+  //x-forwarded-for is not forwarded: the client controls it when next is exposed directly
   const headers = new Headers();
   for (const name of ["accept", "content-type", "authorization", "idempotency-key"]) {
     const value = request.headers.get(name);
@@ -67,7 +59,7 @@ async function handle(request: NextRequest, context: Context) {
     return NextResponse.json({ message: "SmartKey API is unavailable" }, { status: 502 });
   }
   const responseHeaders = new Headers();
-  for (const name of ["content-type", "cache-control", "content-disposition", "referrer-policy", "x-robots-tag"]) {
+  for (const name of ["content-type", "cache-control", "content-disposition", "referrer-policy", "x-robots-tag", "retry-after"]) {
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }
@@ -95,18 +87,47 @@ async function authRequest(request: NextRequest, path: string,
     return NextResponse.json({ message: "SmartKey API is unavailable" }, { status: 502 });
   }
   const payload = await upstream.json().catch(() => ({})) as Record<string, unknown>;
-  const response = NextResponse.json(payload, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
-  if (upstream.ok && typeof payload.refreshToken === "string") {
-    const refreshToken = payload.refreshToken;
-    delete payload.refreshToken;
-    const safeResponse = NextResponse.json(payload, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
-    safeResponse.cookies.set(refreshCookie, refreshToken, cookieOptions());
-    return safeResponse;
-  }
-  if (options.cookieAction === "rotate" && !upstream.ok) {
-    response.cookies.set(refreshCookie, "", { ...cookieOptions(), maxAge: 0 });
+  const refreshToken = upstream.ok && typeof payload.refreshToken === "string" ? payload.refreshToken : null;
+  delete payload.refreshToken;
+  const headers = new Headers({ "Cache-Control": "no-store" });
+  const retryAfter = upstream.headers.get("retry-after");
+  if (retryAfter) headers.set("Retry-After", retryAfter);
+  const response = NextResponse.json(payload, { status: upstream.status, headers });
+  if (refreshToken) {
+    response.cookies.set(refreshCookie, refreshToken, cookieOptions());
+  } else if (options.cookieAction === "rotate" && upstream.status === 401) {
+    //only a token the backend rejected ends the session, 429 and 5xx keep the cookie
+    clearRefreshCookie(response);
   }
   return response;
+}
+
+async function logout(request: NextRequest, path: string) {
+  const token = request.cookies.get(refreshCookie)?.value;
+  let response = new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+  if (token) {
+    try {
+      const upstream = await fetch(backendUrl(path, ""), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: token }),
+        cache: "no-store",
+      });
+      if (!upstream.ok) {
+        const problem = await upstream.json().catch(() => ({ message: "Logout failed" })) as Record<string, unknown>;
+        response = NextResponse.json(problem, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
+      }
+    } catch {
+      response = NextResponse.json({ message: "SmartKey API is unavailable" }, { status: 502, headers: { "Cache-Control": "no-store" } });
+    }
+  }
+  //the browser cookie is removed even when the backend could not revoke the token
+  clearRefreshCookie(response);
+  return response;
+}
+
+function clearRefreshCookie(response: NextResponse) {
+  response.cookies.set(refreshCookie, "", { ...cookieOptions(), maxAge: 0 });
 }
 
 export const GET = handle;
