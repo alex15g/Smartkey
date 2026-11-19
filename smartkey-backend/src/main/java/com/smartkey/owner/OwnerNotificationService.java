@@ -18,7 +18,9 @@ import com.smartkey.messaging.domain.MessageType;
 import com.smartkey.messaging.service.GuestMessageFailedEvent;
 import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.service.GuestCancelledReservationEvent;
+import com.smartkey.reservation.domain.StayTimeKind;
 import com.smartkey.reservation.service.ReservationCreatedEvent;
+import com.smartkey.reservation.service.StayTimeRequestedEvent;
 
 @Service
 public class OwnerNotificationService {
@@ -120,6 +122,21 @@ public class OwnerNotificationService {
                 + " cu sosire " + reservation.get("check_in_at") + ". Perioada este din nou liberă în calendar.";
         notifications.insert((UUID) reservation.get("owner_id"), "GUEST_CANCELLATION", title, body,
                 "RESERVATION", event.reservationId(), event.reservationId(), clock.instant());
+    }
+
+    //each request has its own id, so every request notifies the owner once
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onStayTimeRequested(StayTimeRequestedEvent event) {
+        var reservation = reservationSummary(event.reservationId());
+        if (reservation == null) return;
+        boolean early = event.kind() == StayTimeKind.EARLY_CHECK_IN;
+        String what = early ? "check-in mai devreme" : "check-out mai târziu";
+        String title = early ? "Cerere de check-in mai devreme" : "Cerere de check-out mai târziu";
+        String body = reservation.get("guest_name") + " a cerut " + what + " pentru " + reservation.get("cabin_name")
+                + ". Aprobă sau refuză cererea din portal.";
+        notifications.insert((UUID) reservation.get("owner_id"), "STAY_TIME_REQUEST", title, body,
+                "RESERVATION", event.reservationId(), event.requestId(), clock.instant());
     }
 
     //each message row reaches the failed state once, so the message id is a stable source

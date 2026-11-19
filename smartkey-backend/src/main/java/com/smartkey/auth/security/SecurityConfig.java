@@ -42,6 +42,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/public/cleaning-tasks/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/public/staff-invitations/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/public/reservations/*/cancel").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/public/reservations/*/stay-time-requests").permitAll()
                         //the key box authenticates with its own header, checked in the controller
                         .requestMatchers("/api/device/**").permitAll()
                         .requestMatchers("/api/cabins", "/api/cabins/**", "/api/reservations", "/api/reservations/**",

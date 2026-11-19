@@ -12,6 +12,7 @@ const cabin = { id: cabinId, propertySlug: property.slug, propertyName: property
   name: "Cabana Test", description: "Cabana E2E cu date izolate.", capacity: 4, facilities: ["Wi-Fi", "Saună"],
   houseRules: "Fără fumat.", timezone: property.timezone, currency: "EUR", checkInTime: "15:00:00",
   checkOutTime: "11:00:00", photos: [] };
+const guestStayRequests = [];
 const send = (response, status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); };
 //test-only owner account of the mock backend
 const ownerAccount = { email: "owner-e2e@example.test", password: "e2e-only-owner-password" };
@@ -126,6 +127,12 @@ createServer(async (request, response) => {
     if (!key) return send(response, 400, { detail: "idempotency key is required" });
     return send(response, 201, { id: "e2e-reservation", status: "PENDING", guestReservationUrl: "http://127.0.0.1:3000/reservations/e2e-token" });
   }
+  if (url.pathname === "/api/public/reservations/e2e-token/stay-time-requests" && request.method === "POST") {
+    const body = await readJson(request);
+    if (body.time === "23:00") return send(response, 422, { detail: "the requested time is too far from the standard time" });
+    guestStayRequests.push({ kind: body.kind, status: "PENDING", requestedAt: "2027-06-03T10:00:00Z", decisionReason: null });
+    return send(response, 201, guestStayRequests[guestStayRequests.length - 1]);
+  }
   if (url.pathname === "/api/public/reservations/e2e-token") return send(response, 200, {
     guestName: "Guest E2E", status: "CONFIRMED", propertyName: property.name, location: property.location,
     cabinName: cabin.name, checkIn: "2027-06-01T12:00:00Z", checkOut: "2027-06-03T08:00:00Z", guestCount: 2,
@@ -133,6 +140,8 @@ createServer(async (request, response) => {
     cancellationPolicyVersion: "cancel-1", cancellationPolicy: property.cancellationPolicy,
     cancellationAllowed: true, standardCheckInTime: "15:00:00", timezone: property.timezone,
     arrivalInstructions: "Detaliile de acces sunt trimise separat.",
+    earlyCheckInRequestAllowed: true, lateCheckOutRequestAllowed: !guestStayRequests.some((item) => item.kind === "LATE_CHECK_OUT"),
+    stayTimeRequests: guestStayRequests,
   });
   if (url.pathname === "/api/public/reservations/e2e-token/cancel" && request.method === "POST") return send(response, 204, {});
   return send(response, 404, { detail: "not found" });

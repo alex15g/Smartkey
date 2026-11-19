@@ -223,6 +223,13 @@ public class GuestMessageRepository {
                 """, reservationId, type.name());
     }
 
+    //only messages that wait for their time can move, one that is being sent keeps its time
+    public int rescheduleUnsent(UUID id, Instant scheduledAt, MessageStatus status) {
+        return jdbc.update("update guest_messages set scheduled_at = ?, next_attempt_at = ?, status = ? "
+                + "where id = ? and status in ('SCHEDULED', 'PENDING')", Timestamp.from(scheduledAt),
+                Timestamp.from(scheduledAt), status.name(), id);
+    }
+
     public int cancelAllUnsent(UUID reservationId) {
         return jdbc.update("""
                 update guest_messages set status = 'CANCELLED', last_error = 'RESERVATION_CANCELLED',

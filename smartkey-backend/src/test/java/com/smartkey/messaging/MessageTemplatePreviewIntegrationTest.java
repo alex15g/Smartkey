@@ -31,7 +31,7 @@ class MessageTemplatePreviewIntegrationTest extends DeviceTestSupport {
         MvcResult list = mvc.perform(get("/api/message-templates").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andReturn();
         JsonNode templates = objectMapper.readTree(list.getResponse().getContentAsString());
-        assertThat(templates).hasSize(9);
+        assertThat(templates).hasSize(10);
 
         for (JsonNode template : templates) {
             MvcResult result = preview(token, template.get("type").asText(), template.get("subjectTemplate").asText(),

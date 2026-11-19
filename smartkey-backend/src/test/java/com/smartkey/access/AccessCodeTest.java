@@ -61,6 +61,26 @@ class AccessCodeTest {
         assertThat(code.isUsable(AccessPhase.DEPARTURE, clock.instant())).isFalse();
     }
 
+    @Test
+    void adjustedWindowsKeepTheCodesAndMoveTheValidityEdges() {
+        AccessCode code = code("arrival-hmac", "departure-hmac");
+        Instant earlyStart = CHECK_IN.minus(Duration.ofHours(4));
+        Instant oldEnd = WINDOWS.departureUntil();
+
+        assertThat(code.isUsable(AccessPhase.ARRIVAL, earlyStart)).isFalse();
+        assertThat(code.isUsable(AccessPhase.DEPARTURE, oldEnd)).isFalse();
+
+        code.adjustWindows(AccessWindows.forStay(earlyStart, CHECK_OUT.plus(Duration.ofHours(3)),
+                Duration.ofHours(2), Duration.ofHours(2)));
+
+        assertThat(code.getArrivalCodeHmac()).isEqualTo("arrival-hmac");
+        assertThat(code.getDepartureCodeHmac()).isEqualTo("departure-hmac");
+        assertThat(code.isUsable(AccessPhase.ARRIVAL, earlyStart)).isTrue();
+        assertThat(code.isUsable(AccessPhase.ARRIVAL, earlyStart.minusSeconds(1))).isFalse();
+        assertThat(code.isUsable(AccessPhase.DEPARTURE, oldEnd)).isTrue();
+        assertThat(code.isUsable(AccessPhase.DEPARTURE, code.windows().departureUntil())).isFalse();
+    }
+
     private AccessCode code(String arrivalHmac, String departureHmac) {
         return new AccessCode(UUID.randomUUID(), UUID.randomUUID(), arrivalHmac, departureHmac, WINDOWS, CHECK_IN);
     }

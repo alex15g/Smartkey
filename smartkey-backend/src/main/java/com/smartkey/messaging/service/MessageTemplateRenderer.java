@@ -23,7 +23,10 @@ public class MessageTemplateRenderer {
     private static final Map<String, Set<MessageType>> TYPED_VARIABLES = Map.of(
             "totalPrice", Set.of(MessageType.D7_RESERVATION_CHANGED, MessageType.D7_PAYMENT_REMINDER),
             "amountDue", Set.of(MessageType.D7_PAYMENT_REMINDER),
-            "dueDate", Set.of(MessageType.D7_PAYMENT_REMINDER));
+            "dueDate", Set.of(MessageType.D7_PAYMENT_REMINDER),
+            "requestKind", Set.of(MessageType.D7_STAY_TIME_DECISION),
+            "requestedTime", Set.of(MessageType.D7_STAY_TIME_DECISION),
+            "decision", Set.of(MessageType.D7_STAY_TIME_DECISION));
     private static final Set<String> SAFE_TAGS = Set.of("p", "br", "strong", "b", "em", "i", "ul", "ol", "li", "a");
 
     public EmailContent render(MessageType type, String subjectTemplate, String bodyTemplate,

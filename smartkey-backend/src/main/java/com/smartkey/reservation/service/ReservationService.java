@@ -23,6 +23,8 @@ import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
 import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.domain.StayPeriod;
+import com.smartkey.reservation.domain.StayTimeKind;
+import com.smartkey.reservation.domain.StayTimeRequestRepository;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.shared.error.ConflictException;
 import com.smartkey.shared.error.NotFoundException;
@@ -43,12 +45,14 @@ public class ReservationService implements ReservationGateway {
     private final IdempotencyService idempotency;
     private final CalendarBlockGateway calendarBlocks;
     private final PaymentService payments;
+    private final StayTimeRequestRepository stayTimeRequests;
 
     public ReservationService(ReservationRepository reservations, CabinGateway cabins,
                               PricingGateway pricing, ApplicationEventPublisher events, Clock clock,
                               IdempotencyService idempotency, CalendarBlockGateway calendarBlocks,
-                              PaymentService payments) {
+                              PaymentService payments, StayTimeRequestRepository stayTimeRequests) {
         this.payments = payments;
+        this.stayTimeRequests = stayTimeRequests;
         this.reservations = reservations;
         this.cabins = cabins;
         this.pricing = pricing;
@@ -262,6 +266,10 @@ public class ReservationService implements ReservationGateway {
                     quote.map(q -> q.currency()).orElse(null), false);
         }
         reservations.flush();
+        //a pending early or late request refers to the old times
+        if (!oldCheckIn.equals(reservation.getCheckInAt()) || !oldCheckOut.equals(reservation.getCheckOutAt())) {
+            stayTimeRequests.rejectPending(id, "the reservation dates were changed", clock.instant());
+        }
         boolean stayChanged = !oldCheckIn.equals(reservation.getCheckInAt())
                 || !oldCheckOut.equals(reservation.getCheckOutAt())
                 || oldGuestCount != reservation.getGuestCount()
@@ -345,6 +353,8 @@ public class ReservationService implements ReservationGateway {
                 .filter(reservation -> reservation.getStatus() == ReservationStatus.CONFIRMED)
                 .map(reservation -> {
                     reservation.markCheckedIn();
+                    stayTimeRequests.rejectPendingOfKind(reservationId, StayTimeKind.EARLY_CHECK_IN,
+                            "the guest already checked in", clock.instant());
                     return true;
                 }).orElse(false);
     }
@@ -356,6 +366,7 @@ public class ReservationService implements ReservationGateway {
                 .filter(reservation -> WAITING_FOR_KEY.contains(reservation.getStatus()))
                 .map(reservation -> {
                     reservation.markCheckedOut();
+                    stayTimeRequests.rejectPending(reservationId, "the stay is over", clock.instant());
                     reservations.flush();
                     events.publishEvent(new ReservationCheckedOutEvent(reservationId));
                     return true;
@@ -392,6 +403,7 @@ public class ReservationService implements ReservationGateway {
 
     private Reservation cancelAndNotify(Reservation reservation, String reason) {
         reservation.cancel(reason);
+        stayTimeRequests.rejectPending(reservation.getId(), "the reservation was cancelled", clock.instant());
         reservations.flush();
         events.publishEvent(new ReservationCancelledEvent(reservation.getId(), reservation.getCabinId()));
         return reservation;

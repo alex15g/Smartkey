@@ -27,6 +27,21 @@ class AccessWindowsTest {
     }
 
     @Test
+    void earlyCheckInMovesOnlyTheStartAndLateCheckOutMovesBothEnds() {
+        AccessWindows early = AccessWindows.forStay(Instant.parse("2026-12-07T10:00:00Z"),
+                Instant.parse("2026-12-09T11:00:00Z"), TWO_HOURS, TWO_HOURS);
+        AccessWindows late = AccessWindows.forStay(Instant.parse("2026-12-07T14:00:00Z"),
+                Instant.parse("2026-12-09T14:00:00Z"), TWO_HOURS, TWO_HOURS);
+
+        assertThat(early.arrivalFrom()).isEqualTo(Instant.parse("2026-12-07T10:00:00Z"));
+        assertThat(early.departureFrom()).isEqualTo(early.arrivalFrom());
+        assertThat(early.departureUntil()).isEqualTo(windows.departureUntil());
+        assertThat(late.arrivalFrom()).isEqualTo(windows.arrivalFrom());
+        assertThat(late.arrivalUntil()).isEqualTo(Instant.parse("2026-12-09T12:00:00Z"));
+        assertThat(late.departureUntil()).isEqualTo(Instant.parse("2026-12-09T16:00:00Z"));
+    }
+
+    @Test
     void overlappingWindowsAreValidBecauseThePinHmacSelectsThePhase() {
         assertThat(windows.arrivalUntil()).isAfter(windows.departureFrom());
     }

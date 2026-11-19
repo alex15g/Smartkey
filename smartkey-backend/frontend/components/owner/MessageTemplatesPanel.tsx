@@ -19,6 +19,7 @@ const typeLabels: Record<string, string> = {
   D7_CANCELLATION: "D7 · Anulare rezervare",
   D7_RESERVATION_CHANGED: "D7 · Modificare rezervare",
   D7_PAYMENT_REMINDER: "D7 · Reminder de plată",
+  D7_STAY_TIME_DECISION: "D7 · Decizie check-in/check-out",
 };
 
 //must match the backend allowlist in MessageTemplateRenderer
@@ -33,12 +34,16 @@ export const templateVariables: [string, string][] = [
 const totalPriceVariable: [string, string] = ["totalPrice", "prețul total"];
 const amountDueVariable: [string, string] = ["amountDue", "suma de plătit"];
 const dueDateVariable: [string, string] = ["dueDate", "data scadenței"];
+const stayTimeVariables: [string, string][] = [
+  ["requestKind", "tipul cererii"], ["requestedTime", "ora cerută"], ["decision", "decizia proprietarului"],
+];
 
 //the payment variables exist only for the D7 types, a cancelled reservation has no guest link
 export function variablesFor(type: string): [string, string][] {
   if (type === "D7_CANCELLATION") return templateVariables.filter(([name]) => name !== "reservationLink");
   if (type === "D7_RESERVATION_CHANGED") return [...templateVariables, totalPriceVariable];
   if (type === "D7_PAYMENT_REMINDER") return [...templateVariables, totalPriceVariable, amountDueVariable, dueDateVariable];
+  if (type === "D7_STAY_TIME_DECISION") return [...templateVariables, ...stayTimeVariables];
   return templateVariables;
 }
 

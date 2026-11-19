@@ -122,6 +122,14 @@ public class AccessCode {
         return false;
     }
 
+    //an approved early check-in or late check-out moves the windows, the codes stay the same
+    public void adjustWindows(AccessWindows windows) {
+        this.arrivalFrom = windows.arrivalFrom();
+        this.arrivalUntil = windows.arrivalUntil();
+        this.departureFrom = windows.departureFrom();
+        this.departureUntil = windows.departureUntil();
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

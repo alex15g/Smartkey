@@ -1,4 +1,4 @@
-import type { Availability, GuestReservation, PriceQuote, PublicCabin, PublicProperty, ReservationCreated } from "./types";
+import type { Availability, GuestReservation, GuestStayTimeRequest, PriceQuote, PublicCabin, PublicProperty, ReservationCreated } from "./types";
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -59,6 +59,13 @@ export function getGuestReservation(token: string) {
 
 export function cancelGuestReservation(token: string) {
   return request<void>(`/public/reservations/${encodeURIComponent(token)}/cancel`, { method: "POST" });
+}
+
+export function requestGuestStayTime(token: string, body: { kind: string; time: string; note?: string }) {
+  return request<GuestStayTimeRequest>(`/public/reservations/${encodeURIComponent(token)}/stay-time-requests`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }
 
 export function createReservation(body: Record<string, unknown>, idempotencyKey: string) {

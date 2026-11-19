@@ -25,6 +25,7 @@ import com.smartkey.access.service.IssuedCode;
 import com.smartkey.messaging.config.MessagingProperties;
 import com.smartkey.messaging.domain.EmailContent;
 import com.smartkey.messaging.domain.EncryptedPayload;
+import com.smartkey.messaging.domain.GuestMessageRecord;
 import com.smartkey.messaging.domain.GuestMessageRepository;
 import com.smartkey.messaging.domain.MessageStatus;
 import com.smartkey.messaging.domain.MessageType;
@@ -38,6 +39,8 @@ import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.service.ReservationConfirmedEvent;
 import com.smartkey.reservation.service.ReservationCreatedEvent;
 import com.smartkey.reservation.service.ReservationUpdatedEvent;
+import com.smartkey.reservation.service.StayTimeDecidedEvent;
+import com.smartkey.reservation.domain.StayTimeKind;
 
 @Service
 public class GuestMessageService {
@@ -171,6 +174,37 @@ public class GuestMessageService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void onPriceChanged(ReservationPriceChangedEvent event) {
         sendChangedMessage(event.reservationId());
+    }
+
+    @EventListener
+    @Order(10)
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onStayTimeDecided(StayTimeDecidedEvent event) {
+        ReservationMessageData data = messages.reservationData(event.reservationId()).orElse(null);
+        if (data == null) return;
+        if (event.approved()) rescheduleAfterStayTimeChange(event, data);
+        MessageType type = MessageType.D7_STAY_TIME_DECISION;
+        boolean early = event.kind() == StayTimeKind.EARLY_CHECK_IN;
+        createMessage(data, type, clock.instant(), messages.nextRevision(event.reservationId(), type), null, null,
+                Map.of("requestKind", early ? "early check-in" : "late check-out",
+                        "requestedTime", format(event.requestedAt()),
+                        "decision", event.approved() ? "approved" : "declined"));
+    }
+
+    //an early arrival gets the pins at the latest when the window opens, a late check-out moves the reminder
+    private void rescheduleAfterStayTimeChange(StayTimeDecidedEvent event, ReservationMessageData data) {
+        if (event.kind() == StayTimeKind.EARLY_CHECK_IN) {
+            messages.findLatestForReservationAndType(event.reservationId(), MessageType.D4_ACCESS_CODES)
+                    .ifPresent(row -> moveUnsent(row, earlier(row.scheduledAt(), event.requestedAt())));
+        } else {
+            messages.findLatestForReservationAndType(event.reservationId(), MessageType.D5_DEPARTURE_REMINDER)
+                    .ifPresent(row -> moveUnsent(row, scheduledAt(MessageType.D5_DEPARTURE_REMINDER, data)));
+        }
+    }
+
+    private void moveUnsent(GuestMessageRecord row, Instant target) {
+        Instant at = target.isBefore(clock.instant()) ? clock.instant() : target;
+        messages.rescheduleUnsent(row.id(), at, stateFor(at));
     }
 
     //a newer change replaces a change email that was not sent yet
@@ -348,7 +382,7 @@ public class GuestMessageService {
     public Instant scheduledAt(MessageType type, ReservationMessageData data) {
         Instant due = switch (type) {
             case D2_CONFIRMATION, D2A_REQUEST_RECEIVED, D7_CANCELLATION, D7_RESERVATION_CHANGED,
-                 D7_PAYMENT_REMINDER -> clock.instant();
+                 D7_PAYMENT_REMINDER, D7_STAY_TIME_DECISION -> clock.instant();
             case D3_ARRIVAL_INSTRUCTIONS -> data.checkIn().minus(properties.getInstructionsLead());
             case D4_ACCESS_CODES -> LocalDateTime.of(data.checkIn().atZone(properties.zoneId()).toLocalDate(),
                     properties.getArrivalTime()).atZone(properties.zoneId()).toInstant();

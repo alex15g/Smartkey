@@ -162,6 +162,15 @@ public class Reservation {
         this.checkOutAt = stay.checkOut();
     }
 
+    //an approved early check-in or late check-out moves only the stored times
+    public void applyApprovedStayTime(StayPeriod stay) {
+        if (status != ReservationStatus.CONFIRMED && status != ReservationStatus.CHECKED_IN) {
+            throw new BusinessRuleException("only confirmed or checked in reservations can change the stay time");
+        }
+        this.checkInAt = stay.checkIn();
+        this.checkOutAt = stay.checkOut();
+    }
+
     public void cancel() {
         moveTo(ReservationStatus.CANCELLED);
     }

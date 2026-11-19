@@ -59,6 +59,12 @@ public class DefaultMessageTemplates {
                 "<p>Hello {{guestName}},</p><p>A payment of {{amountDue}} for your reservation at {{cabinName}}"
                         + " is due on {{dueDate}}. Total price: {{totalPrice}}.</p>"
                         + "<p><a href=\"{{reservationLink}}\">View payment details</a></p>"));
+        templates.put(MessageType.D7_STAY_TIME_DECISION, new TemplateText(
+                "Your {{requestKind}} request: {{decision}}",
+                "<p>Hello {{guestName}},</p><p>Your {{requestKind}} request for {{requestedTime}} at {{cabinName}}"
+                        + " was {{decision}}.</p><p>Your stay: {{checkIn}} to {{checkOut}}.</p>"
+                        + "<p>Any supplement is agreed directly with the host.</p>"
+                        + "<p><a href=\"{{reservationLink}}\">View reservation details</a></p>"));
     }
 
     public TemplateText get(MessageType type) {

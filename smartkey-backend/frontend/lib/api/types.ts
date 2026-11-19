@@ -57,6 +57,13 @@ export interface Availability {
   unavailablePeriods: { checkIn: string; checkOut: string }[];
 }
 
+export interface GuestStayTimeRequest {
+  kind: "EARLY_CHECK_IN" | "LATE_CHECK_OUT";
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  requestedAt: string;
+  decisionReason: string | null;
+}
+
 export interface GuestReservation {
   guestName: string;
   status: string;
@@ -75,6 +82,9 @@ export interface GuestReservation {
   standardCheckInTime: string;
   timezone: string;
   arrivalInstructions: string;
+  earlyCheckInRequestAllowed: boolean;
+  lateCheckOutRequestAllowed: boolean;
+  stayTimeRequests: GuestStayTimeRequest[];
 }
 
 export interface ReservationCreated {

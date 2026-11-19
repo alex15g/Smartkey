@@ -7,6 +7,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.http.HttpStatus;
+import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 
 import com.smartkey.messaging.service.GuestReservationLinkService;
@@ -50,5 +53,15 @@ public class GuestReservationController {
         links.cancel(token);
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore())
                 .header("Referrer-Policy", "no-referrer").build();
+    }
+
+    @PostMapping("/{token}/stay-time-requests")
+    public ResponseEntity<GuestStayTimeRequestResponse> requestStayTime(@PathVariable String token,
+            @Valid @RequestBody GuestStayTimeRequestBody body, HttpServletRequest request) {
+        rateLimits.check("guest-link-stay-request-ip", clientAddresses.resolve(request),
+                rateLimitProperties.guestLinkStayRequestPerIp(), rateLimitProperties.window());
+        var created = links.requestStayTime(token, body.kind(), body.time(), body.note());
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                .header("Referrer-Policy", "no-referrer").body(GuestStayTimeRequestResponse.from(created));
     }
 }

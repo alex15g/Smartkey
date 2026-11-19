@@ -38,7 +38,10 @@ public class MessageTemplateService {
             Map.entry("reservationLink", "https://example.com/reservations/sample"),
             Map.entry("totalPrice", "450.00 EUR"),
             Map.entry("amountDue", "150.00 EUR"),
-            Map.entry("dueDate", "2030-01-05"));
+            Map.entry("dueDate", "2030-01-05"),
+            Map.entry("requestKind", "late check-out"),
+            Map.entry("requestedTime", "2030-01-12 13:00 UTC"),
+            Map.entry("decision", "approved"));
 
     private final MessageTemplateRepository templates;
     private final DefaultMessageTemplates defaults;

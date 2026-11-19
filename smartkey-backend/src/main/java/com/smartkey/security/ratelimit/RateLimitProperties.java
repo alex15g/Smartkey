@@ -18,6 +18,7 @@ public record RateLimitProperties(
         @DefaultValue("5") int bookingPerCabin,
         @DefaultValue("60") int guestLinkGetPerIp,
         @DefaultValue("10") int guestLinkCancelPerIp,
+        @DefaultValue("10") int guestLinkStayRequestPerIp,
         @DefaultValue("60") int accessPerDevice,
         @DefaultValue("30") int accessPerIp,
         @DefaultValue("10") int accessPerCabin,

@@ -40,6 +40,6 @@ class ClientAddressResolverTest {
 
     private RateLimitProperties properties(String trustedProxies) {
         return new RateLimitProperties(java.time.Duration.ofMinutes(1), 30, 10, 5, 5,
-                20, 10, 10, 5, 60, 10, 60, 30, 10, trustedProxies);
+                20, 10, 10, 5, 60, 10, 10, 60, 30, 10, trustedProxies);
     }
 }

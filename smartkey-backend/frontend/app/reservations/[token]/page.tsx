@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { GuestReservationActions } from "@/components/public/GuestReservationActions";
+import { GuestStayTimeRequests } from "@/components/public/GuestStayTimeRequests";
 import { serverGet } from "@/lib/api/client";
 import { formatStayDate } from "@/lib/booking";
 import type { GuestReservation } from "@/lib/api/types";
@@ -30,6 +31,8 @@ export default async function GuestReservationPage({ params }: { params: Promise
       {reservation.paymentInstructions && <div className="notice mt-6"><h3 className="font-bold">Instrucțiuni de plată</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6">{reservation.paymentInstructions}</p><p className="mt-2 text-xs text-stone-600">Plata nu este înregistrată automat prin această pagină.</p></div>}
       {reservation.arrivalInstructions && reservation.status === "CONFIRMED" && <div className="mt-6"><h3 className="font-bold">Instrucțiuni de sosire</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{reservation.arrivalInstructions}</p><p className="mt-2 text-xs text-stone-500">Codurile de acces se trimit numai prin emailurile SmartKey. Această pagină nu afișează PIN-uri.</p></div>}
       {reservation.cancellationPolicy && <div className="mt-6 border-t border-stone-200 pt-5"><h3 className="font-bold">Politica de anulare {reservation.cancellationPolicyVersion ? `· ${reservation.cancellationPolicyVersion}` : ""}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{reservation.cancellationPolicy}</p></div>}
+      <GuestStayTimeRequests token={token} timezone={reservation.timezone} earlyAllowed={reservation.earlyCheckInRequestAllowed}
+        lateAllowed={reservation.lateCheckOutRequestAllowed} requests={reservation.stayTimeRequests ?? []} />
       <GuestReservationActions token={token} allowed={reservation.cancellationAllowed} />
     </section>
     <p className="mt-5 text-center text-xs text-stone-500">Păstrează această adresă privată. SmartKey nu afișează aici codurile de acces.</p>

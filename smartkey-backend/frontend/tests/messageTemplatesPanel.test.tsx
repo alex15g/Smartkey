@@ -6,6 +6,7 @@ import { MessageTemplatesPanel, templateErrorText, templateVariables, variablesF
 const types = [
   "D2_CONFIRMATION", "D2A_REQUEST_RECEIVED", "D3_ARRIVAL_INSTRUCTIONS", "D4_ACCESS_CODES", "D5_DEPARTURE_REMINDER",
   "D6_POST_STAY_REVIEW", "D7_CANCELLATION", "D7_RESERVATION_CHANGED", "D7_PAYMENT_REMINDER",
+  "D7_STAY_TIME_DECISION",
 ];
 
 function defaults(): MessageTemplate[] {

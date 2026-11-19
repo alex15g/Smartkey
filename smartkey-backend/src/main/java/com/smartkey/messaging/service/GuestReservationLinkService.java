@@ -5,8 +5,10 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -22,6 +24,10 @@ import com.smartkey.messaging.domain.EncryptedPayload;
 import com.smartkey.messaging.domain.GuestMessageRepository;
 import com.smartkey.messaging.domain.GuestReservationView;
 import com.smartkey.reservation.domain.ReservationStatus;
+import com.smartkey.reservation.domain.StayTimeKind;
+import com.smartkey.reservation.domain.StayTimeRequest;
+import com.smartkey.reservation.domain.StayTimeRequestStatus;
+import com.smartkey.reservation.service.StayTimeRequestService;
 import com.smartkey.reservation.service.GuestCancelledReservationEvent;
 import com.smartkey.reservation.service.GuestLinkGateway;
 import com.smartkey.reservation.service.ReservationGateway;
@@ -41,13 +47,14 @@ public class GuestReservationLinkService implements GuestLinkGateway {
     private final CabinGateway cabins;
     private final ReservationGateway reservations;
     private final ReservationService reservationService;
+    private final StayTimeRequestService stayTimeRequests;
     private final ApplicationEventPublisher events;
     private final SecureRandom random = new SecureRandom();
 
     public GuestReservationLinkService(GuestMessageRepository messages, MessagePayloadCipher cipher,
                                       MessagingProperties properties, Clock clock, CabinGateway cabins,
                                       ReservationGateway reservations, ReservationService reservationService,
-                                      ApplicationEventPublisher events) {
+                                      StayTimeRequestService stayTimeRequests, ApplicationEventPublisher events) {
         this.events = events;
         this.messages = messages;
         this.cipher = cipher;
@@ -56,6 +63,7 @@ public class GuestReservationLinkService implements GuestLinkGateway {
         this.cabins = cabins;
         this.reservations = reservations;
         this.reservationService = reservationService;
+        this.stayTimeRequests = stayTimeRequests;
     }
 
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = MessagePayloadException.class)
@@ -96,11 +104,32 @@ public class GuestReservationLinkService implements GuestLinkGateway {
         var data = messages.publicGuestReservationData(link.reservationId()).orElse(null);
         if (data == null || "CANCELLED".equals(data.reservationStatus())) return null;
         boolean cancellationAllowed = canCancel(data);
+        ReservationStatus status = ReservationStatus.valueOf(data.reservationStatus());
+        List<StayTimeRequest> stayRequests = stayTimeRequests.listForReservation(link.reservationId());
         return new GuestReservationView(data.guestName(), data.reservationStatus(), data.propertyName(), data.location(),
                 data.cabinName(), data.checkIn(), data.checkOut(), data.guestCount(), data.paymentMethod(),
                 data.paymentInstructions(), data.paymentStatus(), data.cancellationPolicyVersion(),
                 data.cancellationPolicy(), cancellationAllowed, data.standardCheckInTime(), data.timezone(),
-                properties.getCheckInInstructions());
+                properties.getCheckInInstructions(),
+                canRequestStayTime(StayTimeKind.EARLY_CHECK_IN, status, data, stayRequests),
+                canRequestStayTime(StayTimeKind.LATE_CHECK_OUT, status, data, stayRequests), stayRequests);
+    }
+
+    //a guest can send one request of each kind at a time
+    private boolean canRequestStayTime(StayTimeKind kind, ReservationStatus status,
+                                       com.smartkey.messaging.domain.PublicGuestReservationData data,
+                                       List<StayTimeRequest> existing) {
+        boolean pending = existing.stream()
+                .anyMatch(r -> r.kind() == kind && r.status() == StayTimeRequestStatus.PENDING);
+        return !pending && StayTimeRequestService.canRequest(kind, status, data.checkIn(), data.checkOut(),
+                clock.instant());
+    }
+
+    @Transactional
+    public StayTimeRequest requestStayTime(String token, StayTimeKind kind, LocalTime time, String note) {
+        var link = activeLink(hash(token));
+        if (link == null) throw new NotFoundException("reservation not found");
+        return stayTimeRequests.createForGuest(link.reservationId(), kind, time, note);
     }
 
     @Transactional
