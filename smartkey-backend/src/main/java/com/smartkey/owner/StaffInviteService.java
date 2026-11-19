@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -31,14 +32,19 @@ public class StaffInviteService {
     private final PasswordEncoder passwords;
     private final OwnerAuditService audit;
     private final Clock clock;
+    private final CleaningChecklistService checklist;
+    private final ApplicationEventPublisher events;
 
     public StaffInviteService(JdbcTemplate jdbc, UserRepository users, PasswordEncoder passwords,
-                              OwnerAuditService audit, Clock clock) {
+                              OwnerAuditService audit, Clock clock, CleaningChecklistService checklist,
+                              ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.users = users;
         this.passwords = passwords;
         this.audit = audit;
         this.clock = clock;
+        this.checklist = checklist;
+        this.events = events;
     }
 
     @Transactional
@@ -129,11 +135,17 @@ public class StaffInviteService {
     @Transactional
     public Map<String, Object> updateStaffCleaningTask(UUID staffId, UUID taskId, String status) {
         if (!List.of("IN_PROGRESS", "CLEAN").contains(status)) throw new ConflictException("unsupported cleaning task status");
+        if ("CLEAN".equals(status)) {
+            //the access check comes first, so a task outside the grant stays a 404
+            checklist.items(staffId, true, taskId);
+            checklist.requireComplete(taskId);
+        }
         int changed = jdbc.update("update cleaning_tasks t set status=?, started_at=case when ?='IN_PROGRESS' then coalesce(started_at,now()) else started_at end, "
                         + "completed_at=case when ?='CLEAN' then now() else completed_at end, updated_at=now() from owner_staff_grants g "
                         + "where t.id=? and g.cabin_id=t.cabin_id and g.staff_user_id=? and g.permission='CLEANING'",
                 status, status, status, taskId, staffId);
         if (changed == 0) throw new NotFoundException("cleaning task not found");
+        if ("CLEAN".equals(status)) events.publishEvent(new CleaningTaskCompletedEvent(taskId));
         return jdbc.queryForMap("select t.id,c.name as \"cabinName\",t.status,t.scheduled_at as \"scheduledAt\" "
                 + "from cleaning_tasks t join cabins c on c.id=t.cabin_id where t.id=?", taskId);
     }

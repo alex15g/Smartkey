@@ -7,11 +7,13 @@ import java.security.SecureRandom;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -27,10 +29,17 @@ public class OwnerOperationsService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private final JdbcTemplate jdbc;
     private final OwnerAuditService audit;
+    private final CleaningChecklistService checklist;
+    private final TradeContactService contacts;
+    private final ApplicationEventPublisher events;
 
-    public OwnerOperationsService(JdbcTemplate jdbc, OwnerAuditService audit) {
+    public OwnerOperationsService(JdbcTemplate jdbc, OwnerAuditService audit, CleaningChecklistService checklist,
+                                  TradeContactService contacts, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.audit = audit;
+        this.checklist = checklist;
+        this.contacts = contacts;
+        this.events = events;
     }
 
     @Transactional
@@ -39,6 +48,7 @@ public class OwnerOperationsService {
         jdbc.update("insert into cleaning_tasks(reservation_id, cabin_id, scheduled_at) "
                         + "select r.id, r.cabin_id, r.check_out_at from reservations r where r.id = ? "
                         + "on conflict (reservation_id) do nothing", event.reservationId());
+        checklist.snapshot(event.reservationId());
     }
 
     @Transactional(readOnly = true)
@@ -59,6 +69,8 @@ public class OwnerOperationsService {
         if (!List.of("TO_CLEAN", "IN_PROGRESS", "CLEAN").contains(status)) {
             throw new BusinessRuleException("unsupported cleaning task status");
         }
+        requireOwnedCleaningTask(ownerId, taskId);
+        if ("CLEAN".equals(status)) checklist.requireComplete(taskId);
         int changed = jdbc.update("update cleaning_tasks t set status=?, owner_note=?, "
                         + "started_at=case when ?='IN_PROGRESS' then coalesce(started_at, now()) else started_at end, "
                         + "completed_at=case when ?='CLEAN' then now() when ?='TO_CLEAN' then null else completed_at end, "
@@ -67,6 +79,7 @@ public class OwnerOperationsService {
                 status, blankToNull(note), status, status, status, taskId, ownerId);
         if (changed == 0) throw new NotFoundException("cleaning task not found");
         audit.record(ownerId, "CLEANING_TASK_UPDATED", "CLEANING_TASK", taskId, "status=" + status);
+        if ("CLEAN".equals(status)) events.publishEvent(new CleaningTaskCompletedEvent(taskId));
         return jdbc.queryForMap("select t.id, t.cabin_id as \"cabinId\", c.name as \"cabinName\", "
                 + "t.status, t.scheduled_at as \"scheduledAt\", t.owner_note as \"ownerNote\", "
                 + "t.started_at as \"startedAt\", t.completed_at as \"completedAt\" from cleaning_tasks t "
@@ -110,10 +123,12 @@ public class OwnerOperationsService {
     @Transactional
     public Map<String, Object> createMaintenanceTicket(UUID ownerId, MaintenanceTicketRequest request) {
         requireOwnedCabin(ownerId, request.cabinId());
+        contacts.requireAssignable(ownerId, request.contactId());
         UUID id = UUID.randomUUID();
-        jdbc.update("insert into maintenance_tickets(id,cabin_id,created_by,title,category,description,cost,currency,opened_at) "
-                        + "values (?,?,?,?,?,?,?,?,?)", id, request.cabinId(), ownerId, request.title().trim(),
-                request.category().trim(), blankToNull(request.description()), request.cost(), request.currency(), Date.valueOf(request.openedAt()));
+        jdbc.update("insert into maintenance_tickets(id,cabin_id,created_by,title,category,description,cost,currency,opened_at,contact_id) "
+                        + "values (?,?,?,?,?,?,?,?,?,?)", id, request.cabinId(), ownerId, request.title().trim(),
+                request.category().trim(), blankToNull(request.description()), request.cost(), request.currency(),
+                Date.valueOf(request.openedAt()), request.contactId());
         recordMaintenanceEvent(id, ownerId, "CREATED", request.title().trim());
         audit.record(ownerId, "MAINTENANCE_TICKET_CREATED", "MAINTENANCE_TICKET", id, request.category().trim());
         return maintenanceTicket(ownerId, id);
@@ -122,7 +137,8 @@ public class OwnerOperationsService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> maintenanceTickets(UUID ownerId, UUID cabinId, String status) {
         String sql = "select t.id,t.cabin_id as \"cabinId\",c.name as \"cabinName\",t.title,t.category,t.description, "
-                + "t.status,t.cost,t.currency,t.opened_at as \"openedAt\",t.resolved_at as \"resolvedAt\",t.updated_at as \"updatedAt\" "
+                + "t.status,t.cost,t.currency,t.opened_at as \"openedAt\",t.resolved_at as \"resolvedAt\",t.updated_at as \"updatedAt\", "
+                + "t.contact_id as \"contactId\" "
                 + "from maintenance_tickets t join cabins c on c.id=t.cabin_id join properties p on p.id=c.property_id "
                 + "where p.owner_id=? ";
         if (cabinId != null) sql += "and t.cabin_id=? ";
@@ -140,10 +156,12 @@ public class OwnerOperationsService {
         if (!List.of("OPEN", "IN_PROGRESS", "RESOLVED").contains(request.status())) {
             throw new BusinessRuleException("unsupported maintenance ticket status");
         }
-        jdbc.update("update maintenance_tickets t set status=?, description=?, cost=?, "
+        contacts.requireAssignable(ownerId, request.contactId());
+        jdbc.update("update maintenance_tickets t set status=?, description=?, cost=?, contact_id=?, "
                         + "resolved_at=case when ?='RESOLVED' then now() else null end, updated_at=now() "
                         + "from cabins c, properties p where t.id=? and c.id=t.cabin_id and p.id=c.property_id and p.owner_id=?",
-                request.status(), blankToNull(request.description()), request.cost(), request.status(), id, ownerId);
+                request.status(), blankToNull(request.description()), request.cost(), request.contactId(),
+                request.status(), id, ownerId);
         recordMaintenanceEvent(id, ownerId, "UPDATED", "status=" + request.status() + "; cost=" + request.cost());
         audit.record(ownerId, "MAINTENANCE_TICKET_UPDATED", "MAINTENANCE_TICKET", id,
                 "status=" + request.status() + "; cost=" + request.cost());
@@ -160,9 +178,11 @@ public class OwnerOperationsService {
 
     private Map<String, Object> updateCleaningTaskByToken(UUID id, String status) {
         if (!List.of("IN_PROGRESS", "CLEAN").contains(status)) throw new BusinessRuleException("unsupported cleaning task status");
+        if ("CLEAN".equals(status)) checklist.requireComplete(id);
         int changed = jdbc.update("update cleaning_tasks set status=?, started_at=case when ?='IN_PROGRESS' then coalesce(started_at,now()) else started_at end, "
                 + "completed_at=case when ?='CLEAN' then now() else completed_at end, updated_at=now() where id=?", status, status, status, id);
         if (changed == 0) throw new NotFoundException("cleaning task not found");
+        if ("CLEAN".equals(status)) events.publishEvent(new CleaningTaskCompletedEvent(id));
         return jdbc.queryForMap("select t.id,c.name as \"cabinName\",t.status,t.scheduled_at as \"scheduledAt\" "
                 + "from cleaning_tasks t join cabins c on c.id=t.cabin_id where t.id=?", id);
     }
@@ -182,17 +202,25 @@ public class OwnerOperationsService {
     //a ticket of another owner is reported as missing, so no update or history entry can touch it
     private Map<String, Object> maintenanceTicket(UUID ownerId, UUID id) {
         Map<String, Object> ticket = jdbc.query("select t.id,t.cabin_id as \"cabinId\",c.name as \"cabinName\",t.title,t.category,t.description, "
-                        + "t.status,t.cost,t.currency,t.opened_at as \"openedAt\",t.resolved_at as \"resolvedAt\",t.updated_at as \"updatedAt\" "
+                        + "t.status,t.cost,t.currency,t.opened_at as \"openedAt\",t.resolved_at as \"resolvedAt\",t.updated_at as \"updatedAt\", "
+                        + "t.contact_id as \"contactId\" "
                         + "from maintenance_tickets t join cabins c on c.id=t.cabin_id join properties p on p.id=c.property_id "
-                        + "where t.id=? and p.owner_id=?", result -> result.next() ? Map.ofEntries(
+                        + "where t.id=? and p.owner_id=?", result -> result.next() ? withContact(Map.ofEntries(
                         Map.entry("id", result.getObject("id")), Map.entry("cabinId", result.getObject("cabinId")),
                         Map.entry("cabinName", result.getString("cabinName")), Map.entry("title", result.getString("title")),
                         Map.entry("category", result.getString("category")), Map.entry("description", result.getString("description") == null ? "" : result.getString("description")),
                         Map.entry("status", result.getString("status")), Map.entry("cost", result.getBigDecimal("cost") == null ? BigDecimal.ZERO : result.getBigDecimal("cost")),
                         Map.entry("currency", result.getString("currency")), Map.entry("openedAt", result.getDate("openedAt").toLocalDate()),
-                        Map.entry("updatedAt", result.getTimestamp("updatedAt").toInstant())) : null, id, ownerId);
+                        Map.entry("updatedAt", result.getTimestamp("updatedAt").toInstant())), result.getObject("contactId")) : null, id, ownerId);
         if (ticket == null) throw new NotFoundException("maintenance ticket not found");
         return ticket;
+    }
+
+    //the contact can be null, which Map.ofEntries does not allow
+    private Map<String, Object> withContact(Map<String, Object> ticket, Object contactId) {
+        Map<String, Object> copy = new HashMap<>(ticket);
+        copy.put("contactId", contactId);
+        return copy;
     }
 
     private void recordMaintenanceEvent(UUID ticketId, UUID actorId, String action, String detail) {

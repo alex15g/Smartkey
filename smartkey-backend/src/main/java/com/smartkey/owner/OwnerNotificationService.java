@@ -162,6 +162,35 @@ public class OwnerNotificationService {
                 "RESERVATION", event.reservationId(), event.messageId(), clock.instant());
     }
 
+    //a task notifies once: the task id is the source, so a reopened task does not repeat the message
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onCleaningTaskCompleted(CleaningTaskCompletedEvent event) {
+        var rows = jdbc.queryForList("select p.owner_id,c.name as cabin_name from cleaning_tasks t "
+                + "join cabins c on c.id=t.cabin_id join properties p on p.id=c.property_id where t.id=?", event.taskId());
+        if (rows.isEmpty()) return;
+        String title = "Cabana este pregătită";
+        String body = "Curățenia pentru " + rows.get(0).get("cabin_name") + " a fost încheiată. Cabana este gata de "
+                + "următorii oaspeți.";
+        notifications.insert((UUID) rows.get(0).get("owner_id"), "CABIN_CLEAN", title, body,
+                "CLEANING_TASK", event.taskId(), event.taskId(), clock.instant());
+    }
+
+    //the notification title stays fixed because the incident title is free text from staff
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onIncidentReported(IncidentReportedEvent event) {
+        var rows = jdbc.queryForList("select p.owner_id,c.name as cabin_name,i.title from incidents i "
+                + "join cabins c on c.id=i.cabin_id join properties p on p.id=c.property_id where i.id=?",
+                event.incidentId());
+        if (rows.isEmpty()) return;
+        String title = "Incident raportat de personal";
+        String body = "Personalul a raportat un incident pentru " + rows.get(0).get("cabin_name") + ": \""
+                + rows.get(0).get("title") + "\". Vezi detaliile în secțiunea Incidente.";
+        notifications.insert((UUID) rows.get(0).get("owner_id"), "INCIDENT_REPORTED", title, body,
+                "INCIDENT", event.incidentId(), event.incidentId(), clock.instant());
+    }
+
     private Map<String, Object> reservationSummary(UUID reservationId) {
         var rows = jdbc.queryForList("select p.owner_id,c.name as cabin_name,r.guest_name,r.check_in_at "
                 + "from reservations r join cabins c on c.id=r.cabin_id "

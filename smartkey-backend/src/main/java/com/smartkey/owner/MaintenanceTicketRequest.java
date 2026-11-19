@@ -17,5 +17,6 @@ public record MaintenanceTicketRequest(
         @Size(max = 2000) String description,
         @DecimalMin("0.00") BigDecimal cost,
         @NotBlank @Pattern(regexp = "[A-Z]{3}") String currency,
-        @NotNull LocalDate openedAt) {
+        @NotNull LocalDate openedAt,
+        UUID contactId) {
 }
