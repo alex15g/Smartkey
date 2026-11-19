@@ -1,5 +1,6 @@
 package com.smartkey.owner;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.sql.Timestamp;
 import java.util.List;
@@ -14,14 +15,20 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.smartkey.payment.PaymentsDueService;
+
 @RestController
 @RequestMapping("/api/owner/dashboard")
 public class OwnerOverviewController {
 
     private final JdbcTemplate jdbc;
+    private final PaymentsDueService payments;
+    private final Clock clock;
 
-    public OwnerOverviewController(JdbcTemplate jdbc) {
+    public OwnerOverviewController(JdbcTemplate jdbc, PaymentsDueService payments, Clock clock) {
         this.jdbc = jdbc;
+        this.payments = payments;
+        this.clock = clock;
     }
 
     @GetMapping
@@ -33,9 +40,7 @@ public class OwnerOverviewController {
                 + "count(*) filter (where r.status = 'CONFIRMED' and r.check_in_at >= ? and r.check_in_at < ?) as arrivals, "
                 + "count(*) filter (where r.status in ('CONFIRMED','CHECKED_IN') and r.check_out_at >= ? and r.check_out_at < ?) as departures, "
                 + "count(*) filter (where r.status = 'CHECKED_IN') as checked_in, "
-                + "count(*) filter (where r.status = 'OVERDUE') as overdue, "
-                + "count(*) filter (where r.status in ('CONFIRMED','CHECKED_IN','OVERDUE') and r.payment_status <> 'PAID' "
-                + "and r.check_in_at < now() and r.check_out_at > now()) as payments_due "
+                + "count(*) filter (where r.status = 'OVERDUE') as overdue "
                 + "from reservations r join cabins c on c.id = r.cabin_id "
                 + "join properties p on p.id = c.property_id where p.owner_id = ?",
                 Timestamp.from(from), Timestamp.from(to), Timestamp.from(from), Timestamp.from(to), ownerId);
@@ -62,6 +67,9 @@ public class OwnerOverviewController {
         Integer activeAlerts = jdbc.queryForObject("select count(*) from device_events e join key_boxes b on b.id=e.key_box_id "
                 + "where b.owner_id=? and e.type in ('TAMPER','POWER_LOST','BATTERY_LOW','UNAUTHORIZED_DOOR_OPEN','DEVICE_OFFLINE'," 
                 + "'COMMAND_FAILED','ACCESS_LOCKED_OUT','KEY_NOT_RETURNED') and e.occurred_at >= now() - interval '24 hours'", Integer.class, ownerId);
+        PaymentsDueService.PaymentsDue paymentsDue = payments.forOwner(ownerId, clock.instant());
+        counts.put("payments_overdue", paymentsDue.overdueCount());
+        counts.put("payments_due", paymentsDue.upcomingCount());
         counts.put("alerts_24h", activeAlerts == null ? 0 : activeAlerts);
         List<Map<String, Object>> alerts = jdbc.queryForList("select e.id,e.type,e.occurred_at as \"occurredAt\", "
                 + "e.slot_number as \"slotNumber\",c.id as \"cabinId\",c.name as \"cabinName\" "
@@ -72,6 +80,6 @@ public class OwnerOverviewController {
                 + "'DEVICE_OFFLINE','COMMAND_FAILED','ACCESS_LOCKED_OUT','KEY_NOT_RETURNED') "
                 + "and e.occurred_at >= now() - interval '24 hours' order by e.occurred_at desc,e.id desc limit 10", ownerId);
         return Map.of("counts", counts, "upcoming", recent, "activeCabins", cabins == null ? 0 : cabins,
-                "cabinStates", cabinStates, "alerts", alerts);
+                "cabinStates", cabinStates, "alerts", alerts, "paymentsDue", paymentsDue.items());
     }
 }

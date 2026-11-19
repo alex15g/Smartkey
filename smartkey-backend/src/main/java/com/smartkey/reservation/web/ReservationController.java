@@ -1,6 +1,7 @@
 package com.smartkey.reservation.web;
 
 import java.net.URI;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -41,16 +42,18 @@ public class ReservationController {
     private final ClientAddressResolver clientAddresses;
     private final PublicBookingService publicBookings;
     private final OwnerAuditService audit;
+    private final Clock clock;
 
     public ReservationController(ReservationService service, RateLimitService rateLimits,
                                  RateLimitProperties rateLimitProperties, ClientAddressResolver clientAddresses,
-                                 PublicBookingService publicBookings, OwnerAuditService audit) {
+                                 PublicBookingService publicBookings, OwnerAuditService audit, Clock clock) {
         this.service = service;
         this.rateLimits = rateLimits;
         this.rateLimitProperties = rateLimitProperties;
         this.clientAddresses = clientAddresses;
         this.publicBookings = publicBookings;
         this.audit = audit;
+        this.clock = clock;
     }
 
     @PostMapping
@@ -81,14 +84,14 @@ public class ReservationController {
 
     @GetMapping("/{id}")
     public ReservationResponse get(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
-        return ReservationResponse.from(service.getForOwner(id, ownerId(jwt)));
+        return ReservationResponse.from(service.getForOwner(id, ownerId(jwt)), clock.instant());
     }
 
     @PostMapping("/{id}/confirm")
     public ReservationResponse confirm(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
         var reservation = service.confirmForOwner(id, ownerId(jwt));
         audit.record(ownerId(jwt), "RESERVATION_CONFIRMED", "RESERVATION", id, "status=" + reservation.getStatus());
-        return ReservationResponse.from(reservation);
+        return ReservationResponse.from(reservation, clock.instant());
     }
 
     @PutMapping("/{id}")
@@ -98,7 +101,7 @@ public class ReservationController {
                 request.guestEmail(), request.guestCount(), request.checkIn(), request.checkOut());
         audit.record(ownerId(jwt), "RESERVATION_UPDATED", "RESERVATION", id,
                 "guestCount=" + reservation.getGuestCount() + "; dates updated");
-        return ReservationResponse.from(reservation);
+        return ReservationResponse.from(reservation, clock.instant());
     }
 
     @PostMapping("/{id}/cancel")
@@ -107,7 +110,7 @@ public class ReservationController {
                                       @AuthenticationPrincipal Jwt jwt) {
         var reservation = service.cancelForOwner(id, ownerId(jwt), request == null ? null : request.reason());
         audit.record(ownerId(jwt), "RESERVATION_CANCELLED", "RESERVATION", id, "status=" + reservation.getStatus());
-        return ReservationResponse.from(reservation);
+        return ReservationResponse.from(reservation, clock.instant());
     }
 
     @PostMapping("/{id}/reject")
@@ -115,7 +118,7 @@ public class ReservationController {
                                       @AuthenticationPrincipal Jwt jwt) {
         var reservation = service.rejectForOwner(id, ownerId(jwt), request.reason());
         audit.record(ownerId(jwt), "RESERVATION_REJECTED", "RESERVATION", id, "status=" + reservation.getStatus());
-        return ReservationResponse.from(reservation);
+        return ReservationResponse.from(reservation, clock.instant());
     }
 
     @PutMapping("/{id}/note")
@@ -123,7 +126,7 @@ public class ReservationController {
                                           @AuthenticationPrincipal Jwt jwt) {
         var reservation = service.updateOwnerNote(id, ownerId(jwt), request.note());
         audit.record(ownerId(jwt), "RESERVATION_NOTE_UPDATED", "RESERVATION", id, "owner note updated");
-        return ReservationResponse.from(reservation);
+        return ReservationResponse.from(reservation, clock.instant());
     }
 
     @GetMapping
@@ -132,7 +135,7 @@ public class ReservationController {
                                           @RequestParam Instant to,
                                           @AuthenticationPrincipal Jwt jwt) {
         return service.findInRangeForOwner(cabinId, from, to, ownerId(jwt))
-                .stream().map(ReservationResponse::from).toList();
+                .stream().map(r -> ReservationResponse.from(r, clock.instant())).toList();
     }
 
     private UUID ownerId(Jwt jwt) {

@@ -28,7 +28,7 @@ The frontend is served at `http://localhost:3000` and the backend at `http://loc
 
 The application API remains the source of property content, available payment methods, prices, and availability. Reservation dates are converted from the property's local check-in/check-out times and timezone to instants before submission. The guest must accept the displayed current terms and cancellation policy. The API stores their version and text snapshots with the reservation. A new public request is `PENDING`; D2 confirmation continues to be scheduled only when the owner confirms it.
 
-The guest reservation page receives only the existing opaque reservation token. It does not show owner or reservation IDs, guest email, or access PINs. It is marked `no-store`, `no-referrer`, and `noindex`. Payment status remains `NOT_RECORDED` until a later owner payment workflow records it; no payment processor is part of Batch 1.
+The guest reservation page receives only the existing opaque reservation token. It does not show owner or reservation IDs, guest email, or access PINs. It is marked `no-store`, `no-referrer`, and `noindex`. Payment status is `NOT_RECORDED` until the owner records a payment; it then becomes `PARTIAL`, `DEPOSIT_PAID` or `PAID` and the page shows it in Romanian ("Neplătit", "Plătit parțial", "Avans plătit", "Achitat"). The deposit amount and due dates are not shown on the guest page. No payment processor is part of Batch 1.
 
 ## Owner profile and cabin image API
 

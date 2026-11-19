@@ -4,7 +4,9 @@
 
 With the `development` profile the backend serves its OpenAPI schema at `GET /v3/api-docs` and Swagger UI at `/swagger-ui/index.html`, both without authentication. In every other profile SpringDoc is disabled and Spring Security denies these paths (401 anonymous, 403 authenticated). `SMARTKEY_API_DOCS_ENABLED=true` switches them on explicitly; do not do that on a publicly reachable deployment.
 
-Offline payments are recorded per reservation: `GET/POST /api/reservations/{id}/payments` (owner only). A payment cannot exceed the outstanding balance, the reservation must have a price, and a `REJECTED` reservation cannot receive payments; the reservation payment status becomes `PARTIAL` or `PAID`.
+Offline payments are recorded per reservation: `GET/POST /api/reservations/{id}/payments` (owner only). A payment cannot exceed the outstanding balance, the reservation must have a price, and a `REJECTED` reservation cannot receive payments; the reservation payment status becomes `PARTIAL`, `DEPOSIT_PAID` or `PAID` (`NOT_RECORDED` while nothing is paid). `DEPOSIT_PAID` means the paid sum reached the deposit but not the total price.
+
+Payment terms: `PUT /api/reservations/{id}/payments/terms` (owner only) with `{depositAmount, depositDueAt, balanceDueAt}` replaces all three values; a null value clears the field and a deposit of 0 means no deposit. All three are optional. The deposit must be between 0 and the total price (a deposit needs a price), `balanceDueAt` must not be before `depositDueAt`, and a `REJECTED` reservation cannot have terms (422); a negative or non-money amount returns 400. The status is recomputed after the change and the updated reservation is returned. Reservation responses (`GET /api/reservations/{id}` and the owner list) also contain `depositAmount`, `depositDueAt`, `balanceDueAt`, `depositOverdue` (deposit open and its due date passed), `balanceOverdue` (not `PAID` and the balance due date passed) and `paymentOverdue` (either one). Cancelled and rejected reservations are never overdue. Overdue flags use the server clock.
 
 ## Rate limits
 
@@ -78,7 +80,7 @@ Other owner notifications (in-app and email outbox, each created once): `GUEST_C
 
 The owner portal API is scoped by the authenticated owner. Staff accounts use separate `/api/staff/**` routes and can only read reservations or update cleaning tasks for cabins with an active grant.
 
-| GET | `/api/owner/dashboard?from=...&to=...` | Owner-only counts, upcoming reservations, cabin states (`FREE`, `OCCUPIED`, `TO_CLEAN`, `OFFLINE`, `ALERT`) and up to ten device alerts from the last 24 hours. |
+| GET | `/api/owner/dashboard?from=...&to=...` | Owner-only counts, upcoming reservations, cabin states (`FREE`, `OCCUPIED`, `TO_CLEAN`, `OFFLINE`, `ALERT`) up to ten device alerts from the last 24 hours, and payments: `counts.payments_overdue` (open deposits/balances past their due date), `counts.payments_due` (open ones due within the next 7 days; this key used to count unpaid stays in progress) and `paymentsDue` (up to ten items `{reservationId, cabinName, guestName, kind: DEPOSIT or BALANCE, dueAt, overdue}`, oldest first). Cancelled and rejected reservations are excluded. |
 | GET/POST/DELETE | `/api/calendar/holds?from=...&to=...&cabinId=...` | Owner-scoped temporary holds. New holds expire after 24 hours by default (or an earlier requested expiry), prevent overlapping reservations and blocks, and are ignored after expiry. |
 
 | Method | Endpoint | Purpose |

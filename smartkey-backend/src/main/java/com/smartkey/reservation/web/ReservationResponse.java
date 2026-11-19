@@ -23,15 +23,30 @@ public record ReservationResponse(
         String paymentStatus,
         String paymentMethod,
         String decisionReason,
-        String ownerNote) {
+        String ownerNote,
+        BigDecimal depositAmount,
+        Instant depositDueAt,
+        Instant balanceDueAt,
+        boolean depositOverdue,
+        boolean balanceOverdue,
+        boolean paymentOverdue) {
 
+    //a freshly created reservation has no payment terms yet, so nothing can be overdue
     public static ReservationResponse from(Reservation reservation) {
+        return from(reservation, Instant.MIN);
+    }
+
+    public static ReservationResponse from(Reservation reservation, Instant now) {
+        boolean depositOverdue = reservation.isDepositOverdue(now);
+        boolean balanceOverdue = reservation.isBalanceOverdue(now);
         return new ReservationResponse(reservation.getId(), reservation.getCabinId(),
                 reservation.getGuestName(), reservation.getGuestEmail(), reservation.getGuestCount(),
                 reservation.getCheckInAt(), reservation.getCheckOutAt(),
                 reservation.getStatus(), reservation.getSource(),
                 reservation.getTotalPrice(), reservation.getPriceCurrency(), reservation.getPublicPaymentStatus(),
                 reservation.getPaymentMethod() == null ? null : reservation.getPaymentMethod().name(),
-                reservation.getDecisionReason(), reservation.getOwnerNote());
+                reservation.getDecisionReason(), reservation.getOwnerNote(),
+                reservation.getDepositAmount(), reservation.getDepositDueAt(), reservation.getBalanceDueAt(),
+                depositOverdue, balanceOverdue, depositOverdue || balanceOverdue);
     }
 }

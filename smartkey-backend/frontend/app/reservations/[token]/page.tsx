@@ -3,6 +3,7 @@ import { GuestReservationActions } from "@/components/public/GuestReservationAct
 import { serverGet } from "@/lib/api/client";
 import { formatStayDate } from "@/lib/booking";
 import type { GuestReservation } from "@/lib/api/types";
+import { paymentStatusLabel } from "@/lib/payment-status";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false } };
@@ -24,7 +25,7 @@ export default async function GuestReservationPage({ params }: { params: Promise
         <div><dt className="text-sm text-stone-500">Sosire</dt><dd className="mt-1 font-bold">{formatStayDate(reservation.checkIn, reservation.timezone)}</dd><dd className="text-sm text-stone-600">de la {reservation.standardCheckInTime}</dd></div>
         <div><dt className="text-sm text-stone-500">Plecare</dt><dd className="mt-1 font-bold">{formatStayDate(reservation.checkOut, reservation.timezone)}</dd></div>
         <div><dt className="text-sm text-stone-500">Oaspeți</dt><dd className="mt-1 font-bold">{reservation.guestCount}</dd></div>
-        <div><dt className="text-sm text-stone-500">Plată</dt><dd className="mt-1 font-bold">{reservation.paymentMethod ? paymentLabels[reservation.paymentMethod] : "Neselectată"}</dd><dd className="text-sm text-stone-600">Status: {reservation.paymentStatus === "NOT_RECORDED" ? "neînregistrată" : reservation.paymentStatus}</dd></div>
+        <div><dt className="text-sm text-stone-500">Plată</dt><dd className="mt-1 font-bold">{reservation.paymentMethod ? paymentLabels[reservation.paymentMethod] : "Neselectată"}</dd><dd className="text-sm text-stone-600">Status: {paymentStatusLabel(reservation.paymentStatus)}</dd></div>
       </dl>
       {reservation.paymentInstructions && <div className="notice mt-6"><h3 className="font-bold">Instrucțiuni de plată</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6">{reservation.paymentInstructions}</p><p className="mt-2 text-xs text-stone-600">Plata nu este înregistrată automat prin această pagină.</p></div>}
       {reservation.arrivalInstructions && reservation.status === "CONFIRMED" && <div className="mt-6"><h3 className="font-bold">Instrucțiuni de sosire</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{reservation.arrivalInstructions}</p><p className="mt-2 text-xs text-stone-500">Codurile de acces se trimit numai prin emailurile SmartKey. Această pagină nu afișează PIN-uri.</p></div>}

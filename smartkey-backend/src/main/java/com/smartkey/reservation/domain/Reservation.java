@@ -100,6 +100,15 @@ public class Reservation {
     @Column(name = "payment_status", nullable = false, length = 30)
     private String paymentStatus = "NOT_RECORDED";
 
+    @Column(name = "deposit_amount", precision = 10, scale = 2)
+    private BigDecimal depositAmount;
+
+    @Column(name = "deposit_due_at")
+    private Instant depositDueAt;
+
+    @Column(name = "balance_due_at")
+    private Instant balanceDueAt;
+
     @Column(name = "decision_reason", length = 500)
     private String decisionReason;
 
@@ -172,6 +181,30 @@ public class Reservation {
         this.paymentStatus = status;
     }
 
+    public void updatePaymentTerms(BigDecimal depositAmount, Instant depositDueAt, Instant balanceDueAt) {
+        this.depositAmount = depositAmount;
+        this.depositDueAt = depositDueAt;
+        this.balanceDueAt = balanceDueAt;
+    }
+
+    //the deposit is still open while nothing or less than the deposit was paid
+    public boolean isDepositOverdue(Instant now) {
+        boolean depositOpen = "NOT_RECORDED".equals(paymentStatus) || "PENDING".equals(paymentStatus)
+                || "PARTIAL".equals(paymentStatus);
+        return isPaymentTracked() && depositOpen && depositAmount != null && depositAmount.signum() > 0
+                && depositDueAt != null && depositDueAt.isBefore(now);
+    }
+
+    public boolean isBalanceOverdue(Instant now) {
+        return isPaymentTracked() && !"PAID".equals(paymentStatus) && balanceDueAt != null
+                && balanceDueAt.isBefore(now);
+    }
+
+    //cancelled and rejected reservations never show overdue payments
+    private boolean isPaymentTracked() {
+        return status != ReservationStatus.CANCELLED && status != ReservationStatus.REJECTED;
+    }
+
     //the guest took the key from the box
     public void markCheckedIn() {
         moveTo(ReservationStatus.CHECKED_IN);
@@ -224,6 +257,9 @@ public class Reservation {
     }
 
     public String getPublicPaymentStatus() { return paymentStatus; }
+    public BigDecimal getDepositAmount() { return depositAmount; }
+    public Instant getDepositDueAt() { return depositDueAt; }
+    public Instant getBalanceDueAt() { return balanceDueAt; }
     public String getDecisionReason() { return decisionReason; }
     public String getOwnerNote() { return ownerNote; }
     public LocalTime getEstimatedArrivalTime() { return estimatedArrivalTime; }

@@ -45,8 +45,50 @@ public class PaymentService {
         }
         PaymentRecord saved = payments.save(new PaymentRecord(reservationId, ownerId, request.amount(),
                 request.method(), request.receivedAt(), request.note() == null ? null : request.note().trim()));
-        reservation.updatePaymentStatus(next.compareTo(reservation.getTotalPrice()) == 0 ? "PAID" : "PARTIAL");
+        reservation.updatePaymentStatus(statusFor(next, reservation.getDepositAmount(), reservation.getTotalPrice()));
         return PaymentView.from(saved);
+    }
+
+    @Transactional
+    public Reservation updateTerms(UUID ownerId, UUID reservationId, PaymentTermsRequest request) {
+        Reservation reservation = reservations.findOwnedByIdForUpdate(reservationId, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found"));
+        if (reservation.getStatus() == ReservationStatus.REJECTED) {
+            throw new BusinessRuleException("a rejected reservation cannot have payment terms");
+        }
+        //a zero deposit means no deposit
+        BigDecimal deposit = request.depositAmount() == null || request.depositAmount().signum() == 0
+                ? null : request.depositAmount();
+        BigDecimal total = reservation.getTotalPrice();
+        if (deposit != null && total == null) {
+            throw new BusinessRuleException("a reservation without a price cannot have a deposit");
+        }
+        if (deposit != null && deposit.compareTo(total) > 0) {
+            throw new BusinessRuleException("the deposit is greater than the total price");
+        }
+        if (request.depositDueAt() != null && request.balanceDueAt() != null
+                && request.balanceDueAt().isBefore(request.depositDueAt())) {
+            throw new BusinessRuleException("the balance due date is before the deposit due date");
+        }
+        reservation.updatePaymentTerms(deposit, request.depositDueAt(), request.balanceDueAt());
+        //a changed deposit can move the status between partial and deposit paid
+        if (total != null) {
+            reservation.updatePaymentStatus(statusFor(paidTotal(reservationId), deposit, total));
+        }
+        return reservation;
+    }
+
+    static String statusFor(BigDecimal paid, BigDecimal deposit, BigDecimal total) {
+        if (paid.signum() == 0) {
+            return "NOT_RECORDED";
+        }
+        if (paid.compareTo(total) >= 0) {
+            return "PAID";
+        }
+        if (deposit != null && deposit.signum() > 0 && paid.compareTo(deposit) >= 0) {
+            return "DEPOSIT_PAID";
+        }
+        return "PARTIAL";
     }
 
     @Transactional(readOnly = true)
