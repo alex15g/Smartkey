@@ -2,6 +2,7 @@ package com.smartkey.calendar;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -24,30 +25,33 @@ public class CalendarBlockRepository {
     }
 
     public boolean hasConflict(UUID cabinId, Instant from, Instant to) {
-        return hasConflict(cabinId, null, from, to);
+        return hasConflict(cabinId, "", "", List.of(), from, to);
     }
 
+    //the reservation itself and the imported event linked to it do not block its own dates
     public boolean hasConflictExcept(UUID cabinId, UUID reservationId, Instant from, Instant to) {
-        return hasConflict(cabinId, reservationId, from, to);
+        return hasConflict(cabinId, "and r.id <> ?", "and e.linked_reservation_id is distinct from ?",
+                List.of(reservationId, reservationId), from, to);
     }
 
-    private boolean hasConflict(UUID cabinId, UUID excludedReservationId, Instant from, Instant to) {
-        String excludedReservation = excludedReservationId == null ? "" : "and r.id <> ?";
-        String sql = "with unavailable_periods as (" + unavailablePeriodsQuery(excludedReservation)
+    public boolean hasConflictIgnoringIcalEvent(UUID cabinId, UUID icalEventId, Instant from, Instant to) {
+        return hasConflict(cabinId, "", "and e.id <> ?", List.of(icalEventId), from, to);
+    }
+
+    private boolean hasConflict(UUID cabinId, String reservationFilter, String eventFilter, List<Object> filterArgs,
+                                Instant from, Instant to) {
+        String sql = "with unavailable_periods as (" + unavailablePeriodsQuery(reservationFilter, eventFilter)
                 + ") select exists (select 1 from unavailable_periods where cabin_id = ? "
                 + "and start_at < ? and end_at > ?)";
-        if (excludedReservationId == null) {
-            Boolean exists = jdbc.queryForObject(sql, Boolean.class,
-                    cabinId, Timestamp.from(to), Timestamp.from(from));
-            return Boolean.TRUE.equals(exists);
-        }
-        Boolean exists = jdbc.queryForObject(sql, Boolean.class,
-                excludedReservationId, cabinId, Timestamp.from(to), Timestamp.from(from));
-        return Boolean.TRUE.equals(exists);
+        List<Object> args = new ArrayList<>(filterArgs);
+        args.add(cabinId);
+        args.add(Timestamp.from(to));
+        args.add(Timestamp.from(from));
+        return Boolean.TRUE.equals(jdbc.queryForObject(sql, Boolean.class, args.toArray()));
     }
 
     public List<UUID> findAvailablePublicCabinIds(String slug, Instant checkIn, Instant checkOut, int guests) {
-        String sql = "with unavailable_periods as (" + unavailablePeriodsQuery("") + ") "
+        String sql = "with unavailable_periods as (" + unavailablePeriodsQuery("", "") + ") "
                 + "select c.id from cabins c join properties p on p.id = c.property_id "
                 + "where p.slug = ? and p.public_visible = true and c.active = true and c.capacity >= ? "
                 + "and not exists (select 1 from unavailable_periods u where u.cabin_id = c.id "
@@ -57,7 +61,7 @@ public class CalendarBlockRepository {
     }
 
     public List<AvailabilityPeriod> findUnavailablePeriods(UUID cabinId, Instant from, Instant to) {
-        String sql = "with unavailable_periods as (" + unavailablePeriodsQuery("") + ") "
+        String sql = "with unavailable_periods as (" + unavailablePeriodsQuery("", "") + ") "
                 + "select greatest(u.start_at, ?) as start_at, least(u.end_at, ?) as end_at "
                 + "from unavailable_periods u where u.cabin_id = ? and u.start_at < ? and u.end_at > ? "
                 + "order by start_at, end_at";
@@ -68,7 +72,8 @@ public class CalendarBlockRepository {
                 timestampFrom, timestampTo, cabinId, timestampTo, timestampFrom);
     }
 
-    private String unavailablePeriodsQuery(String excludedReservation) {
+    //an imported event that left the feed no longer blocks, a linked one still does
+    private String unavailablePeriodsQuery(String reservationFilter, String eventFilter) {
         return """
                 select r.cabin_id, r.check_in_at as start_at, r.check_out_at as end_at
                 from reservations r where r.status in (%s) %s
@@ -76,11 +81,11 @@ public class CalendarBlockRepository {
                 select b.cabin_id, b.start_at, b.end_at from calendar_blocks b
                 union all
                 select f.cabin_id, e.start_at, e.end_at from ical_import_events e
-                join ical_import_feeds f on f.id = e.feed_id where f.enabled = true
+                join ical_import_feeds f on f.id = e.feed_id where f.enabled = true and e.removed_at is null %s
                 union all
                 select h.cabin_id, h.start_at, h.end_at from calendar_reservation_holds h
                 where h.expires_at > now()
-                """.formatted(BLOCKING_STATUSES, excludedReservation);
+                """.formatted(BLOCKING_STATUSES, reservationFilter, eventFilter);
     }
 
     public CalendarBlockView create(UUID cabinId, UUID ownerId, Instant from, Instant to, String reason) {

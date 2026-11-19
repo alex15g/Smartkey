@@ -31,4 +31,10 @@ public record CreateReservationRequest(
         return new CreateReservationCommand(cabinId, guestName, guestEmail, guestCount,
                 checkIn, checkOut, ReservationSource.MANUAL);
     }
+
+    //the owner enters a stay that was imported from an external calendar
+    public CreateReservationCommand toImportedCommand() {
+        return new CreateReservationCommand(cabinId, guestName, guestEmail, guestCount,
+                checkIn, checkOut, ReservationSource.AIRBNB_ICAL);
+    }
 }

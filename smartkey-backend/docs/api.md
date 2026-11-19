@@ -47,6 +47,31 @@ Template bodies accept only documented variables and a limited set of HTML tags;
 
 The message statuses are `SCHEDULED`, `PENDING`, `PROCESSING`, `RETRYING`, `SENT`, `FAILED` and `CANCELLED`. `SENT` means the SMTP server accepted the send request; it does not prove delivery to the recipient's inbox. See [messaging operations](messaging.md) for schedule settings, retry/lease behavior, encryption and SMTP configuration.
 
+## iCal import, export and linking
+
+All `/api/ical/**` routes except the public export require an owner JWT. Another owner's feed, event, cabin or reservation returns 404.
+
+| Method | Endpoint | Contract |
+|---|---|---|
+| GET | `/api/ical/import-feeds?cabinId=...` | Lists import feeds with sync status. The feed URL is stored encrypted and is never returned. |
+| POST | `/api/ical/import-feeds/cabins/{cabinId}` | Adds an HTTPS feed (`{"url": "..."}`). Private or loopback addresses are refused when the feed is downloaded. |
+| POST | `/api/ical/import-feeds/{feedId}/sync` | Syncs the feed now (otherwise every 3 hours). A failed download keeps the last good import. |
+| DELETE | `/api/ical/import-feeds/{feedId}` | Deletes the feed and its events. Linked reservations stay; only their link is lost. |
+| GET | `/api/ical/events?from=...&to=...&cabinId=...&includeRemoved=false` | Imported events with `state` (`IMPORTED`, `CONFLICT`, `LINKED`, `DATES_CHANGED`, `REMOVED`), `conflicted`, `linkedReservationId`, `linkedGuestName` and `removedAt`. Removed events are listed only with `includeRemoved=true`. |
+| GET | `/api/ical/events/{eventId}/candidates` | Suggested reservations to link: same cabin, active status, overlapping dates, not linked to another event. `exactMatch` is true when the local check-in and check-out dates equal the event dates; exact matches come first. |
+| POST | `/api/ical/events/{eventId}/link` | Links the event to a reservation (`{"reservationId": "..."}`) and stores the event dates at link time. Linking the same reservation again confirms changed dates. Audited as `ICAL_EVENT_LINKED`. |
+| DELETE | `/api/ical/events/{eventId}/link` | Unlinks the event (204); an event already removed from the feed is deleted. Audited as `ICAL_EVENT_UNLINKED`. |
+| POST | `/api/ical/events/{eventId}/reservation` | Creates a confirmed `AIRBNB_ICAL` reservation that claims the event (same body as `/api/reservations/manual`). The claimed event does not count as an overlap; every other reservation, block, hold or event still does. Returns 201 and the reservation; the event becomes `LINKED`. |
+| GET/POST/DELETE | `/api/ical/export-feeds/cabins/{cabinId}` | Export status, create or rotate the export link (shown once), revoke it. |
+| GET | `/api/public/ical/{token}.ics` | Public busy-period feed without guest data. Removed imported events are not exported. |
+
+Linking rules (DEC-07):
+- A link is never created automatically; the system only suggests candidates.
+- The reservation and the event must be in the same cabin, the reservation must be active (`PENDING`, `CONFIRMED`, `CHECKED_IN`, `OVERDUE`) and the dates must overlap, otherwise 422. One event links to at most one reservation and the reverse, otherwise 409. A removed event cannot be linked (422).
+- A linked event still blocks public availability. It no longer counts as a conflict with its own reservation and does not block edits of that reservation.
+- Sync matches events by their external UID, so event ids, links and notifications survive repeated syncs without duplicates. When a linked event's dates change, the reservation is not modified and the state becomes `DATES_CHANGED`. When a linked event disappears from the feed, it is kept as `REMOVED` and no longer blocks dates. An unlinked event that disappears is deleted.
+- Owner notifications (in-app and email outbox): `ICAL_CONFLICT` once per event, `ICAL_DATES_CHANGED` once per new date pair, `ICAL_REMOVED` once per event. The stored `conflicted` flag is refreshed on every sync and on link or unlink.
+
 ## Owner portal operations
 
 The owner portal API is scoped by the authenticated owner. Staff accounts use separate `/api/staff/**` routes and can only read reservations or update cleaning tasks for cabins with an active grant.

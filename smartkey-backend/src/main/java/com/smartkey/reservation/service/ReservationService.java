@@ -100,12 +100,23 @@ public class ReservationService implements ReservationGateway {
         return created;
     }
 
+    //the owner claims an imported calendar event, so that event does not block the new reservation
+    @Transactional
+    public Reservation createClaimingIcalEvent(CreateReservationCommand command, UUID ownerId, UUID icalEventId) {
+        CabinView cabin = cabins.requireActiveForBooking(command.cabinId(), ownerId);
+        return createAfterCabinLock(command, cabin, icalEventId);
+    }
+
     private Reservation createAfterCabinLock(CreateReservationCommand command, CabinView cabin) {
+        return createAfterCabinLock(command, cabin, null);
+    }
+
+    private Reservation createAfterCabinLock(CreateReservationCommand command, CabinView cabin, UUID claimedIcalEventId) {
         StayPeriod stay = new StayPeriod(command.checkIn(), command.checkOut());
         if (command.guestCount() > cabin.capacity()) {
             throw new BusinessRuleException("too many guests for this cabin");
         }
-        if (isTaken(cabin.id(), stay)) {
+        if (isTaken(cabin.id(), stay, claimedIcalEventId)) {
             throw new ConflictException(OVERLAP_MESSAGE);
         }
 
@@ -365,8 +376,11 @@ public class ReservationService implements ReservationGateway {
         return reservation;
     }
 
-    private boolean isTaken(UUID cabinId, StayPeriod stay) {
-        return calendarBlocks.hasConflict(cabinId, stay.checkIn(), stay.checkOut());
+    private boolean isTaken(UUID cabinId, StayPeriod stay, UUID claimedIcalEventId) {
+        if (claimedIcalEventId == null) {
+            return calendarBlocks.hasConflict(cabinId, stay.checkIn(), stay.checkOut());
+        }
+        return calendarBlocks.hasConflictIgnoringIcalEvent(cabinId, claimedIcalEventId, stay.checkIn(), stay.checkOut());
     }
 
     // the database constraint is the last line of defence

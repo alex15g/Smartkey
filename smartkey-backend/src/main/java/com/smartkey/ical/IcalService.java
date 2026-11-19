@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -17,10 +18,13 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.smartkey.cabin.service.CabinGateway;
 import com.smartkey.shared.error.ConflictException;
@@ -42,10 +46,13 @@ public class IcalService {
     private final CabinGateway cabins;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final ApplicationEventPublisher publisher;
+    private final TransactionTemplate transaction;
     private final String publicBaseUrl;
 
     public IcalService(IcalImportFeedRepository feeds, IcalUrlCipher cipher, IcalFeedClient client,
                        IcalParser parser, CabinGateway cabins, JdbcTemplate jdbc, Clock clock,
+                       ApplicationEventPublisher publisher, PlatformTransactionManager transactionManager,
                        @Value("${smartkey.messaging.public-base-url:http://localhost:3000}") String publicBaseUrl) {
         this.feeds = feeds;
         this.cipher = cipher;
@@ -54,6 +61,8 @@ public class IcalService {
         this.cabins = cabins;
         this.jdbc = jdbc;
         this.clock = clock;
+        this.publisher = publisher;
+        this.transaction = new TransactionTemplate(transactionManager);
         this.publicBaseUrl = publicBaseUrl.replaceAll("/$", "");
     }
 
@@ -78,9 +87,10 @@ public class IcalService {
     }
 
     @Transactional(readOnly = true)
-    public List<IcalImportEventView> events(UUID ownerId, UUID cabinId, Instant from, Instant to) {
+    public List<IcalImportEventView> events(UUID ownerId, UUID cabinId, Instant from, Instant to,
+                                            boolean includeRemoved) {
         if (cabinId != null) cabins.requireOwnedBy(cabinId, ownerId);
-        return feeds.events(ownerId, cabinId, from, to);
+        return feeds.events(ownerId, cabinId, from, to, includeRemoved);
     }
 
     @Transactional
@@ -100,9 +110,14 @@ public class IcalService {
             IcalImportFeedRepository.FeedRecord feed = feeds.find(feedId);
             String url = cipher.decrypt(feed.nonce(), feed.encryptedUrl(), feedId.toString());
             byte[] content = client.fetch(url);
-            String timezone = feeds.cabinZone(feed.cabinId()).timezone();
-            List<IcalEvent> events = parser.parse(content, ZoneId.of(timezone));
-            feeds.replaceEvents(feed.id(), feed.cabinId(), events, clock.instant());
+            IcalImportFeedRepository.CabinRecord cabin = feeds.cabin(feed.cabinId());
+            ZoneId zone = ZoneId.of(cabin.timezone());
+            List<IcalEvent> events = parser.parse(content, zone);
+            //the download stays outside the transaction, the stored events and their alerts commit together
+            transaction.executeWithoutResult(status -> feeds.syncEvents(feed.id(), events, clock.instant())
+                    .forEach(change -> publisher.publishEvent(new IcalEventAlert(cabin.ownerId(), change.eventId(),
+                            change.type(), cabin.name(), LocalDate.ofInstant(change.startAt(), zone),
+                            LocalDate.ofInstant(change.endAt(), zone)))));
             return;
         } catch (BusinessRuleException exception) {
             errorCategory = "INVALID_FEED";
@@ -161,7 +176,7 @@ public class IcalService {
                 + "where cabin_id = ?", this::calendarEntry, cabinId));
         entries.addAll(jdbc.query("select e.id, e.start_at, e.end_at, 'Unavailable' as title "
                         + "from ical_import_events e join ical_import_feeds f on f.id = e.feed_id "
-                        + "where f.cabin_id = ? and f.enabled = true", this::calendarEntry, cabinId));
+                        + "where f.cabin_id = ? and f.enabled = true and e.removed_at is null", this::calendarEntry, cabinId));
         StringBuilder calendar = new StringBuilder("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SmartKey//Availability//EN\r\nCALSCALE:GREGORIAN\r\n");
         for (CalendarEntry entry : entries) {
             calendar.append("BEGIN:VEVENT\r\nUID:").append(entry.id()).append("@smartkey.local\r\n")

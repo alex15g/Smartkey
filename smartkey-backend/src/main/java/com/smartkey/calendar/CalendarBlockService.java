@@ -60,6 +60,12 @@ public class CalendarBlockService implements CalendarBlockGateway {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean hasConflictIgnoringIcalEvent(UUID cabinId, UUID icalEventId, Instant from, Instant to) {
+        return blocks.hasConflictIgnoringIcalEvent(cabinId, icalEventId, from, to);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<UUID> findAvailablePublicCabinIds(String slug, Instant checkIn, Instant checkOut, int guests) {
         return blocks.findAvailablePublicCabinIds(slug, checkIn, checkOut, guests);

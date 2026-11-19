@@ -9,6 +9,8 @@ public interface CalendarBlockGateway {
 
     boolean hasConflictExcept(UUID cabinId, UUID reservationId, Instant from, Instant to);
 
+    boolean hasConflictIgnoringIcalEvent(UUID cabinId, UUID icalEventId, Instant from, Instant to);
+
     List<UUID> findAvailablePublicCabinIds(String slug, Instant checkIn, Instant checkOut, int guests);
 
     List<AvailabilityPeriod> findUnavailablePeriods(UUID cabinId, Instant from, Instant to);
