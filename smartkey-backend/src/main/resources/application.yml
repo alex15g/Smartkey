@@ -90,6 +90,9 @@ smartkey:
     heartbeat-timeout: 90s
   reservation:
     overdue-tolerance: 1h
+  owner-notifications:
+    missing-codes-lead: 6h
+    missing-codes-grace: 30m
   scheduling:
     enabled: true
   messaging:

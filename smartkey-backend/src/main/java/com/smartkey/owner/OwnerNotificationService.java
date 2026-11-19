@@ -3,6 +3,7 @@ package com.smartkey.owner;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.format.DateTimeFormatter;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.context.event.EventListener;
@@ -13,7 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.device.service.DeviceAlertEvent;
 import com.smartkey.ical.IcalEventAlert;
+import com.smartkey.messaging.domain.MessageType;
+import com.smartkey.messaging.service.GuestMessageFailedEvent;
 import com.smartkey.reservation.domain.ReservationStatus;
+import com.smartkey.reservation.service.GuestCancelledReservationEvent;
 import com.smartkey.reservation.service.ReservationCreatedEvent;
 
 @Service
@@ -94,11 +98,8 @@ public class OwnerNotificationService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void onReservationCreated(ReservationCreatedEvent event) {
         if (event.status() != ReservationStatus.PENDING) return;
-        var rows = jdbc.queryForList("select p.owner_id,c.name as cabin_name,r.guest_name,r.check_in_at "
-                        + "from reservations r join cabins c on c.id=r.cabin_id "
-                        + "join properties p on p.id=c.property_id where r.id=?", event.reservationId());
-        if (rows.isEmpty()) return;
-        var reservation = rows.get(0);
+        var reservation = reservationSummary(event.reservationId());
+        if (reservation == null) return;
         var now = clock.instant();
         UUID ownerId = (UUID) reservation.get("owner_id");
         String title = "Cerere nouă de rezervare";
@@ -106,5 +107,48 @@ public class OwnerNotificationService {
                 + reservation.get("guest_name") + ", cu sosire " + reservation.get("check_in_at") + ".";
         notifications.insert(ownerId, "RESERVATION_REQUEST", title, body,
                 "RESERVATION", event.reservationId(), event.reservationId(), now);
+    }
+
+    //a reservation can be cancelled once, so the reservation id is a stable source
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onGuestCancelled(GuestCancelledReservationEvent event) {
+        var reservation = reservationSummary(event.reservationId());
+        if (reservation == null) return;
+        String title = "Oaspetele a anulat rezervarea";
+        String body = reservation.get("guest_name") + " a anulat rezervarea pentru " + reservation.get("cabin_name")
+                + " cu sosire " + reservation.get("check_in_at") + ". Perioada este din nou liberă în calendar.";
+        notifications.insert((UUID) reservation.get("owner_id"), "GUEST_CANCELLATION", title, body,
+                "RESERVATION", event.reservationId(), event.reservationId(), clock.instant());
+    }
+
+    //each message row reaches the failed state once, so the message id is a stable source
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onGuestMessageFailed(GuestMessageFailedEvent event) {
+        var reservation = reservationSummary(event.reservationId());
+        String where = reservation == null ? "o rezervare"
+                : "rezervarea lui " + reservation.get("guest_name") + " pentru " + reservation.get("cabin_name");
+        String title;
+        String body;
+        if (event.type() == MessageType.D4_ACCESS_CODES) {
+            title = "Codurile de acces nu au putut fi trimise";
+            body = "Mesajul cu codurile de acces pentru " + where + " a eșuat (" + event.errorCategory()
+                    + "). Oaspetele nu are codurile. Emite coduri noi din pagina rezervării și transmite-le "
+                    + "oaspetelui.";
+        } else {
+            title = "Mesaj către oaspete eșuat";
+            body = "Mesajul " + event.type() + " pentru " + where + " nu a putut fi livrat (" + event.errorCategory()
+                    + "). Verifică jurnalul de mesaje și configurarea emailului.";
+        }
+        notifications.insert(event.ownerId(), "GUEST_MESSAGE_FAILED", title, body,
+                "RESERVATION", event.reservationId(), event.messageId(), clock.instant());
+    }
+
+    private Map<String, Object> reservationSummary(UUID reservationId) {
+        var rows = jdbc.queryForList("select p.owner_id,c.name as cabin_name,r.guest_name,r.check_in_at "
+                + "from reservations r join cabins c on c.id=r.cabin_id "
+                + "join properties p on p.id=c.property_id where r.id=?", reservationId);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 }

@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +22,7 @@ import com.smartkey.messaging.domain.EncryptedPayload;
 import com.smartkey.messaging.domain.GuestMessageRepository;
 import com.smartkey.messaging.domain.GuestReservationView;
 import com.smartkey.reservation.domain.ReservationStatus;
+import com.smartkey.reservation.service.GuestCancelledReservationEvent;
 import com.smartkey.reservation.service.GuestLinkGateway;
 import com.smartkey.reservation.service.ReservationGateway;
 import com.smartkey.reservation.service.ReservationService;
@@ -39,11 +41,14 @@ public class GuestReservationLinkService implements GuestLinkGateway {
     private final CabinGateway cabins;
     private final ReservationGateway reservations;
     private final ReservationService reservationService;
+    private final ApplicationEventPublisher events;
     private final SecureRandom random = new SecureRandom();
 
     public GuestReservationLinkService(GuestMessageRepository messages, MessagePayloadCipher cipher,
                                       MessagingProperties properties, Clock clock, CabinGateway cabins,
-                                      ReservationGateway reservations, ReservationService reservationService) {
+                                      ReservationGateway reservations, ReservationService reservationService,
+                                      ApplicationEventPublisher events) {
+        this.events = events;
         this.messages = messages;
         this.cipher = cipher;
         this.properties = properties;
@@ -115,6 +120,7 @@ public class GuestReservationLinkService implements GuestLinkGateway {
                 .orElseThrow(() -> new NotFoundException("reservation not found"));
         if (!canCancel(data)) throw new BusinessRuleException("reservation can no longer be cancelled online");
         reservationService.cancel(reservationId);
+        events.publishEvent(new GuestCancelledReservationEvent(reservationId));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

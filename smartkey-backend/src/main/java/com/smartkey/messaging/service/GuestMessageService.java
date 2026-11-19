@@ -12,6 +12,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
@@ -49,11 +50,13 @@ public class GuestMessageService {
     private final GuestReservationLinkService links;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public GuestMessageService(GuestMessageRepository messages, MessageTemplateService templates,
                                MessageTemplateRenderer renderer, MessagePayloadCipher cipher,
                                MessagingProperties properties, GuestReservationLinkService links,
-                               ObjectMapper mapper, Clock clock) {
+                               ObjectMapper mapper, Clock clock, ApplicationEventPublisher events) {
+        this.events = events;
         this.messages = messages;
         this.templates = templates;
         this.renderer = renderer;
@@ -103,15 +106,11 @@ public class GuestMessageService {
                     encrypted.keyId(), encrypted.nonce(), encrypted.ciphertext(), null);
             rearmDepartureReminderAfterCodeReissue(data);
         } catch (MessagePayloadException ex) {
-            messages.insert(id, data.reservationId(), data.ownerId(), type, data.guestEmail(), revision,
-                    MessageStatus.FAILED, scheduledAt, clock.instant(), expiresAt, false,
-                    null, null, null, ex.category());
+            insertFailed(id, data, type, revision, scheduledAt, expiresAt, ex.category());
             log.warn("guest access message could not be encrypted for reservation {}: {}", data.reservationId(),
                     ex.category());
         } catch (IllegalArgumentException ex) {
-            messages.insert(id, data.reservationId(), data.ownerId(), type, data.guestEmail(), revision,
-                    MessageStatus.FAILED, scheduledAt, clock.instant(), expiresAt, false,
-                    null, null, null, "TEMPLATE_INVALID");
+            insertFailed(id, data, type, revision, scheduledAt, expiresAt, "TEMPLATE_INVALID");
             log.warn("guest access message template is invalid for reservation {}", data.reservationId());
         }
     }
@@ -225,17 +224,27 @@ public class GuestMessageService {
                     type != MessageType.D4_ACCESS_CODES, encrypted.keyId(), encrypted.nonce(),
                     encrypted.ciphertext(), null);
         } catch (MessagePayloadException ex) {
-            messages.insert(id, data.reservationId(), data.ownerId(), type, data.guestEmail(), revision,
-                    MessageStatus.FAILED, scheduledAt, clock.instant(), expiresAt,
-                    false, null, null, null, ex.category());
+            insertFailed(id, data, type, revision, scheduledAt, expiresAt, ex.category());
             log.warn("guest message {} could not be encrypted for reservation {}: {}", type, data.reservationId(),
                     ex.category());
         } catch (IllegalArgumentException ex) {
-            messages.insert(id, data.reservationId(), data.ownerId(), type, data.guestEmail(), revision,
-                    MessageStatus.FAILED, scheduledAt, clock.instant(), expiresAt,
-                    false, null, null, null, "TEMPLATE_INVALID");
+            insertFailed(id, data, type, revision, scheduledAt, expiresAt, "TEMPLATE_INVALID");
             log.warn("guest message template {} is invalid for reservation {}", type, data.reservationId());
         }
+    }
+
+    private void insertFailed(UUID id, ReservationMessageData data, MessageType type, int revision,
+                              Instant scheduledAt, Instant expiresAt, String category) {
+        boolean inserted = messages.insert(id, data.reservationId(), data.ownerId(), type, data.guestEmail(),
+                revision, MessageStatus.FAILED, scheduledAt, clock.instant(), expiresAt, false,
+                null, null, null, category);
+        if (inserted) publishFailed(id, data.ownerId(), data.reservationId(), type, category);
+    }
+
+    //the owner is told once when a message reaches the terminal failed state
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void publishFailed(UUID messageId, UUID ownerId, UUID reservationId, MessageType type, String category) {
+        events.publishEvent(new GuestMessageFailedEvent(messageId, ownerId, reservationId, type, category));
     }
 
     private void createScheduledD4(ReservationMessageData data, Instant scheduledAt, int revision) {

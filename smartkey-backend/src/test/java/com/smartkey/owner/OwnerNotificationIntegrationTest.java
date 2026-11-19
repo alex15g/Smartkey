@@ -38,6 +38,14 @@ class OwnerNotificationIntegrationTest extends DeviceTestSupport {
     @MockitoBean
     private EmailSender emailSender;
 
+    //a configured encryption key keeps guest messages from failing at creation and adding failure notifications
+    @org.springframework.test.context.DynamicPropertySource
+    static void messagingKey(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        byte[] key = new byte[32];
+        new java.security.SecureRandom().nextBytes(key);
+        registry.add("smartkey.messaging.encryption-key", () -> java.util.Base64.getEncoder().encodeToString(key));
+    }
+
     @Autowired
     private OwnerNotificationDispatcher dispatcher;
 

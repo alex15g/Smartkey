@@ -79,7 +79,9 @@ public class GuestMessageDispatcher {
         return transaction.execute(status -> {
             Instant now = clock.instant();
             Instant leaseBefore = now.minus(properties.getProcessingLease());
-            messages.failExpiredOrExhausted(now, leaseBefore, properties.getMaxAttempts());
+            messages.failExpiredOrExhausted(now, leaseBefore, properties.getMaxAttempts()).forEach(failed ->
+                    messageService.publishFailed(failed.id(), failed.ownerId(), failed.reservationId(),
+                            failed.type(), failed.errorCategory()));
             List<UUID> ids = messages.lockDue(now, leaseBefore, properties.getMaxAttempts(), BATCH_SIZE);
             ids.forEach(id -> messages.claim(id, now));
             return ids;
@@ -177,6 +179,10 @@ public class GuestMessageDispatcher {
                 && (message.payloadExpiresAt() == null || message.payloadExpiresAt().isAfter(clock.instant()));
         messages.markFailure(message.id(), clock.instant(), category, retry,
                 retryAt(message.attempts()));
+        if (!retry) {
+            messageService.publishFailed(message.id(), message.ownerId(), message.reservationId(),
+                    message.type(), category);
+        }
         log.warn("guest message {} processing recorded as {}", message.id(), category);
     }
 

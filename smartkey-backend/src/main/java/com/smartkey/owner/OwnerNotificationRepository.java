@@ -31,6 +31,26 @@ public class OwnerNotificationRepository {
                 Timestamp.from(now), Timestamp.from(now), ownerId);
     }
 
+    //confirmed stays near arrival whose latest code message is missing or not delivered, not alerted yet
+    public List<StayWithoutCodes> findStaysWithoutDeliveredCodes(Instant now, Instant checkInBefore,
+                                                                 Instant codesDueBefore) {
+        return jdbc.query("select r.id,p.owner_id,c.name as cabin_name,r.guest_name from reservations r "
+                        + "join cabins c on c.id=r.cabin_id join properties p on p.id=c.property_id "
+                        + "left join lateral (select status,scheduled_at from guest_messages "
+                        + "where reservation_id=r.id and message_type='D4_ACCESS_CODES' "
+                        + "order by revision desc limit 1) d on true "
+                        + "where r.status='CONFIRMED' and r.check_in_at<=? and r.check_out_at>? "
+                        + "and (d.status is null or (d.status<>'SENT' and d.scheduled_at<=?)) "
+                        + "and not exists (select 1 from owner_notifications n where n.owner_id=p.owner_id "
+                        + "and n.category='ACCESS_CODES_MISSING' and n.source_id=r.id) order by r.check_in_at,r.id",
+                (rs, rowNum) -> new StayWithoutCodes(rs.getObject("id", UUID.class),
+                        rs.getObject("owner_id", UUID.class), rs.getString("cabin_name"), rs.getString("guest_name")),
+                Timestamp.from(checkInBefore), Timestamp.from(now), Timestamp.from(codesDueBefore));
+    }
+
+    public record StayWithoutCodes(UUID reservationId, UUID ownerId, String cabinName, String guestName) {
+    }
+
     public OwnerNotificationPage list(UUID ownerId, int requestedLimit) {
         int limit = Math.max(1, Math.min(200, requestedLimit));
         List<OwnerNotificationView> rows = jdbc.query("select id,category,title,body,entity_type as \"entityType\","

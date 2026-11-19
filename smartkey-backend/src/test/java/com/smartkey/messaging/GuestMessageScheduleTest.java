@@ -10,6 +10,7 @@ import java.time.LocalTime;
 import java.time.ZoneOffset;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smartkey.messaging.config.MessagingProperties;
@@ -34,7 +35,7 @@ class GuestMessageScheduleTest {
         GuestMessageService service = new GuestMessageService(mock(GuestMessageRepository.class),
                 mock(MessageTemplateService.class), new MessageTemplateRenderer(),
                 mock(MessagePayloadCipher.class), properties, null,
-                new ObjectMapper(), Clock.fixed(now, ZoneOffset.UTC));
+                new ObjectMapper(), Clock.fixed(now, ZoneOffset.UTC), mock(ApplicationEventPublisher.class));
         ReservationMessageData data = new ReservationMessageData(java.util.UUID.randomUUID(),
                 java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), "Guest", "guest@example.test", 2,
                 "Cabin", Instant.parse("2026-11-15T16:00:00Z"), Instant.parse("2026-11-18T12:00:00Z"),
@@ -54,7 +55,7 @@ class GuestMessageScheduleTest {
         GuestMessageService lateService = new GuestMessageService(mock(GuestMessageRepository.class),
                 mock(MessageTemplateService.class), new MessageTemplateRenderer(),
                 mock(MessagePayloadCipher.class), lateProperties, null,
-                new ObjectMapper(), Clock.fixed(now, ZoneOffset.UTC));
+                new ObjectMapper(), Clock.fixed(now, ZoneOffset.UTC), mock(ApplicationEventPublisher.class));
         ReservationMessageData lateData = new ReservationMessageData(data.reservationId(), data.cabinId(),
                 data.ownerId(), data.guestName(), data.guestEmail(), data.guestCount(), data.cabinName(),
                 Instant.parse("2026-11-12T10:00:00Z"), Instant.parse("2026-11-14T12:00:00Z"), data.status());

@@ -222,15 +222,19 @@ public class GuestMessageRepository {
                 """, category, id);
     }
 
-    public int failExpiredOrExhausted(Instant now, Instant leaseBefore, int maxAttempts) {
-        return jdbc.update("""
+    public List<FailedMessage> failExpiredOrExhausted(Instant now, Instant leaseBefore, int maxAttempts) {
+        return jdbc.query("""
                 update guest_messages set status = 'FAILED', last_error = case
                     when attempts >= ? then 'RETRY_LIMIT_REACHED' else 'MESSAGE_EXPIRED' end,
                     encryption_key_id = null, nonce = null, encrypted_payload = null, payload_expires_at = null
                 where status in ('SCHEDULED', 'PENDING', 'RETRYING', 'PROCESSING')
                   and (attempts >= ? or (payload_expires_at is not null and payload_expires_at <= ?))
                   and (status <> 'PROCESSING' or processing_started_at <= ?)
-                """, maxAttempts, maxAttempts, Timestamp.from(now), Timestamp.from(leaseBefore));
+                returning id, owner_id, reservation_id, message_type, last_error
+                """, (rs, row) -> new FailedMessage(rs.getObject("id", UUID.class),
+                rs.getObject("owner_id", UUID.class), rs.getObject("reservation_id", UUID.class),
+                MessageType.valueOf(rs.getString("message_type")), rs.getString("last_error")),
+                maxAttempts, maxAttempts, Timestamp.from(now), Timestamp.from(leaseBefore));
     }
 
     public void markSent(UUID id, Instant now) {
@@ -316,6 +320,9 @@ public class GuestMessageRepository {
 
     private static Instant instant(Timestamp timestamp) {
         return timestamp == null ? null : timestamp.toInstant();
+    }
+
+    public record FailedMessage(UUID id, UUID ownerId, UUID reservationId, MessageType type, String errorCategory) {
     }
 
     public record GuestLinkRecord(UUID reservationId, String tokenHash, String encryptionKeyId,

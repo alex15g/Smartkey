@@ -72,6 +72,8 @@ Linking rules (DEC-07):
 - Sync matches events by their external UID, so event ids, links and notifications survive repeated syncs without duplicates. When a linked event's dates change, the reservation is not modified and the state becomes `DATES_CHANGED`. When a linked event disappears from the feed, it is kept as `REMOVED` and no longer blocks dates. An unlinked event that disappears is deleted.
 - Owner notifications (in-app and email outbox): `ICAL_CONFLICT` once per event, `ICAL_DATES_CHANGED` once per new date pair, `ICAL_REMOVED` once per event. The stored `conflicted` flag is refreshed on every sync and on link or unlink.
 
+Other owner notifications (in-app and email outbox, each created once): `GUEST_CANCELLATION` when the guest cancels through the guest page (not when the owner cancels or rejects), `GUEST_MESSAGE_FAILED` once per guest message that ends `FAILED` (the body names the error category and never the message content, recipient or PINs; a D5 reminder that fails only because D4 was not delivered does not notify), and `ACCESS_CODES_MISSING` once per confirmed reservation whose arrival codes were not delivered within `smartkey.owner-notifications.missing-codes-lead` (default 6h) before check-in, checked every 5 minutes and only after `missing-codes-grace` (default 30m) past the due time of the code message.
+
 ## Owner portal operations
 
 The owner portal API is scoped by the authenticated owner. Staff accounts use separate `/api/staff/**` routes and can only read reservations or update cleaning tasks for cabins with an active grant.
