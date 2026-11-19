@@ -200,7 +200,9 @@ public class SimulatedKeyBox {
         switch (type) {
             case "UNLOCK" -> {
                 unlocked.add(slot);
-                say("slot " + slot + " unlocked, phase " + command.path("phase").asText("?"));
+                String origin = command.has("source") ? "source " + command.path("source").asText()
+                        : "phase " + command.path("phase").asText("?");
+                say("slot " + slot + " unlocked, " + origin);
                 rememberAndAck(id, new AckResult("OK", null));
             }
             case "DENY" -> {

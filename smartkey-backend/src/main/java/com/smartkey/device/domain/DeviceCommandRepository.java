@@ -49,6 +49,10 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, UU
                                @Param("slotNumber") int slotNumber,
                                @Param("since") Instant since);
 
+    //an unlock that is still waiting to be sent or to be acknowledged
+    boolean existsByKeyBoxIdAndSlotNumberAndTypeAndStatusIn(UUID keyBoxId, Integer slotNumber, CommandType type,
+                                                            Collection<CommandStatus> statuses);
+
     List<DeviceCommand> findByKeyBoxIdOrderByCreatedAtDesc(UUID keyBoxId, Pageable pageable);
 
     @Modifying

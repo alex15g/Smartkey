@@ -56,6 +56,15 @@ public class CommandService {
         return save(command);
     }
 
+    //started by the owner, it is not linked to any guest code
+    @Transactional(propagation = Propagation.MANDATORY)
+    public DeviceCommand enqueueOwnerUnlock(KeyBox box, int slot) {
+        Instant now = clock.instant();
+        UUID id = UUID.randomUUID();
+        Instant expiresAt = now.plus(properties.unlockTtl());
+        return save(box, slot, CommandType.UNLOCK, CommandMessage.ownerUnlock(id, slot, now, expiresAt), now, expiresAt);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public DeviceCommand enqueueDeny(KeyBox box, int slot, String reason) {
         Instant now = clock.instant();

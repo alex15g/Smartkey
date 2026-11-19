@@ -228,6 +228,62 @@ describe("key box panel", () => {
     expect(await within(form).findByRole("alert")).toHaveTextContent("Slotul este deja folosit.");
   });
 
+  it("unlocks a slot only after a confirmation with a reason", async () => {
+    const { calls } = setup({ handlers: { "POST key-boxes/b1/slots/1/unlock": () => ({ id: "cmd-1", status: "PENDING" }) } });
+    fireEvent.click(await screen.findByRole("button", { name: /Deblochează slotul 1/ }));
+    const dialog = screen.getByRole("alertdialog", { name: "Confirmă deblocarea" });
+    expect(calls("POST key-boxes/b1/slots/1/unlock")).toHaveLength(0);
+    expect(within(dialog).getByRole("button", { name: "Confirmă deblocarea" })).toBeDisabled();
+
+    fireEvent.change(within(dialog).getByLabelText(/Motiv/), { target: { value: "  oaspetele a pierdut codul  " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirmă deblocarea" }));
+
+    await waitFor(() => expect(calls("POST key-boxes/b1/slots/1/unlock")).toHaveLength(1));
+    expect(JSON.parse(String(calls("POST key-boxes/b1/slots/1/unlock")[0][1]?.body))).toEqual({ reason: "oaspetele a pierdut codul" });
+    expect(await screen.findByRole("status")).toHaveTextContent("Comanda de deblocare pentru slotul 1 a fost trimisă");
+    expect(screen.queryByRole("alertdialog", { name: "Confirmă deblocarea" })).not.toBeInTheDocument();
+  });
+
+  it("sends nothing when the unlock confirmation is cancelled", async () => {
+    const { calls } = setup();
+    fireEvent.click(await screen.findByRole("button", { name: /Deblochează slotul 1/ }));
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Confirmă deblocarea" })).getByRole("button", { name: "Renunță" }));
+
+    expect(screen.queryByRole("alertdialog", { name: "Confirmă deblocarea" })).not.toBeInTheDocument();
+    expect(calls("POST key-boxes/b1/slots/1/unlock")).toHaveLength(0);
+  });
+
+  it("warns when the key is with the guest", async () => {
+    const withGuest = { ...box, slots: [{ ...box.slots[0], keyState: "WITH_GUEST" }] };
+    setup({ boxes: [withGuest] });
+    fireEvent.click(await screen.findByRole("button", { name: /Deblochează slotul 1/ }));
+
+    expect(screen.getByRole("alertdialog", { name: "Confirmă deblocarea" })).toHaveTextContent("cheia este la oaspete");
+  });
+
+  it.each([
+    [{ ...box, online: false }],
+    [{ ...box, mode: "DEGRADED" }],
+    [{ ...box, slots: [{ ...box.slots[0], doorState: "OPEN" }] }],
+  ])("disables the unlock button when the box state is unsafe %#", async (unsafe) => {
+    setup({ boxes: [unsafe] });
+    expect(await screen.findByRole("button", { name: /Deblochează slotul 1/ })).toBeDisabled();
+  });
+
+  it.each([
+    [409, "Deblocarea nu este posibilă acum"],
+    [404, "Cutia sau slotul nu a fost găsit"],
+    [429, "Prea multe încercări"],
+  ])("maps unlock status %i to a romanian message", async (code, text) => {
+    setup({ handlers: { "POST key-boxes/b1/slots/1/unlock": () => { throw new ApiError("refused", code); } } });
+    fireEvent.click(await screen.findByRole("button", { name: /Deblochează slotul 1/ }));
+    const dialog = screen.getByRole("alertdialog", { name: "Confirmă deblocarea" });
+    fireEvent.change(within(dialog).getByLabelText(/Motiv/), { target: { value: "motiv valid" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirmă deblocarea" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
+  });
+
   it("keeps the slot lines, firmware and history links of the device state", async () => {
     const showHistory = vi.fn();
     const request = vi.fn(async () => pending);

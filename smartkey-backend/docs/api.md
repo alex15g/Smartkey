@@ -44,6 +44,20 @@ The access-code issue endpoint deliberately does not replay the returned PINs. R
 
 `GET /api/key-boxes/{keyBoxId}/events?limit=50` returns the latest events. To continue, pass both `beforeAt` and `beforeId` from the last item returned. `GET /api/key-boxes/{keyBoxId}/alerts` uses the same cursor and returns only alert event types. Both endpoints require the owning user's JWT. Scan history stores the result but never the scanned PIN.
 
+## Remote unlock (FN-18, C10)
+
+`POST /api/key-boxes/{keyBoxId}/slots/{slotNumber}/unlock` with body `{ "reason": "..." }` (owner JWT; the reason is mandatory, 5 to 200 characters after trimming) queues an `UNLOCK` command with `source` `OWNER` and returns `202` with the command (`id`, `type`, `slotNumber`, `status` `PENDING`, `expiresAt`). The outcome (`ACKED`, `REJECTED`, `FAILED`, `EXPIRED`) is read from `GET /api/key-boxes/{keyBoxId}/commands`. The request writes the audit action `REMOTE_UNLOCK_REQUESTED` (slot, command id and reason, never a PIN) in the same transaction as the command.
+
+| Status | Cause |
+|---|---|
+| 400 | missing, blank, too short or too long `reason` |
+| 401 | no valid login |
+| 404 | box or slot missing, or the box belongs to another owner |
+| 409 | box offline or without a fresh heartbeat, box in `DEGRADED` mode, door of the slot `OPEN`, or an unlock of the same slot still `PENDING`/`SENT` |
+| 429 | more than 5 requests in 5 minutes for the owner (`Retry-After` is set) |
+
+A remote unlock never changes the reservation, the key state or any access code.
+
 ## Guest messaging
 
 Messaging endpoints require an owner JWT except for the opaque guest reservation link:

@@ -38,6 +38,21 @@ class SimulatedKeyBoxTest {
     }
 
     @Test
+    void ownerUnlockWithoutPhaseUnlocksTheSlot() throws Exception {
+        List<String> acknowledgements = new ArrayList<>();
+        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null, null, null),
+                transport(acknowledgements));
+
+        box.onCommand("""
+                {"commandId":"command-owner","type":"UNLOCK","slot":1,"source":"OWNER","expiresAt":"%s"}
+                """.formatted(Instant.now().plusSeconds(30)));
+
+        assertThat(field(acknowledgements.get(0), "status")).isEqualTo("OK");
+        assertThat(box.describe()).contains("unlockedSlots=[1]");
+        box.stop();
+    }
+
+    @Test
     void expiredCommandIsRejectedAndNeverExecuted() throws Exception {
         List<String> acknowledgements = new ArrayList<>();
         Instant now = Instant.parse("2026-11-12T10:00:00Z");

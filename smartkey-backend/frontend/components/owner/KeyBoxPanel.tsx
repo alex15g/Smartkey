@@ -90,6 +90,7 @@ function KeyBoxCard({ box, boxes, cabins, freeCabins, request, issued, onIssued,
     <summary className="cursor-pointer font-bold">{box.name} · {box.online ? "Online" : "Offline"} · {modeLabel(box.mode)}</summary>
     <p className="mt-2 text-sm text-stone-500">Device ID: {box.deviceId} · Ultima comunicare: {box.lastSeenAt ? new Date(box.lastSeenAt).toLocaleString("ro-RO") : "necunoscută"} · {firmwareLabel(box.firmwareVersion)}</p>
     <div className="mt-2 text-sm">Sloturi asociate:{box.slots.length === 0 ? " —" : <ul className="mt-1 grid gap-1">{box.slots.map((slot) => <SlotStateLine key={slot.slotNumber} slotNumber={slot.slotNumber} cabinName={slot.cabinId ? (cabins.find((c) => c.id === slot.cabinId)?.name ?? "cabana") : null} keyState={slot.keyState} doorState={slot.doorState} />)}</ul>}</div>
+    <RemoteUnlockSection box={box} cabins={cabins} request={request} />
     <SlotForm box={box} boxes={boxes} freeCabins={freeCabins} request={request} onBoxesChange={onBoxesChange} />
     <MqttCredentialsSection boxId={box.id} request={request} issued={issued} onIssued={onIssued} />
     <div className="mt-3 flex gap-3">
@@ -98,6 +99,79 @@ function KeyBoxCard({ box, boxes, cabins, freeCabins, request, issued, onIssued,
       <button className="text-sm text-emerald-800 underline" onClick={() => onShowHistory(box.id, "commands")}>Comenzi</button>
     </div>
   </details>;
+}
+
+const MIN_REASON = 5;
+
+//the backend is the real guard, the button state only avoids requests that would be refused
+function unlockBlocker(box: KeyBox, slot: KeyBoxSlot) {
+  if (!box.online) return "Cutia este offline.";
+  if (box.mode !== "ONLINE") return "Cutia este în mod degradat.";
+  if (slot.doorState === "OPEN") return "Ușa este deja deschisă.";
+  return "";
+}
+
+function unlockError(error: unknown) {
+  const status = (error as { status?: number } | null)?.status;
+  if (status === 404) return "Cutia sau slotul nu a fost găsit.";
+  if (status === 409) return "Deblocarea nu este posibilă acum: cutia este offline, în mod degradat, ușa este deschisă sau o deblocare este deja în curs.";
+  if (status === 429) return "Prea multe încercări. Așteaptă câteva minute.";
+  if (status === 400) return `Motivul trebuie să aibă între ${MIN_REASON} și 200 de caractere.`;
+  return "Deblocarea nu a reușit.";
+}
+
+function RemoteUnlockSection({ box, cabins, request }: { box: KeyBox; cabins: KeyBoxCabin[]; request: Request }) {
+  const [target, setTarget] = useState<KeyBoxSlot | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  if (box.slots.length === 0) return null;
+
+  function close() {
+    setTarget(null); setReason(""); setError("");
+  }
+
+  async function unlock() {
+    if (!target) return;
+    setBusy(true); setError(""); setDone("");
+    try {
+      await request(`key-boxes/${box.id}/slots/${target.slotNumber}/unlock`, { method: "POST", body: JSON.stringify({ reason: reason.trim() }) });
+      setDone(`Comanda de deblocare pentru slotul ${target.slotNumber} a fost trimisă. Rezultatul apare în istoricul comenzilor.`);
+      close();
+    } catch (e) { setError(unlockError(e)); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="mt-3 rounded-lg border border-stone-200 p-3 text-sm" aria-label="Deblocare de la distanță">
+    <h3 className="font-bold">Deblocare de la distanță</h3>
+    <div className="mt-2 flex flex-wrap gap-2">
+      {box.slots.map((slot) => {
+        const blocker = unlockBlocker(box, slot);
+        const cabin = cabins.find((c) => c.id === slot.cabinId)?.name;
+        return <button key={slot.slotNumber} className="button button-secondary" disabled={busy || blocker !== ""} title={blocker || undefined}
+          onClick={() => { setTarget(slot); setDone(""); setError(""); }}>
+          Deblochează slotul {slot.slotNumber}{cabin ? ` (${cabin})` : ""}
+        </button>;
+      })}
+    </div>
+    {done && <p className="mt-2 text-emerald-800" role="status">{done}</p>}
+    {!target && error && <p className="mt-2 text-red-700" role="alert">{error}</p>}
+    {target && <div className="mt-2 rounded-lg bg-amber-50 p-3" role="alertdialog" aria-label="Confirmă deblocarea">
+      <p>Slotul {target.slotNumber} se va debloca de la distanță. Acțiunea este înregistrată în jurnalul de audit.</p>
+      {target.keyState === "WITH_GUEST" && <p className="mt-1 font-bold">Atenție: cheia este la oaspete, șederea este în desfășurare.</p>}
+      <div className="field mt-2">
+        <label htmlFor={`unlock-reason-${box.id}`}>Motiv (obligatoriu)</label>
+        <textarea id={`unlock-reason-${box.id}`} value={reason} maxLength={200} rows={2} onChange={(e) => setReason(e.target.value)} />
+        <p className="text-xs text-stone-500">Nu scrie coduri sau parole în motiv.</p>
+      </div>
+      {error && <p className="mt-2 text-red-700" role="alert">{error}</p>}
+      <div className="mt-2 flex gap-2">
+        <button className="button" disabled={busy || reason.trim().length < MIN_REASON} onClick={() => void unlock()}>Confirmă deblocarea</button>
+        <button className="button button-secondary" disabled={busy} onClick={close}>Renunță</button>
+      </div>
+    </div>}
+  </div>;
 }
 
 function SlotForm({ box, boxes, freeCabins, request, onBoxesChange }: {

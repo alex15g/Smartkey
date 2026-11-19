@@ -75,6 +75,16 @@ public class KeyBoxController {
         return ResponseEntity.status(201).body(KeyBoxResponse.from(view));
     }
 
+    //the answer only says the command was queued, the result is visible in the command history
+    @PostMapping("/{keyBoxId}/slots/{slotNumber}/unlock")
+    public ResponseEntity<DeviceCommandResponse> remoteUnlock(@PathVariable UUID keyBoxId,
+                                                              @PathVariable int slotNumber,
+                                                              @Valid @RequestBody RemoteUnlockRequest request,
+                                                              @AuthenticationPrincipal Jwt jwt) {
+        var command = service.remoteUnlock(ownerId(jwt), keyBoxId, slotNumber, request.reason());
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(DeviceCommandResponse.from(command));
+    }
+
     @GetMapping("/{keyBoxId}/events")
     public List<DeviceEventResponse> events(@PathVariable UUID keyBoxId,
                                             @RequestParam(defaultValue = "50") int limit,

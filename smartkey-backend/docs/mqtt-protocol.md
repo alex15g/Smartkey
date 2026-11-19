@@ -83,10 +83,20 @@ daca nu vine nimic 90 de secunde, backend-ul marcheaza cutia offline singur (o c
 ```
 | type | campuri | actiune |
 |:--|:--|:--|
-| `UNLOCK` | `slot`, `phase` (`ARRIVAL` sau `DEPARTURE`) | deblocheaza compartimentul |
+| `UNLOCK` | `slot`, `phase` (`ARRIVAL` sau `DEPARTURE`) sau `source` (`OWNER`) | deblocheaza compartimentul |
 | `DENY` | `slot`, `reason` (`DENIED` sau `LOCKED_OUT`) | ramane blocat, afiseaza motivul |
 | `SYNC_CODES` | rezervat | modul degradat (pas viitor) |
 | `CAPTURE` | rezervat | camera (pas viitor) |
+
+### unlock initiat de proprietar (FN-18, C10)
+```json
+{ "commandId": "5be1...", "type": "UNLOCK", "slot": 1, "source": "OWNER",
+  "issuedAt": "2026-11-19T10:00:00Z", "expiresAt": "2026-11-19T10:01:30Z" }
+```
+- `source` este optional si are o singura valoare, `OWNER`; lipseste la unlock-ul cauzat de un cod al oaspetelui. Un unlock `OWNER` nu are `phase` (nu consuma niciun cod)
+- cutia il trateaza ca orice `UNLOCK`: verifica `expiresAt`, retine `commandId`, raspunde cu ack; un firmware care ignora `source` ramane compatibil
+- regulile de siguranta (DEC-16) sunt aplicate de backend inainte de a crea comanda: cutia online cu heartbeat proaspat (`heartbeat-timeout`), mod `ONLINE` (nu `DEGRADED`), usa slotului nu este `OPEN`, nu exista alt `UNLOCK` `PENDING`/`SENT` pe acelasi slot, maximum 5 cereri la 5 minute pentru proprietar; `UNLOCK`-ul pornit de proprietar foloseste acelasi `unlockTtl` (90 s) si aceleasi reincercari
+- comanda este in `device_commands` fara `access_code_id`; un esec nu reda nicio faza de cod. Starea rezervarii nu se schimba: doar `KEY_REMOVED`, `KEY_RETURNED` si `DOOR_CLOSED` de la cutie muta rezervarea in `CHECKED_IN`/`CHECKED_OUT`
 
 ## livrare si fiabilitate
 1. scanarea si comanda se salveaza in aceeasi tranzactie (outbox, tabela `device_commands`). daca ceva pica, codul ramane valid si nu exista comanda
