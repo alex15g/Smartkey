@@ -19,6 +19,11 @@ public class PriceCalculator {
 
     public PriceQuote calculate(PricingPolicy policy, List<SeasonRule> seasons,
                                 LocalDate checkIn, LocalDate checkOut, int guests) {
+        return calculate(policy, seasons, checkIn, checkOut, guests, PricingContext.NONE);
+    }
+
+    public PriceQuote calculate(PricingPolicy policy, List<SeasonRule> seasons,
+                                LocalDate checkIn, LocalDate checkOut, int guests, PricingContext context) {
         int nights = (int) ChronoUnit.DAYS.between(checkIn, checkOut);
         if (nights < 1) {
             throw new BusinessRuleException("stay must cover at least one night");
@@ -26,7 +31,10 @@ public class PriceCalculator {
         if (guests < 1) {
             throw new BusinessRuleException("at least one guest is required");
         }
-        requireMinNights(policy, findSeason(seasons, checkIn), nights);
+        boolean gap = isGapStay(policy, context, nights);
+        if (!gap) {
+            requireMinNights(policy, findSeason(seasons, checkIn), nights);
+        }
 
         List<NightPrice> nightly = new ArrayList<>();
         for (LocalDate night = checkIn; night.isBefore(checkOut); night = night.plusDays(1)) {
@@ -36,13 +44,46 @@ public class PriceCalculator {
         BigDecimal accommodation = nightly.stream()
                 .map(NightPrice::price)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal discount = longStayDiscount(policy, accommodation, nights);
+        //only the best automatic discount applies, on a tie the first one in this order wins
+        BigDecimal longStay = longStayDiscount(policy, accommodation, nights);
+        BigDecimal lastMinute = lastMinuteDiscount(policy, context, accommodation, checkIn);
+        BigDecimal gapDiscount = gap ? percentOf(accommodation, policy.gapDiscountPercent()) : money(BigDecimal.ZERO);
+        BigDecimal best = longStay.max(lastMinute).max(gapDiscount);
+        if (longStay.compareTo(best) != 0) {
+            longStay = money(BigDecimal.ZERO);
+        }
+        if (lastMinute.compareTo(best) != 0 || longStay.signum() > 0) {
+            lastMinute = money(BigDecimal.ZERO);
+        }
+        if (gapDiscount.compareTo(best) != 0 || longStay.signum() > 0 || lastMinute.signum() > 0) {
+            gapDiscount = money(BigDecimal.ZERO);
+        }
         BigDecimal extraGuests = extraGuestsCost(policy, guests, nights);
         BigDecimal cleaning = money(policy.cleaningFee());
-        BigDecimal total = accommodation.subtract(discount).add(extraGuests).add(cleaning);
+        BigDecimal total = accommodation.subtract(best).add(extraGuests).add(cleaning);
 
-        return new PriceQuote(policy.currency(), nights, nightly, money(accommodation), discount,
-                extraGuests, cleaning, money(total));
+        return new PriceQuote(policy.currency(), nights, nightly, money(accommodation), longStay, lastMinute,
+                gapDiscount, extraGuests, cleaning, money(total));
+    }
+
+    //a stay that fills a short gap between two others, the gap rule must be configured
+    private boolean isGapStay(PricingPolicy policy, PricingContext context, int nights) {
+        return context.fillsGap() && policy.gapMaxNights() != null && nights <= policy.gapMaxNights();
+    }
+
+    //the discount applies from the check-in date back to lastMinuteDays days before it, both days included
+    private BigDecimal lastMinuteDiscount(PricingPolicy policy, PricingContext context, BigDecimal accommodation,
+                                          LocalDate checkIn) {
+        if (policy.lastMinuteDays() == null || context.today() == null) {
+            return money(BigDecimal.ZERO);
+        }
+        long daysUntil = ChronoUnit.DAYS.between(context.today(), checkIn);
+        boolean applies = daysUntil >= 0 && daysUntil <= policy.lastMinuteDays();
+        return applies ? percentOf(accommodation, policy.lastMinuteDiscountPercent()) : money(BigDecimal.ZERO);
+    }
+
+    private BigDecimal percentOf(BigDecimal amount, BigDecimal percent) {
+        return amount.multiply(percent).divide(HUNDRED, MONEY_SCALE, RoundingMode.HALF_UP);
     }
 
     private void requireMinNights(PricingPolicy policy, Optional<SeasonRule> season, int nights) {

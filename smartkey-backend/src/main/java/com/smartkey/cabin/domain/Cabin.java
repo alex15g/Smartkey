@@ -56,6 +56,9 @@ public class Cabin {
     @Column(nullable = false)
     private boolean active;
 
+    @Column(name = "instant_booking", nullable = false)
+    private boolean instantBooking;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -90,6 +93,10 @@ public class Cabin {
         this.featured = featured;
     }
 
+    public void changeInstantBooking(boolean instantBooking) {
+        this.instantBooking = instantBooking;
+    }
+
     public UUID getId() {
         return id;
     }
@@ -121,4 +128,5 @@ public class Cabin {
     public String getHouseRules() { return houseRules; }
     public List<String> getFacilities() { return List.copyOf(facilities); }
     public boolean isFeatured() { return featured; }
+    public boolean isInstantBooking() { return instantBooking; }
 }

@@ -19,6 +19,7 @@ import com.smartkey.messaging.service.GuestMessageFailedEvent;
 import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.service.GuestCancelledReservationEvent;
 import com.smartkey.reservation.domain.StayTimeKind;
+import com.smartkey.reservation.service.InstantBookingConfirmedEvent;
 import com.smartkey.reservation.service.ReservationCreatedEvent;
 import com.smartkey.reservation.service.StayTimeRequestedEvent;
 
@@ -109,6 +110,20 @@ public class OwnerNotificationService {
                 + reservation.get("guest_name") + ", cu sosire " + reservation.get("check_in_at") + ".";
         notifications.insert(ownerId, "RESERVATION_REQUEST", title, body,
                 "RESERVATION", event.reservationId(), event.reservationId(), now);
+    }
+
+    //an instant booking never passes through the request step, so the owner is told it is already confirmed
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onInstantBookingConfirmed(InstantBookingConfirmedEvent event) {
+        var reservation = reservationSummary(event.reservationId());
+        if (reservation == null) return;
+        String title = "Rezervare confirmată automat";
+        String body = "Rezervarea pentru " + reservation.get("cabin_name") + ", de la "
+                + reservation.get("guest_name") + ", cu sosire " + reservation.get("check_in_at")
+                + ", a fost confirmată automat (rezervare instant).";
+        notifications.insert((UUID) reservation.get("owner_id"), "RESERVATION_INSTANT_CONFIRMED", title, body,
+                "RESERVATION", event.reservationId(), event.reservationId(), clock.instant());
     }
 
     //a reservation can be cancelled once, so the reservation id is a stable source

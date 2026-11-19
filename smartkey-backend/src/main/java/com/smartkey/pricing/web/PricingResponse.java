@@ -16,13 +16,18 @@ public record PricingResponse(
         int includedGuests,
         int minNights,
         Integer longStayNights,
-        BigDecimal longStayDiscountPercent) {
+        BigDecimal longStayDiscountPercent,
+        Integer lastMinuteDays,
+        BigDecimal lastMinuteDiscountPercent,
+        Integer gapMaxNights,
+        BigDecimal gapDiscountPercent) {
 
     public static PricingResponse from(CabinPricing pricing) {
         PricingPolicy policy = pricing.toPolicy();
         return new PricingResponse(pricing.getCabinId(), policy.currency(), policy.baseNightPrice(),
                 policy.weekendNightPrice(), policy.cleaningFee(), policy.extraGuestFee(),
                 policy.includedGuests(), policy.minNights(), policy.longStayNights(),
-                policy.longStayDiscountPercent());
+                policy.longStayDiscountPercent(), policy.lastMinuteDays(), policy.lastMinuteDiscountPercent(),
+                policy.gapMaxNights(), policy.gapDiscountPercent());
     }
 }

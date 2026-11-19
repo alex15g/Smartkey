@@ -11,5 +11,6 @@ public record CabinRequest(
         @Min(1) int capacity,
         @Size(max = 4000) String houseRules,
         @Size(max = 40) List<@Size(max = 100) String> facilities,
-        boolean featured) {
+        boolean featured,
+        Boolean instantBooking) {
 }

@@ -44,6 +44,18 @@ public class CabinPricing {
     @Column(name = "long_stay_discount_percent", nullable = false, precision = 5, scale = 2)
     private BigDecimal longStayDiscountPercent;
 
+    @Column(name = "last_minute_days")
+    private Integer lastMinuteDays;
+
+    @Column(name = "last_minute_discount_percent", nullable = false, precision = 5, scale = 2)
+    private BigDecimal lastMinuteDiscountPercent = BigDecimal.ZERO;
+
+    @Column(name = "gap_max_nights")
+    private Integer gapMaxNights;
+
+    @Column(name = "gap_discount_percent", nullable = false, precision = 5, scale = 2)
+    private BigDecimal gapDiscountPercent = BigDecimal.ZERO;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -65,12 +77,17 @@ public class CabinPricing {
         this.minNights = policy.minNights();
         this.longStayNights = policy.longStayNights();
         this.longStayDiscountPercent = policy.longStayDiscountPercent();
+        this.lastMinuteDays = policy.lastMinuteDays();
+        this.lastMinuteDiscountPercent = policy.lastMinuteDiscountPercent();
+        this.gapMaxNights = policy.gapMaxNights();
+        this.gapDiscountPercent = policy.gapDiscountPercent();
         this.updatedAt = now;
     }
 
     public PricingPolicy toPolicy() {
         return new PricingPolicy(currency, baseNightPrice, weekendNightPrice, cleaningFee, extraGuestFee,
-                includedGuests, minNights, longStayNights, longStayDiscountPercent);
+                includedGuests, minNights, longStayNights, longStayDiscountPercent, lastMinuteDays,
+                lastMinuteDiscountPercent, gapMaxNights, gapDiscountPercent);
     }
 
     public UUID getCabinId() {

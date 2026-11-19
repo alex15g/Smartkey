@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import com.smartkey.pricing.domain.PriceCalculator;
 import com.smartkey.pricing.domain.PriceQuote;
+import com.smartkey.pricing.domain.PricingContext;
 import com.smartkey.pricing.domain.PricingPolicy;
 import com.smartkey.pricing.domain.SeasonRule;
 import com.smartkey.shared.error.BusinessRuleException;
@@ -107,6 +108,118 @@ class PriceCalculatorTest {
         assertThatThrownBy(() -> new SeasonRule(LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 20),
                 money("300"), null, null))
                 .isInstanceOf(BusinessRuleException.class);
+    }
+
+    //policy with the new rules: last minute 15% within 3 days, gap stays up to 2 nights with 20%, minimum 3 nights
+    private PricingPolicy rules(int minNights, String lastMinutePercent, String gapPercent) {
+        return new PricingPolicy("RON", money("200"), money("250"), money("100"), money("30"), 2, minNights, 5,
+                money("10"), 3, money(lastMinutePercent), 2, money(gapPercent));
+    }
+
+    private PriceQuote withContext(PricingPolicy rules, String today, boolean fillsGap, String checkIn,
+                                   String checkOut) {
+        return calculator.calculate(rules, List.of(), LocalDate.parse(checkIn), LocalDate.parse(checkOut), 2,
+                new PricingContext(today == null ? null : LocalDate.parse(today), fillsGap));
+    }
+
+    @Test
+    void lastMinuteDiscountAppliesFromTheLastDayBeforeCheckInBackToTheLimit() {
+        PricingPolicy rules = rules(1, "15", "20");
+
+        PriceQuote onTheDay = withContext(rules, "2026-12-07", false, "2026-12-07", "2026-12-09");
+        PriceQuote atTheLimit = withContext(rules, "2026-12-04", false, "2026-12-07", "2026-12-09");
+
+        assertThat(onTheDay.lastMinuteDiscount()).isEqualByComparingTo("60");
+        assertThat(onTheDay.total()).isEqualByComparingTo("440");
+        assertThat(atTheLimit.lastMinuteDiscount()).isEqualByComparingTo("60");
+    }
+
+    @Test
+    void lastMinuteDiscountDoesNotApplyBeyondTheLimitInThePastOrWhenOff() {
+        PricingPolicy rules = rules(1, "15", "20");
+
+        PriceQuote tooEarly = withContext(rules, "2026-12-03", false, "2026-12-07", "2026-12-09");
+        PriceQuote pastCheckIn = withContext(rules, "2026-12-08", false, "2026-12-07", "2026-12-09");
+        PriceQuote noToday = withContext(rules, null, false, "2026-12-07", "2026-12-09");
+        PricingPolicy off = new PricingPolicy("RON", money("200"), money("250"), money("100"), money("30"), 2, 1, 5,
+                money("10"), null, money("15"), null, money("0"));
+        PriceQuote ruleOff = withContext(off, "2026-12-07", false, "2026-12-07", "2026-12-09");
+
+        assertThat(tooEarly.lastMinuteDiscount()).isEqualByComparingTo("0");
+        assertThat(pastCheckIn.lastMinuteDiscount()).isEqualByComparingTo("0");
+        assertThat(noToday.lastMinuteDiscount()).isEqualByComparingTo("0");
+        assertThat(ruleOff.lastMinuteDiscount()).isEqualByComparingTo("0");
+        assertThat(tooEarly.total()).isEqualByComparingTo("500");
+    }
+
+    @Test
+    void gapStayWaivesMinimumNightsAndGetsTheGapDiscount() {
+        PricingPolicy rules = rules(3, "0", "20");
+
+        PriceQuote quote = withContext(rules, null, true, "2026-12-07", "2026-12-09");
+
+        assertThat(quote.gapDiscount()).isEqualByComparingTo("80");
+        assertThat(quote.total()).isEqualByComparingTo("420");
+    }
+
+    @Test
+    void minimumNightsStillAppliesWhenTheStayDoesNotFillAGap() {
+        assertThatThrownBy(() -> withContext(rules(3, "0", "20"), null, false, "2026-12-07", "2026-12-09"))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("3 nights");
+    }
+
+    @Test
+    void stayLongerThanTheGapLimitKeepsMinimumNightsAndGetsNoGapDiscount() {
+        PricingPolicy rules = rules(4, "0", "20");
+
+        assertThatThrownBy(() -> withContext(rules, null, true, "2026-12-07", "2026-12-10"))
+                .isInstanceOf(BusinessRuleException.class);
+        PriceQuote fourNights = withContext(rules, null, true, "2026-12-07", "2026-12-11");
+        assertThat(fourNights.gapDiscount()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void gapRuleOffIgnoresTheGapFlag() {
+        PricingPolicy off = new PricingPolicy("RON", money("200"), money("250"), money("100"), money("30"), 2, 3, 5,
+                money("10"), null, money("0"), null, money("20"));
+
+        assertThatThrownBy(() -> withContext(off, null, true, "2026-12-07", "2026-12-09"))
+                .isInstanceOf(BusinessRuleException.class);
+    }
+
+    @Test
+    void onlyTheBestAutomaticDiscountApplies() {
+        PricingPolicy rules = rules(1, "15", "20");
+
+        //six nights cost 1300: long stay 130, last minute 195
+        PriceQuote quote = withContext(rules, "2026-12-07", false, "2026-12-07", "2026-12-13");
+
+        assertThat(quote.longStayDiscount()).isEqualByComparingTo("0");
+        assertThat(quote.lastMinuteDiscount()).isEqualByComparingTo("195");
+        assertThat(quote.total()).isEqualByComparingTo("1205");
+    }
+
+    @Test
+    void gapDiscountWinsWhenItIsTheLargest() {
+        PricingPolicy rules = rules(1, "15", "30");
+
+        PriceQuote quote = withContext(rules, "2026-12-07", true, "2026-12-07", "2026-12-09");
+
+        assertThat(quote.gapDiscount()).isEqualByComparingTo("120");
+        assertThat(quote.lastMinuteDiscount()).isEqualByComparingTo("0");
+        assertThat(quote.total()).isEqualByComparingTo("380");
+    }
+
+    @Test
+    void equalDiscountsAreCountedOnlyOnceAndLongStayWins() {
+        PricingPolicy rules = new PricingPolicy("RON", money("200"), money("250"), money("100"), money("30"), 2, 1, 5,
+                money("10"), 3, money("10"), null, money("0"));
+
+        PriceQuote quote = withContext(rules, "2026-12-07", false, "2026-12-07", "2026-12-13");
+
+        assertThat(quote.longStayDiscount()).isEqualByComparingTo("130");
+        assertThat(quote.lastMinuteDiscount()).isEqualByComparingTo("0");
+        assertThat(quote.total()).isEqualByComparingTo("1270");
     }
 
     private PriceQuote calculate(List<SeasonRule> seasons, String checkIn, String checkOut, int guests) {

@@ -19,6 +19,7 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
 }) {
   const t = useT();
   const locale = useLocale();
+  const instant = cabin.instantBooking === true;
   //dates are owned by the parent when it passes them, otherwise by this form
   const [ownDates, setOwnDates] = useState<StayRange>({ checkIn: initialCheckIn, checkOut: initialCheckOut });
   const { checkIn, checkOut } = dates ?? ownDates;
@@ -99,7 +100,7 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
       const idempotencyKey = await getReservationIdempotencyKey(cabin.id, payload);
       const response = await createReservation(payload, idempotencyKey);
       clearReservationIdempotencyKey(cabin.id, idempotencyKey);
-      setResult(t("form.sent", { status: response.status }));
+      setResult(response.status === "CONFIRMED" ? t("form.sentInstant") : t("form.sent", { status: response.status }));
       //the link is also sent by email, only http links are shown
       if (response.guestReservationUrl && /^https?:\/\//.test(response.guestReservationUrl)) setGuestUrl(response.guestReservationUrl);
     } catch (caught) {
@@ -111,6 +112,7 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
 
   return <section id="rezervare" className="card p-6 md:p-8">
     <p className="eyebrow">{t("form.eyebrow")}</p><h2 className="mt-2 text-2xl font-bold text-emerald-950">{t("form.title")}</h2>
+    {instant && <p className="notice mt-3 text-sm font-semibold">{t("form.instantBadge")}</p>}
     <form onSubmit={submit} className="mt-6 grid gap-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="field"><label htmlFor="check-in">{t("search.checkIn")}</label><input id="check-in" type="date" value={checkIn} onChange={(event) => changeDates({ checkIn: event.target.value, checkOut })} required /></div>
@@ -127,7 +129,9 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
         <dl className="mt-3 grid gap-2 text-sm">
           <div className="flex justify-between"><dt>{t("form.accommodation")}</dt><dd>{money(quote.accommodation, quote.currency, locale)}</dd></div>
           {quote.longStayDiscount !== 0 && <div className="flex justify-between"><dt>{t("form.discount")}</dt><dd>−{money(quote.longStayDiscount, quote.currency, locale)}</dd></div>}
-          {quote.extraGuests !== 0 && <div className="flex justify-between"><dt>{t("form.extraGuests")}</dt><dd>{money(quote.extraGuests, quote.currency, locale)}</dd></div>}
+          {!!quote.lastMinuteDiscount && <div className="flex justify-between"><dt>{t("form.discountLastMinute")}</dt><dd>−{money(quote.lastMinuteDiscount, quote.currency, locale)}</dd></div>}
+          {!!quote.gapDiscount && <div className="flex justify-between"><dt>{t("form.discountGap")}</dt><dd>−{money(quote.gapDiscount, quote.currency, locale)}</dd></div>}
+          {quote.extraGuests !== 0 &&<div className="flex justify-between"><dt>{t("form.extraGuests")}</dt><dd>{money(quote.extraGuests, quote.currency, locale)}</dd></div>}
           {quote.cleaningFee !== 0 && <div className="flex justify-between"><dt>{t("form.cleaning")}</dt><dd>{money(quote.cleaningFee, quote.currency, locale)}</dd></div>}
           <div className="flex justify-between border-t border-emerald-200 pt-2 text-base font-bold"><dt>{t("form.total")}</dt><dd>{money(quote.total, quote.currency, locale)}</dd></div>
         </dl>
@@ -153,8 +157,8 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
       {error && <p className="error" role="alert">{error}</p>}{result && <p className="notice" role="status">{result}</p>}
       {guestUrl && <div className="notice text-sm leading-6"><p>{t("form.trackText")}</p>
         <a className="button mt-3 inline-block" href={guestUrl}>{t("form.trackLink")}</a></div>}
-      <p className="text-xs leading-5 text-stone-600">{t("form.offlineNote")}</p>
-      <button className="button w-full sm:w-auto" type="submit" disabled={submitting}>{submitting ? t("form.submitting") : t("form.submit")}</button>
+      <p className="text-xs leading-5 text-stone-600">{instant ? t("form.offlineNoteInstant") : t("form.offlineNote")}</p>
+      <button className="button w-full sm:w-auto" type="submit" disabled={submitting}>{submitting ? t("form.submitting") : instant ? t("form.submitInstant") : t("form.submit")}</button>
     </form>
   </section>;
 }

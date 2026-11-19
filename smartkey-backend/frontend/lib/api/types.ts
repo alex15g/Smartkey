@@ -37,6 +37,7 @@ export interface PublicCabin {
   checkInTime: string;
   checkOutTime: string;
   photos: { id: string; url: string; order: number }[];
+  instantBooking?: boolean;
 }
 
 export interface PriceQuote {
@@ -45,6 +46,8 @@ export interface PriceQuote {
   nightly: { date: string; price: number }[];
   accommodation: number;
   longStayDiscount: number;
+  lastMinuteDiscount?: number;
+  gapDiscount?: number;
   extraGuests: number;
   cleaningFee: number;
   total: number;

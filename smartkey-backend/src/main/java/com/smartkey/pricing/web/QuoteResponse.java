@@ -12,6 +12,8 @@ public record QuoteResponse(
         List<Night> nightly,
         BigDecimal accommodation,
         BigDecimal longStayDiscount,
+        BigDecimal lastMinuteDiscount,
+        BigDecimal gapDiscount,
         BigDecimal extraGuests,
         BigDecimal cleaningFee,
         BigDecimal total) {
@@ -24,6 +26,7 @@ public record QuoteResponse(
                 .map(night -> new Night(night.date(), night.price()))
                 .toList();
         return new QuoteResponse(quote.currency(), quote.nights(), nights, quote.accommodation(),
-                quote.longStayDiscount(), quote.extraGuests(), quote.cleaningFee(), quote.total());
+                quote.longStayDiscount(), quote.lastMinuteDiscount(), quote.gapDiscount(), quote.extraGuests(),
+                quote.cleaningFee(), quote.total());
     }
 }

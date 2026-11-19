@@ -9,6 +9,8 @@ public record PriceQuote(
         List<NightPrice> nightly,
         BigDecimal accommodation,
         BigDecimal longStayDiscount,
+        BigDecimal lastMinuteDiscount,
+        BigDecimal gapDiscount,
         BigDecimal extraGuests,
         BigDecimal cleaningFee,
         BigDecimal total) {

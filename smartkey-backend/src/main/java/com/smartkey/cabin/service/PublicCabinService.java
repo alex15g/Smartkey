@@ -95,7 +95,7 @@ public class PublicCabinService {
         return new PublicCabinView(cabin.getId(), property.getSlug(), property.getName(), property.getLocation(),
                 cabin.getName(), cabin.getDescription(), cabin.getCapacity(), cabin.getFacilities(),
                 cabin.getHouseRules(), property.getTimezone(), property.getCurrency(), property.getCheckInTime(),
-                property.getCheckOutTime(), cabinPhotos);
+                property.getCheckOutTime(), cabinPhotos, cabin.isInstantBooking());
     }
 
     private void validateRange(LocalDate from, LocalDate to) {

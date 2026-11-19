@@ -6,6 +6,7 @@ import java.util.UUID;
 
 public record PublicCabinView(UUID id, String propertySlug, String propertyName, String location, String name,
         String description, int capacity, List<String> facilities, String houseRules, String timezone,
-        String currency, LocalTime checkInTime, LocalTime checkOutTime, List<Photo> photos) {
+        String currency, LocalTime checkInTime, LocalTime checkOutTime, List<Photo> photos,
+        boolean instantBooking) {
     public record Photo(UUID id, String url, int order) { }
 }

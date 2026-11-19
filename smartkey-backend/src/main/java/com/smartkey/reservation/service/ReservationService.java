@@ -21,6 +21,7 @@ import com.smartkey.payment.PaymentService;
 import com.smartkey.pricing.service.PricingGateway;
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
+import com.smartkey.reservation.domain.ReservationSource;
 import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.domain.StayPeriod;
 import com.smartkey.reservation.domain.StayTimeKind;
@@ -144,12 +145,25 @@ public class ReservationService implements ReservationGateway {
         //price is skipped when the cabin has no pricing yet
         pricing.quote(cabin.id(), command.checkIn(), command.checkOut(), command.guestCount())
                 .ifPresent(quote -> reservation.applyPrice(quote.total(), quote.currency()));
+        //the cabin is locked, so the instant booking flag cannot change before the save
+        boolean instant = cabin.instantBooking() && isPublicBooking(command);
+        if (instant) {
+            reservation.confirm();
+        }
         Reservation created = saveOrConflict(reservation);
         events.publishEvent(new ReservationCreatedEvent(created.getId(), created.getCabinId(), created.getStatus()));
         if (created.getStatus() == ReservationStatus.CONFIRMED) {
             events.publishEvent(new ReservationConfirmedEvent(created.getId()));
         }
+        if (instant) {
+            events.publishEvent(new InstantBookingConfirmedEvent(created.getId()));
+        }
         return created;
+    }
+
+    //only the guest form accepts the terms, so owner and calendar bookings are never instant
+    private boolean isPublicBooking(CreateReservationCommand command) {
+        return command.source() == ReservationSource.DIRECT && command.termsAcceptedAt() != null;
     }
 
     private CreateReservationCommand withoutAcceptanceTimestamp(CreateReservationCommand command) {

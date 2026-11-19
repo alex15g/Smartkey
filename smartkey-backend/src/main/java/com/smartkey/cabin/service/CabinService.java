@@ -63,21 +63,26 @@ public class CabinService implements CabinGateway {
 
     @Transactional
     public Cabin updateForOwner(UUID ownerId, UUID cabinId, String name, String description, int capacity,
-                                String houseRules, List<String> facilities, boolean featured) {
+                                String houseRules, List<String> facilities, boolean featured,
+                                Boolean instantBooking) {
         Cabin cabin = cabins.findByIdAndPropertyOwnerId(cabinId, ownerId)
                 .orElseThrow(() -> notFound(cabinId));
         String newRules = houseRules == null ? "" : houseRules;
         List<String> newFacilities = facilities == null ? List.of() : facilities;
+        //a missing instant booking value keeps the current setting
+        boolean newInstant = instantBooking == null ? cabin.isInstantBooking() : instantBooking;
         //short values show old and new, long text only names the field
         String detail = new AuditChanges()
                 .value("name", cabin.getName(), name)
                 .value("capacity", cabin.getCapacity(), capacity)
                 .value("featured", cabin.isFeatured(), featured)
+                .value("instantBooking", cabin.isInstantBooking(), newInstant)
                 .touched("description", cabin.getDescription(), description)
                 .touched("houseRules", cabin.getHouseRules(), newRules)
                 .touched("facilities", cabin.getFacilities(), newFacilities)
                 .toDetail();
         cabin.updatePublicContent(name, description, capacity, newRules, newFacilities, featured);
+        cabin.changeInstantBooking(newInstant);
         audit.record(ownerId, "CABIN_UPDATED", "CABIN", cabinId, detail);
         return cabin;
     }
@@ -120,7 +125,7 @@ public class CabinService implements CabinGateway {
         if (!cabin.isActive()) {
             throw new BusinessRuleException("cabin is not active");
         }
-        return new CabinView(cabin.getId(), cabin.getCapacity());
+        return new CabinView(cabin.getId(), cabin.getCapacity(), cabin.isInstantBooking());
     }
 
     @Override
@@ -130,7 +135,7 @@ public class CabinService implements CabinGateway {
         if (!cabin.isActive()) {
             throw new BusinessRuleException("cabin is not active");
         }
-        return new CabinView(cabin.getId(), cabin.getCapacity());
+        return new CabinView(cabin.getId(), cabin.getCapacity(), cabin.isInstantBooking());
     }
 
     @Override

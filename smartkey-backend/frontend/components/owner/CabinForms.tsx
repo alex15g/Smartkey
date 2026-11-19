@@ -6,7 +6,7 @@ import { backendFieldErrors, backendMessage, FieldErrors, formFieldName } from "
 
 export type OwnerCabin = {
   id: string; name: string; description: string; capacity: number; active: boolean;
-  houseRules: string; facilities: string[]; featured: boolean;
+  houseRules: string; facilities: string[]; featured: boolean; instantBooking?: boolean;
 };
 
 type CabinValues = Omit<OwnerCabin, "id" | "active">;
@@ -69,6 +69,8 @@ export function CabinForm({ cabin, onSave }: CabinFormProps) {
         capacity: Number(data.get("capacity")), houseRules: String(data.get("houseRules") ?? ""),
         facilities: String(data.get("facilities") ?? "").split(",").map((value) => value.trim()).filter(Boolean),
         featured: data.get("featured") === "on",
+        //a new cabin always starts with instant booking off
+        instantBooking: cabin ? data.get("instantBooking") === "on" : undefined,
       });
       setNotice(cabin ? "Modificările cabanei au fost salvate." : "Cabana a fost creată.");
     } catch (error) {
@@ -90,6 +92,7 @@ export function CabinForm({ cabin, onSave }: CabinFormProps) {
     <OwnerTextField name="houseRules" label="Reguli" maxLength={4000} rows={3} span defaultValue={cabin?.houseRules ?? ""} error={fieldError("houseRules")} onValueChange={clearMessage} />
     <OwnerField name="facilities" label="Facilități, separate prin virgulă" defaultValue={cabin?.facilities.join(", ") ?? ""} error={fieldError("facilities")} onValueChange={clearMessage} hint="Cel mult 40 de valori, fiecare cu maximum 100 de caractere." />
     <label className="flex items-center gap-2"><input type="checkbox" name="featured" defaultChecked={cabin?.featured ?? false} /> Evidențiată</label>
+    {cabin && <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" name="instantBooking" defaultChecked={cabin.instantBooking ?? false} /> Rezervare instant: rezervările din site se confirmă automat, fără aprobarea ta</label>}
     {formError && <p className="text-sm text-red-700 sm:col-span-2" role="alert">{formError}</p>}
     {notice && <p className="notice sm:col-span-2" role="status">{notice}</p>}
     <button className="button sm:col-span-2" disabled={saving || !canSubmit}>{saving ? "Se salvează…" : cabin ? "Salvează cabana" : "Creează cabana"}</button>

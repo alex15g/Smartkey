@@ -59,7 +59,7 @@ public class CabinController {
                                 @AuthenticationPrincipal Jwt jwt) {
         return CabinResponse.from(service.updateForOwner(ownerId(jwt), id, request.name(), request.description(),
                 request.capacity(), request.houseRules(), request.facilities() == null
-                        ? java.util.List.of() : request.facilities(), request.featured()));
+                        ? java.util.List.of() : request.facilities(), request.featured(), request.instantBooking()));
     }
 
     private UUID ownerId(Jwt jwt) {

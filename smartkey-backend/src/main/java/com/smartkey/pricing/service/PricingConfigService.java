@@ -101,6 +101,10 @@ public class PricingConfigService {
         change(changes, "minNights", before, after, PricingPolicy::minNights);
         change(changes, "longStayNights", before, after, PricingPolicy::longStayNights);
         change(changes, "longStayDiscountPercent", before, after, PricingPolicy::longStayDiscountPercent);
+        change(changes, "lastMinuteDays", before, after, PricingPolicy::lastMinuteDays);
+        change(changes, "lastMinuteDiscountPercent", before, after, PricingPolicy::lastMinuteDiscountPercent);
+        change(changes, "gapMaxNights", before, after, PricingPolicy::gapMaxNights);
+        change(changes, "gapDiscountPercent", before, after, PricingPolicy::gapDiscountPercent);
         return changes.toDetail();
     }
 
