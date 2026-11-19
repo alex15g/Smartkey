@@ -2,7 +2,6 @@ package com.smartkey.payment;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -21,9 +20,7 @@ import org.openpdf.text.Element;
 import org.openpdf.text.Font;
 import org.openpdf.text.PageSize;
 import org.openpdf.text.Paragraph;
-import org.openpdf.text.Phrase;
 import org.openpdf.text.pdf.BaseFont;
-import org.openpdf.text.pdf.PdfPCell;
 import org.openpdf.text.pdf.PdfPTable;
 import org.openpdf.text.pdf.PdfWriter;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.shared.error.NotFoundException;
+import com.smartkey.shared.pdf.PdfSupport;
 
 //informational pro-forma: a payment summary that is not a fiscal invoice
 @Service
@@ -89,8 +87,8 @@ public class ProFormaService {
 
     private byte[] render(UUID reservationId, Map<String, Object> row, PaymentSummary summary,
                           List<Movement> movements, ZoneId zone) throws DocumentException, IOException {
-        BaseFont regular = loadFont("fonts/DejaVuSans.ttf");
-        BaseFont bold = loadFont("fonts/DejaVuSans-Bold.ttf");
+        BaseFont regular = PdfSupport.loadFont("fonts/DejaVuSans.ttf");
+        BaseFont bold = PdfSupport.loadFont("fonts/DejaVuSans-Bold.ttf");
         Font title = new Font(bold, 16);
         Font heading = new Font(bold, 11);
         Font text = new Font(regular, 10);
@@ -109,44 +107,44 @@ public class ProFormaService {
         disclaimer.setSpacingBefore(6);
         document.add(disclaimer);
 
-        document.add(section("Rezervare", heading));
-        PdfPTable details = table(2, 35, 65);
-        addRow(details, "Proprietate", (String) row.get("property_name"), text, strong);
-        addRow(details, "Cabană", (String) row.get("cabin_name"), text, strong);
-        addRow(details, "Oaspete", (String) row.get("guest_name"), text, strong);
-        addRow(details, "Număr oaspeți", String.valueOf(row.get("guest_count")), text, strong);
-        addRow(details, "Sosire", formatInstant(row.get("check_in_at"), zone, DATE_TIME), text, strong);
-        addRow(details, "Plecare", formatInstant(row.get("check_out_at"), zone, DATE_TIME), text, strong);
+        document.add(PdfSupport.section("Rezervare", heading));
+        PdfPTable details = PdfSupport.table(2, 35, 65);
+        PdfSupport.addRow(details, "Proprietate", (String) row.get("property_name"), text, strong);
+        PdfSupport.addRow(details, "Cabană", (String) row.get("cabin_name"), text, strong);
+        PdfSupport.addRow(details, "Oaspete", (String) row.get("guest_name"), text, strong);
+        PdfSupport.addRow(details, "Număr oaspeți", String.valueOf(row.get("guest_count")), text, strong);
+        PdfSupport.addRow(details, "Sosire", formatInstant(row.get("check_in_at"), zone, DATE_TIME), text, strong);
+        PdfSupport.addRow(details, "Plecare", formatInstant(row.get("check_out_at"), zone, DATE_TIME), text, strong);
         document.add(details);
 
-        document.add(section("Sume", heading));
-        PdfPTable amounts = table(2, 55, 45);
-        addRow(amounts, "Preț total", money(summary.totalPrice(), currency), text, strong);
-        addRow(amounts, "Avans", money(summary.depositAmount(), currency), text, strong);
-        addRow(amounts, "Scadență avans", formatInstant(row.get("deposit_due_at"), zone, DATE), text, strong);
-        addRow(amounts, "Scadență sold", formatInstant(row.get("balance_due_at"), zone, DATE), text, strong);
-        addRow(amounts, "Total încasat", money(summary.paidTotal(), currency), text, strong);
-        addRow(amounts, "Total rambursat", money(summary.refundedTotal(), currency), text, strong);
-        addRow(amounts, "Rest de plată", money(summary.balanceDue(), currency), strong, strong);
+        document.add(PdfSupport.section("Sume", heading));
+        PdfPTable amounts = PdfSupport.table(2, 55, 45);
+        PdfSupport.addRow(amounts, "Preț total", money(summary.totalPrice(), currency), text, strong);
+        PdfSupport.addRow(amounts, "Avans", money(summary.depositAmount(), currency), text, strong);
+        PdfSupport.addRow(amounts, "Scadență avans", formatInstant(row.get("deposit_due_at"), zone, DATE), text, strong);
+        PdfSupport.addRow(amounts, "Scadență sold", formatInstant(row.get("balance_due_at"), zone, DATE), text, strong);
+        PdfSupport.addRow(amounts, "Total încasat", money(summary.paidTotal(), currency), text, strong);
+        PdfSupport.addRow(amounts, "Total rambursat", money(summary.refundedTotal(), currency), text, strong);
+        PdfSupport.addRow(amounts, "Rest de plată", money(summary.balanceDue(), currency), strong, strong);
         if (summary.cancellationPenaltyAmount() != null) {
-            addRow(amounts, "Penalizare de anulare", money(summary.cancellationPenaltyAmount(), currency), text, strong);
-            addRow(amounts, "Rambursare sugerată", money(summary.suggestedRefund(), currency), text, strong);
+            PdfSupport.addRow(amounts, "Penalizare de anulare", money(summary.cancellationPenaltyAmount(), currency), text, strong);
+            PdfSupport.addRow(amounts, "Rambursare sugerată", money(summary.suggestedRefund(), currency), text, strong);
         }
         document.add(amounts);
 
-        document.add(section("Încasări și rambursări", heading));
+        document.add(PdfSupport.section("Încasări și rambursări", heading));
         if (movements.isEmpty()) {
             document.add(new Paragraph("Nu există încasări sau rambursări înregistrate.", text));
         } else {
-            PdfPTable list = table(4, 30, 25, 25, 20);
+            PdfPTable list = PdfSupport.table(4, 30, 25, 25, 20);
             for (String header : List.of("Data", "Tip", "Metodă", "Sumă")) {
-                list.addCell(cell(header, strong, Element.ALIGN_LEFT));
+                list.addCell(PdfSupport.cell(header, strong, Element.ALIGN_LEFT));
             }
             for (Movement movement : movements) {
-                list.addCell(cell(DATE_TIME.format(movement.at().atZone(zone)), text, Element.ALIGN_LEFT));
-                list.addCell(cell(movement.kind(), text, Element.ALIGN_LEFT));
-                list.addCell(cell(movement.method(), text, Element.ALIGN_LEFT));
-                list.addCell(cell(movement.amount().setScale(2).toPlainString(), text, Element.ALIGN_RIGHT));
+                list.addCell(PdfSupport.cell(DATE_TIME.format(movement.at().atZone(zone)), text, Element.ALIGN_LEFT));
+                list.addCell(PdfSupport.cell(movement.kind(), text, Element.ALIGN_LEFT));
+                list.addCell(PdfSupport.cell(movement.method(), text, Element.ALIGN_LEFT));
+                list.addCell(PdfSupport.cell(movement.amount().setScale(2).toPlainString(), text, Element.ALIGN_RIGHT));
             }
             document.add(list);
         }
@@ -156,41 +154,6 @@ public class ProFormaService {
         document.add(footer);
         document.close();
         return out.toByteArray();
-    }
-
-    private static BaseFont loadFont(String path) throws DocumentException, IOException {
-        try (InputStream stream = ProFormaService.class.getClassLoader().getResourceAsStream(path)) {
-            if (stream == null) {
-                throw new IOException("font resource missing: " + path);
-            }
-            return BaseFont.createFont(path, BaseFont.IDENTITY_H, BaseFont.EMBEDDED, true, stream.readAllBytes(), null);
-        }
-    }
-
-    private static Paragraph section(String name, Font font) {
-        Paragraph paragraph = new Paragraph(name, font);
-        paragraph.setSpacingBefore(14);
-        paragraph.setSpacingAfter(4);
-        return paragraph;
-    }
-
-    private static PdfPTable table(int columns, float... widths) throws DocumentException {
-        PdfPTable table = new PdfPTable(columns);
-        table.setWidthPercentage(100);
-        table.setWidths(widths);
-        return table;
-    }
-
-    private static void addRow(PdfPTable table, String label, String value, Font labelFont, Font valueFont) {
-        table.addCell(cell(label, labelFont, Element.ALIGN_LEFT));
-        table.addCell(cell(value, valueFont, Element.ALIGN_LEFT));
-    }
-
-    private static PdfPCell cell(String value, Font font, int alignment) {
-        PdfPCell cell = new PdfPCell(new Phrase(value, font));
-        cell.setHorizontalAlignment(alignment);
-        cell.setPadding(4);
-        return cell;
     }
 
     private static String money(BigDecimal amount, String currency) {

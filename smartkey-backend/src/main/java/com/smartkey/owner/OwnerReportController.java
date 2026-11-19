@@ -1,5 +1,6 @@
 package com.smartkey.owner;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.sql.Timestamp;
 import java.nio.charset.StandardCharsets;
@@ -7,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -23,9 +26,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class OwnerReportController {
 
     private final JdbcTemplate jdbc;
+    private final OwnerReportPdfService pdf;
+    private final OwnerAuditService audit;
+    private final Clock clock;
 
-    public OwnerReportController(JdbcTemplate jdbc) {
+    public OwnerReportController(JdbcTemplate jdbc, OwnerReportPdfService pdf, OwnerAuditService audit, Clock clock) {
         this.jdbc = jdbc;
+        this.pdf = pdf;
+        this.audit = audit;
+        this.clock = clock;
     }
 
     @GetMapping("/summary")
@@ -78,6 +87,19 @@ public class OwnerReportController {
         }
         return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=smartkey-report.csv")
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8)).body(csv.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    @GetMapping(value = "/summary.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> pdf(@RequestParam Instant from, @RequestParam Instant to,
+                                      @AuthenticationPrincipal Jwt jwt) {
+        UUID ownerId = UUID.fromString(jwt.getSubject());
+        byte[] document = pdf.render(cabinMetrics(ownerId, from, to), from, to, clock.instant());
+        //a report has no entity of its own, so the owner id is used
+        audit.record(ownerId, "REPORT_PDF_DOWNLOADED", "REPORT", ownerId, "period " + from + " to " + to);
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF).cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename("smartkey-report.pdf").build().toString())
+                .body(document);
     }
 
     private List<Map<String, Object>> cabinMetrics(UUID ownerId, Instant from, Instant to) {

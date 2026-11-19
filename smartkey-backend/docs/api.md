@@ -103,6 +103,7 @@ The owner portal API is scoped by the authenticated owner. Staff accounts use se
 | GET/POST/DELETE | `/api/expenses?from=YYYY-MM-DD&to=YYYY-MM-DD&cabinId=...` | Owner-scoped expense list, create, and delete. Each entry has a category, amount, ISO currency, date, and optional description. |
 | GET | `/api/reports/summary?from=...&to=...` | Booking and collection summaries, reservation statuses and sources, monthly totals, per-cabin occupancy, occupied nights, average nightly rate, average stay, expenses, and net collected income. Costs include recorded expenses and maintenance ticket costs. |
 | GET | `/api/reports/summary.csv?from=...&to=...` | CSV report by cabin and currency. |
+| GET | `/api/reports/summary.pdf?from=...&to=...` | PDF version of the same report (`application/pdf`, `Cache-Control: no-store`, attachment `smartkey-report.pdf`). Romanian labels, A4 landscape, same rows and 11 columns as the CSV; the period is shown in Europe/Bucharest time. Owner scoped, no PINs or guest data. Each download is audited as `REPORT_PDF_DOWNLOADED` (`entity_type` `REPORT`, `entity_id` = owner id, period in `detail`). |
 
 Staff roles do not grant access to owner routes, pricing, payments, expenses, reports, audit records, device administration, or other cabins. A staff account with no remaining active grants remains unable to read or change cabin data.
 | GET | `/api/cleaning/tasks?from=...&to=...&cabinId=...` | Owner's cleaning tasks. A task is inserted after a confirmed checkout event; the migration also backfills existing checked-out reservations. |
