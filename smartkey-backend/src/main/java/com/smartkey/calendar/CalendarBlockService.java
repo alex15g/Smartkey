@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.cabin.service.CabinGateway;
+import com.smartkey.owner.OwnerAuditService;
 import com.smartkey.reservation.domain.StayPeriod;
 import com.smartkey.shared.error.ConflictException;
 import com.smartkey.shared.error.NotFoundException;
@@ -18,10 +19,12 @@ public class CalendarBlockService implements CalendarBlockGateway {
 
     private final CalendarBlockRepository blocks;
     private final CabinGateway cabins;
+    private final OwnerAuditService audit;
 
-    public CalendarBlockService(CalendarBlockRepository blocks, CabinGateway cabins) {
+    public CalendarBlockService(CalendarBlockRepository blocks, CabinGateway cabins, OwnerAuditService audit) {
         this.blocks = blocks;
         this.cabins = cabins;
+        this.audit = audit;
     }
 
     @Transactional
@@ -31,7 +34,10 @@ public class CalendarBlockService implements CalendarBlockGateway {
         if (blocks.hasConflict(cabinId, period.checkIn(), period.checkOut())) {
             throw new ConflictException("the selected period is already occupied");
         }
-        return blocks.create(cabinId, ownerId, from, to, reason.trim());
+        CalendarBlockView created = blocks.create(cabinId, ownerId, from, to, reason.trim());
+        audit.record(ownerId, "CALENDAR_BLOCK_CREATED", "CALENDAR_BLOCK", created.id(),
+                "cabin=" + cabinId + " from=" + from + " to=" + to);
+        return created;
     }
 
     @Transactional(readOnly = true)
@@ -45,6 +51,7 @@ public class CalendarBlockService implements CalendarBlockGateway {
     public void delete(UUID ownerId, UUID cabinId, UUID blockId) {
         cabins.requireActiveForBooking(cabinId, ownerId);
         if (!blocks.deleteOwned(ownerId, cabinId, blockId)) throw new NotFoundException("calendar block not found");
+        audit.record(ownerId, "CALENDAR_BLOCK_DELETED", "CALENDAR_BLOCK", blockId, "cabin=" + cabinId);
     }
 
     @Override

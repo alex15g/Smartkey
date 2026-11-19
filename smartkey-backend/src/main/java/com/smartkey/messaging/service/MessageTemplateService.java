@@ -14,6 +14,7 @@ import com.smartkey.messaging.domain.MessageTemplateRepository;
 import com.smartkey.messaging.domain.MessageType;
 import com.smartkey.messaging.web.MessageTemplateRequest;
 import com.smartkey.messaging.web.MessageTemplateResponse;
+import com.smartkey.owner.OwnerAuditService;
 import com.smartkey.shared.error.ConflictException;
 import com.smartkey.shared.error.NotFoundException;
 
@@ -24,13 +25,15 @@ public class MessageTemplateService {
     private final DefaultMessageTemplates defaults;
     private final MessageTemplateRenderer renderer;
     private final Clock clock;
+    private final OwnerAuditService audit;
 
     public MessageTemplateService(MessageTemplateRepository templates, DefaultMessageTemplates defaults,
-                                  MessageTemplateRenderer renderer, Clock clock) {
+                                  MessageTemplateRenderer renderer, Clock clock, OwnerAuditService audit) {
         this.templates = templates;
         this.defaults = defaults;
         this.renderer = renderer;
         this.clock = clock;
+        this.audit = audit;
     }
 
     @Transactional(readOnly = true)
@@ -57,6 +60,7 @@ public class MessageTemplateService {
         try {
             UUID id = templates.create(ownerId, request.type(), request.subjectTemplate(), request.bodyTemplate(),
                     clock.instant());
+            audit.record(ownerId, "MESSAGE_TEMPLATE_CREATED", "MESSAGE_TEMPLATE", id, "type=" + request.type());
             return MessageTemplateResponse.custom(templates.findOwned(id, ownerId).orElseThrow());
         } catch (DataIntegrityViolationException ex) {
             throw new ConflictException("a template for this message type already exists");
@@ -71,13 +75,17 @@ public class MessageTemplateService {
         }
         validate(request);
         templates.update(id, ownerId, request.subjectTemplate(), request.bodyTemplate(), clock.instant());
+        audit.record(ownerId, "MESSAGE_TEMPLATE_UPDATED", "MESSAGE_TEMPLATE", id,
+                "type=" + request.type() + " content updated");
         return MessageTemplateResponse.custom(requireOwned(id, ownerId));
     }
 
     @Transactional
     public MessageTemplateResponse setEnabled(UUID id, UUID ownerId, boolean enabled) {
-        requireOwned(id, ownerId);
+        MessageTemplateRecord existing = requireOwned(id, ownerId);
         templates.setEnabled(id, ownerId, enabled, clock.instant());
+        audit.record(ownerId, enabled ? "MESSAGE_TEMPLATE_ENABLED" : "MESSAGE_TEMPLATE_DISABLED",
+                "MESSAGE_TEMPLATE", id, "type=" + existing.type());
         return MessageTemplateResponse.custom(requireOwned(id, ownerId));
     }
 

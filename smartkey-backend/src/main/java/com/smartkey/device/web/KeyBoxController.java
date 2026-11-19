@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.smartkey.device.service.CredentialBrokerException;
 import com.smartkey.device.service.DeviceCredentialService;
 import com.smartkey.device.service.KeyBoxService;
+import com.smartkey.owner.OwnerAuditService;
 
 import jakarta.validation.Valid;
 
@@ -32,10 +33,12 @@ public class KeyBoxController {
 
     private final KeyBoxService service;
     private final DeviceCredentialService credentials;
+    private final OwnerAuditService audit;
 
-    public KeyBoxController(KeyBoxService service, DeviceCredentialService credentials) {
+    public KeyBoxController(KeyBoxService service, DeviceCredentialService credentials, OwnerAuditService audit) {
         this.service = service;
         this.credentials = credentials;
+        this.audit = audit;
     }
 
     //the box is committed first, then its broker account is created
@@ -47,7 +50,10 @@ public class KeyBoxController {
         MqttCredentialsResponse issued = null;
         if (credentials.isProvisioningEnabled()) {
             try {
-                issued = MqttCredentialsResponse.from(credentials.issue(ownerId(jwt), view.box().getId()));
+                var credential = credentials.issue(ownerId(jwt), view.box().getId());
+                audit.record(ownerId(jwt), "MQTT_CREDENTIALS_ISSUED", "KEY_BOX", view.box().getId(),
+                        "version=" + credential.version());
+                issued = MqttCredentialsResponse.from(credential);
             } catch (CredentialBrokerException ex) {
                 log.warn("key box {} registered, its mqtt account is still pending ({})", view.box().getId(), ex.category());
             }

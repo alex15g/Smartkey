@@ -25,6 +25,7 @@ import com.smartkey.shared.error.ConflictException;
 import com.smartkey.shared.error.NotFoundException;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.device.domain.EventType;
+import com.smartkey.owner.OwnerAuditService;
 
 //what the owner does with the boxes: register, assign cabins to slots, look at the history
 @Service
@@ -40,10 +41,11 @@ public class KeyBoxService {
     private final Clock clock;
 
     private final DeviceCredentialService credentials;
+    private final OwnerAuditService audit;
 
     public KeyBoxService(KeyBoxRepository boxes, SlotRepository slots, DeviceEventRepository events,
                          DeviceCommandRepository commands, CabinGateway cabins, Clock clock,
-                         DeviceCredentialService credentials) {
+                         DeviceCredentialService credentials, OwnerAuditService audit) {
         this.boxes = boxes;
         this.slots = slots;
         this.events = events;
@@ -51,6 +53,7 @@ public class KeyBoxService {
         this.cabins = cabins;
         this.clock = clock;
         this.credentials = credentials;
+        this.audit = audit;
     }
 
     @Transactional
@@ -61,6 +64,7 @@ public class KeyBoxService {
         try {
             KeyBox box = boxes.saveAndFlush(new KeyBox(ownerId, deviceId, name, clock.instant()));
             credentials.createPending(box);
+            audit.record(ownerId, "KEY_BOX_REGISTERED", "KEY_BOX", box.getId(), "registered");
             return new KeyBoxView(box, List.of());
         } catch (DataIntegrityViolationException ex) {
             throw new ConflictException("a key box with this device id already exists");
@@ -82,6 +86,8 @@ public class KeyBoxService {
         } catch (DataIntegrityViolationException ex) {
             throw new ConflictException("the slot or the cabin is already assigned");
         }
+        audit.record(ownerId, "KEY_BOX_SLOT_ASSIGNED", "KEY_BOX", box.getId(),
+                "slot=" + slotNumber + " cabin=" + cabinId);
         return new KeyBoxView(box, slots.findByKeyBoxIdOrderBySlotNumber(box.getId()));
     }
 

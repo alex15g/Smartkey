@@ -100,7 +100,7 @@ Staff roles do not grant access to owner routes, pricing, payments, expenses, re
 | GET/POST | `/api/public/cleaning-tasks/{token}` | Read the minimum task data and update its cleaning status through the private link. Responses are `no-store` and `no-referrer`; guest details are not included. |
 | GET/POST/PATCH | `/api/maintenance/tickets` | Owner-scoped maintenance ticket list, create, and status/cost update. |
 | GET | `/api/maintenance/tickets/{id}/history` | Ticket change history. |
-| GET | `/api/owner/audit?from=...&to=...&limit=100` | Owner-only audit events, capped at 200. PINs, passwords, and message bodies are never included. |
+| GET | `/api/owner/audit?from=...&to=...&limit=100` | Owner-only audit events, capped at 200. PINs, passwords, and message bodies are never included. Since FN-14 it also records `CALENDAR_BLOCK_CREATED/DELETED`, `KEY_BOX_REGISTERED`, `KEY_BOX_SLOT_ASSIGNED`, `MQTT_CREDENTIALS_ISSUED` (also when the credentials are issued at registration), `ICAL_IMPORT_FEED_ADDED/DELETED`, `ICAL_EXPORT_TOKEN_ROTATED/REVOKED` and `MESSAGE_TEMPLATE_CREATED/UPDATED/ENABLED/DISABLED`. Their `detail` holds only ids, slot numbers, dates and the message type: never the block reason, device id, feed URL, export token or template subject/body. |
 | GET | `/api/owner/notifications?limit=100` | Owner-only persisted notifications, unread count, and email delivery status. Limit is capped at 200. |
 | PATCH | `/api/owner/notifications/{id}/read` | Marks one owned notification as read; returns 404 when it belongs to another owner or does not exist. |
 | GET | `/api/owner/team` | Active staff grants and pending invitations. |

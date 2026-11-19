@@ -166,8 +166,9 @@ class DeviceMqttCredentialsIntegrationTest extends DeviceTestSupport {
         assertThat(disconnected.await(10, TimeUnit.SECONDS)).isTrue();
         assertThatThrownBy(() -> connect(box, oldPassword)).isInstanceOf(MqttSecurityException.class);
         assertThat(jdbc.queryForMap("select * from device_mqtt_credentials where device_id = ?", box)).isEqualTo(before);
+        //only the issue made at registration is audited, the failed issue adds nothing
         assertThat(jdbc.queryForObject("select count(*) from owner_audit_log where entity_id = ? and action = 'MQTT_CREDENTIALS_ISSUED'",
-                Integer.class, UUID.fromString(keyBoxId))).isZero();
+                Integer.class, UUID.fromString(keyBoxId))).isEqualTo(1);
 
         String recovered = issue(token, keyBoxId).get("password").asText();
 

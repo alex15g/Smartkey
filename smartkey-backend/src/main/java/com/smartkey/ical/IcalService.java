@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.smartkey.cabin.service.CabinGateway;
+import com.smartkey.owner.OwnerAuditService;
 import com.smartkey.shared.error.ConflictException;
 import com.smartkey.shared.error.NotFoundException;
 import com.smartkey.shared.error.BusinessRuleException;
@@ -48,11 +49,13 @@ public class IcalService {
     private final Clock clock;
     private final ApplicationEventPublisher publisher;
     private final TransactionTemplate transaction;
+    private final OwnerAuditService audit;
     private final String publicBaseUrl;
 
     public IcalService(IcalImportFeedRepository feeds, IcalUrlCipher cipher, IcalFeedClient client,
                        IcalParser parser, CabinGateway cabins, JdbcTemplate jdbc, Clock clock,
                        ApplicationEventPublisher publisher, PlatformTransactionManager transactionManager,
+                       OwnerAuditService audit,
                        @Value("${smartkey.messaging.public-base-url:http://localhost:3000}") String publicBaseUrl) {
         this.feeds = feeds;
         this.cipher = cipher;
@@ -63,6 +66,7 @@ public class IcalService {
         this.clock = clock;
         this.publisher = publisher;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.audit = audit;
         this.publicBaseUrl = publicBaseUrl.replaceAll("/$", "");
     }
 
@@ -77,6 +81,7 @@ public class IcalService {
         } catch (DataIntegrityViolationException exception) {
             throw new ConflictException("this calendar feed is already configured for the cabin");
         }
+        audit.record(ownerId, "ICAL_IMPORT_FEED_ADDED", "ICAL_IMPORT_FEED", id, "cabin=" + cabinId);
         return new IcalImportFeedView(id, cabinId, true, null, null);
     }
 
@@ -97,6 +102,7 @@ public class IcalService {
     public void deleteImportFeed(UUID ownerId, UUID feedId) {
         if (!feeds.isOwned(feedId, ownerId)) throw new NotFoundException("iCal feed not found");
         feeds.deleteOwned(feedId, ownerId);
+        audit.record(ownerId, "ICAL_IMPORT_FEED_DELETED", "ICAL_IMPORT_FEED", feedId, "deleted");
     }
 
     @Transactional(readOnly = true)
@@ -143,6 +149,7 @@ public class IcalService {
                         + "on conflict (cabin_id) do update set token_hash = excluded.token_hash, "
                         + "created_at = now(), revoked_at = null",
                 cabinId, sha256(token));
+        audit.record(ownerId, "ICAL_EXPORT_TOKEN_ROTATED", "ICAL_EXPORT_FEED", cabinId, "token rotated");
         return new IcalExportFeedView(true, publicBaseUrl + "/api/public/ical/" + token + ".ics");
     }
 
@@ -157,8 +164,12 @@ public class IcalService {
     @Transactional
     public void revokeExportFeed(UUID ownerId, UUID cabinId) {
         cabins.requireOwnedBy(cabinId, ownerId);
-        jdbc.update("update ical_export_tokens set revoked_at = now() where cabin_id = ? and revoked_at is null",
+        int revoked = jdbc.update("update ical_export_tokens set revoked_at = now() where cabin_id = ? and revoked_at is null",
                 cabinId);
+        //a repeated revoke changes nothing, so it leaves no entry
+        if (revoked > 0) {
+            audit.record(ownerId, "ICAL_EXPORT_TOKEN_REVOKED", "ICAL_EXPORT_FEED", cabinId, "token revoked");
+        }
     }
 
     @Transactional(readOnly = true)
