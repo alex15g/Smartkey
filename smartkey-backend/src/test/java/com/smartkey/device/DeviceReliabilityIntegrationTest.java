@@ -249,7 +249,10 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.OVERDUE);
         assertThat(eventTypesOf(setup)).contains(EventType.KEY_NOT_RETURNED);
 
+        sendEvent(setup, EventType.DOOR_OPENED, 1);
         sendEvent(setup, EventType.KEY_RETURNED, 1);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.OVERDUE);
+        sendEvent(setup, EventType.DOOR_CLOSED, 1);
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_OUT);
     }
 

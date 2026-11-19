@@ -103,6 +103,8 @@ class DeviceFlowIntegrationTest extends DeviceTestSupport {
 
         sendEvent(setup, EventType.DOOR_OPENED, 1);
         sendEvent(setup, EventType.KEY_RETURNED, 1);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+        sendEvent(setup, EventType.DOOR_CLOSED, 1);
 
         assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.IN_BOX);
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_OUT);

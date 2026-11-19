@@ -47,9 +47,9 @@ codul de scanare este unul dintre cele doua coduri numerice de 6 cifre emise sep
 | type | slot | efect in backend |
 |:--|:--|:--|
 | `DOOR_OPENED` | da | usa devine OPEN. fara un unlock recent (2 minute) apare si `UNAUTHORIZED_DOOR_OPEN` (nu in mod DEGRADED) |
-| `DOOR_CLOSED` | da | usa devine CLOSED |
+| `DOOR_CLOSED` | da | usa devine CLOSED; daca cheia este deja IN_BOX, o rezervare CHECKED_IN sau OVERDUE trece in CHECKED_OUT |
 | `KEY_REMOVED` | da | cheia WITH_GUEST, rezervarea confirmata care ruleaza trece in CHECKED_IN. Acceptat doar cu usa OPEN (sau UNKNOWN, cutie fara raport de usa); cu usa CLOSED starea nu se schimba si apare alerta `KEY_STATE_CONFLICT`. Un KEY_REMOVED repetat cand cheia este deja WITH_GUEST ramane doar in istoric |
-| `KEY_RETURNED` | da | se aplica doar daca starea anterioara a cheii este WITH_GUEST; altfel evenimentul ramane in istoric si nu schimba starea |
+| `KEY_RETURNED` | da | se aplica doar daca starea anterioara a cheii este WITH_GUEST (apoi cheia este IN_BOX); altfel evenimentul ramane in istoric si nu schimba starea. Rezervarea trece in CHECKED_OUT numai cand cheia este IN_BOX si usa este CLOSED, indiferent de ordinea KEY_RETURNED / DOOR_CLOSED; cu usa OPEN sau UNKNOWN ramane CHECKED_IN (sau OVERDUE) pana la DOOR_CLOSED |
 | `SCAN_REJECTED` | da | doar istoric |
 | `TAMPER` | nu | istoric + alerta |
 | `POWER_LOST` | nu | istoric + alerta |

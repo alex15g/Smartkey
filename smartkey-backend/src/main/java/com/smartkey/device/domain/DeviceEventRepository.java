@@ -19,6 +19,9 @@ public interface DeviceEventRepository extends JpaRepository<DeviceEvent, UUID> 
 
     Optional<DeviceEvent> findFirstByKeyBoxIdAndSlotNumberOrderByOccurredAtDesc(UUID keyBoxId, Integer slotNumber);
 
+    Optional<DeviceEvent> findFirstByKeyBoxIdAndSlotNumberAndTypeInOrderByOccurredAtDesc(
+            UUID keyBoxId, Integer slotNumber, Collection<EventType> types);
+
     @Query("""
             select e from DeviceEvent e where e.keyBoxId = :keyBoxId
               and (e.occurredAt < :beforeAt or (e.occurredAt = :beforeAt and e.id < :beforeId))

@@ -3,6 +3,7 @@ package com.smartkey.device.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -29,6 +30,8 @@ import com.smartkey.reservation.service.ReservationGateway;
 public class DeviceEventService {
 
     private static final Logger log = LoggerFactory.getLogger(DeviceEventService.class);
+    private static final Set<EventType> KEY_EVENTS = Set.of(EventType.KEY_REMOVED, EventType.KEY_RETURNED);
+    private static final Set<EventType> DOOR_EVENTS = Set.of(EventType.DOOR_OPENED, EventType.DOOR_CLOSED);
 
     private final MessageDeduplicator deduplicator;
     private final KeyBoxRepository boxes;
@@ -85,7 +88,7 @@ public class DeviceEventService {
         }
         Optional<Slot> foundSlot;
         UUID reservationId = null;
-        if (isKeyTransition(event.type())) {
+        if (touchesReservation(event.type())) {
             Optional<Slot> candidate = slots.findByKeyBoxIdAndSlotNumber(box.getId(), event.slot());
             if (candidate.isPresent()) {
                 UUID cabinId = candidate.get().getCabinId();
@@ -105,7 +108,7 @@ public class DeviceEventService {
             warnInvalid(deviceId, event.type(), event.slot(), "unknown slot");
             return;
         }
-        if (isStale(box.getId(), event.slot(), occurredAt)) {
+        if (isStale(box.getId(), event.slot(), event.type(), occurredAt)) {
             recorder.record(box, event.slot(), event.type(), occurredAt, event.detail());
             warnInvalid(deviceId, event.type(), event.slot(), "stale event");
             return;
@@ -126,8 +129,9 @@ public class DeviceEventService {
         };
     }
 
-    private boolean isKeyTransition(EventType type) {
-        return type == EventType.KEY_REMOVED || type == EventType.KEY_RETURNED;
+    //door closed is included because it can complete a check-out
+    private boolean touchesReservation(EventType type) {
+        return type == EventType.KEY_REMOVED || type == EventType.KEY_RETURNED || type == EventType.DOOR_CLOSED;
     }
 
     private Optional<Slot> findSlot(KeyBox box, Integer slotNumber) {
@@ -137,15 +141,28 @@ public class DeviceEventService {
         return slots.findByKeyBoxIdAndSlotNumberForUpdate(box.getId(), slotNumber);
     }
 
-    private boolean isStale(UUID keyBoxId, int slotNumber, Instant occurredAt) {
-        return events.findFirstByKeyBoxIdAndSlotNumberOrderByOccurredAtDesc(keyBoxId, slotNumber)
+    //key events are compared with key events and door events with door events
+    private boolean isStale(UUID keyBoxId, int slotNumber, EventType type, Instant occurredAt) {
+        Set<EventType> category = categoryOf(type);
+        if (category.isEmpty()) {
+            return false;
+        }
+        return events.findFirstByKeyBoxIdAndSlotNumberAndTypeInOrderByOccurredAtDesc(keyBoxId, slotNumber, category)
                 .map(previous -> previous.getOccurredAt().isAfter(occurredAt)).orElse(false);
+    }
+
+    private Set<EventType> categoryOf(EventType type) {
+        return switch (type) {
+            case KEY_REMOVED, KEY_RETURNED -> KEY_EVENTS;
+            case DOOR_OPENED, DOOR_CLOSED -> DOOR_EVENTS;
+            default -> Set.of();
+        };
     }
 
     private void apply(KeyBox box, Slot slot, EventType type, Instant occurredAt, UUID reservationId) {
         switch (type) {
             case DOOR_OPENED -> onDoorOpened(box, slot, occurredAt);
-            case DOOR_CLOSED -> slot.doorClosed();
+            case DOOR_CLOSED -> onDoorClosed(slot, reservationId);
             case KEY_REMOVED -> onKeyRemoved(box, slot, occurredAt, reservationId);
             case KEY_RETURNED -> onKeyReturned(slot, reservationId);
             default -> {
@@ -192,13 +209,23 @@ public class DeviceEventService {
                     .log("key return ignored");
             return;
         }
-        boolean updated = reservationId != null && reservations.markCheckedOutReservation(reservationId);
-        if (!updated) {
-            log.atWarn().addKeyValue("slot", slot.getSlotNumber()).addKeyValue("reason", "no stay waiting for check-out")
-                    .log("key return ignored");
+        slot.keyReturned();
+        completeCheckOutIfReady(slot, reservationId);
+    }
+
+    private void onDoorClosed(Slot slot, UUID reservationId) {
+        slot.doorClosed();
+        completeCheckOutIfReady(slot, reservationId);
+    }
+
+    //a stay ends only when the key is back in the box and the door is closed, in any event order
+    private void completeCheckOutIfReady(Slot slot, UUID reservationId) {
+        if (slot.getKeyState() != KeyState.IN_BOX || slot.getDoorState() != DoorState.CLOSED || reservationId == null) {
             return;
         }
-        slot.keyReturned();
+        if (!reservations.markCheckedOutReservation(reservationId)) {
+            log.info("key is back in slot {} but no stay is waiting for check-out", slot.getSlotNumber());
+        }
     }
 
     private void changeMode(KeyBox box, String detail) {
