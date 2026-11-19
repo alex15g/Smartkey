@@ -26,7 +26,6 @@ import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.service.ReservationService;
 import com.smartkey.reservation.service.PublicBookingService;
 import com.smartkey.owner.OwnerAuditService;
-import com.smartkey.reservation.web.UpdateReservationRequest;
 
 import jakarta.validation.Valid;
 

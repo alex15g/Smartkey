@@ -9,7 +9,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.smartkey.device.domain.EventType;
 import com.smartkey.device.service.DeviceAlertEvent;
 import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.service.ReservationCreatedEvent;

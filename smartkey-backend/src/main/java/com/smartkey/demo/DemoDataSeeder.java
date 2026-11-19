@@ -31,11 +31,9 @@ import com.smartkey.cabin.service.CabinPhotoService;
 import com.smartkey.cabin.service.CabinService;
 import com.smartkey.pricing.domain.PricingPolicy;
 import com.smartkey.pricing.service.PricingConfigService;
-import com.smartkey.property.domain.Property;
 import com.smartkey.property.domain.PropertyRepository;
 import com.smartkey.property.service.PropertyProfileService;
 import com.smartkey.property.web.UpdateOwnerPropertyProfileRequest;
-import com.smartkey.reservation.domain.OfflinePaymentMethod;
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
 import com.smartkey.reservation.domain.ReservationSource;
@@ -89,7 +87,7 @@ public class DemoDataSeeder implements ApplicationRunner {
 
         Instant now = clock.instant();
         User owner = users.save(new User(DEMO_EMAIL, passwordEncoder.encode(demoPassword), UserRole.OWNER, now, true));
-        Property property = properties.save(new Property(owner, "Cabana Molid - Apuseni", now));
+        properties.save(new Property(owner, "Cabana Molid - Apuseni", now));
         profiles.update(owner.getId(), new UpdateOwnerPropertyProfileRequest("cabana-molid-apuseni",
                 "Cabana Molid - Apuseni", "O cabană luminoasă la marginea pădurii, cu vedere spre Munții Apuseni.",
                 "Munții Apuseni, România", "demo@smartkey.local", null, true, LocalTime.of(15, 0),

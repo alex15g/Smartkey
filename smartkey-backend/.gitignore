@@ -61,5 +61,5 @@ AGENTS.md
 /docs/development/PROJECT_CONTEXT.md
 
 #generated files
-/repomix-output.xml
+/repomix-output.*
 *.tsbuildinfo

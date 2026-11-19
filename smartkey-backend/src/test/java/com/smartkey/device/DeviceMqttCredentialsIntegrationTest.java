@@ -139,6 +139,63 @@ class DeviceMqttCredentialsIntegrationTest extends DeviceTestSupport {
                 .isEqualTo(2);
     }
 
+    //r-1: the broker already accepted the new password when the database commit fails, so the password is lost
+    //the recovery that is accepted for the mvp (dec-08) is to issue the credentials again
+    @Test
+    void failedDatabaseCommitAfterTheBrokerConfirmedLeavesTheRowUnchangedAndANewIssueRecovers() throws Exception {
+        String token = createVerifiedOwnerToken();
+        String box = newDeviceId();
+        JsonNode registered = register(token, box);
+        String oldPassword = registered.at("/mqttCredentials/password").asText();
+        String keyBoxId = registered.get("id").asText();
+        Map<String, Object> before = jdbc.queryForMap("select * from device_mqtt_credentials where device_id = ?", box);
+        CountDownLatch disconnected = new CountDownLatch(1);
+        MqttClient openSession = connect(box, oldPassword);
+        openSession.setCallback(new LostCallback(disconnected));
+
+        //a deferred trigger fails only at commit time, after upsertDevice has returned
+        failCommitOfCredentialsFor(box);
+        try {
+            assertThatThrownBy(() -> mvc.perform(post("/api/key-boxes/" + keyBoxId + "/mqtt-credentials")
+                    .header("Authorization", "Bearer " + token))).hasStackTraceContaining("forced commit failure");
+        } finally {
+            dropCommitFailureFor(box);
+        }
+
+        //the broker switched to the lost password: the open session ends and the old password is rejected
+        assertThat(disconnected.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThatThrownBy(() -> connect(box, oldPassword)).isInstanceOf(MqttSecurityException.class);
+        assertThat(jdbc.queryForMap("select * from device_mqtt_credentials where device_id = ?", box)).isEqualTo(before);
+        assertThat(jdbc.queryForObject("select count(*) from owner_audit_log where entity_id = ? and action = 'MQTT_CREDENTIALS_ISSUED'",
+                Integer.class, UUID.fromString(keyBoxId))).isZero();
+
+        String recovered = issue(token, keyBoxId).get("password").asText();
+
+        assertThat(recovered).isNotEqualTo(oldPassword);
+        close(connect(box, recovered));
+        assertThatThrownBy(() -> connect(box, oldPassword)).isInstanceOf(MqttSecurityException.class);
+        Map<String, Object> after = jdbc.queryForMap("select * from device_mqtt_credentials where device_id = ?", box);
+        assertThat(after).containsEntry("status", "ACTIVE").containsEntry("version", 2);
+        assertThat(after.get("last_error")).isNull();
+        openSession.close();
+    }
+
+    private void failCommitOfCredentialsFor(String deviceId) {
+        jdbc.execute("create or replace function test_fail_credentials_commit() returns trigger as $$ "
+                + "begin raise exception 'forced commit failure'; end; $$ language plpgsql");
+        jdbc.execute("create constraint trigger test_fail_commit_" + triggerSuffix(deviceId)
+                + " after update on device_mqtt_credentials deferrable initially deferred for each row "
+                + "when (new.device_id = '" + deviceId + "') execute function test_fail_credentials_commit()");
+    }
+
+    private void dropCommitFailureFor(String deviceId) {
+        jdbc.execute("drop trigger if exists test_fail_commit_" + triggerSuffix(deviceId) + " on device_mqtt_credentials");
+    }
+
+    private static String triggerSuffix(String deviceId) {
+        return deviceId.replaceAll("[^A-Za-z0-9]", "_").toLowerCase();
+    }
+
     @Test
     void revocationClosesTheOpenSessionBlocksReconnectsAndCanBeUndoneByANewIssue() throws Exception {
         String token = createVerifiedOwnerToken();

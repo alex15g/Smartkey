@@ -17,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 
-import com.smartkey.auth.service.TokenHashing;
 
 @Service
 public class AccountActionTokenService {

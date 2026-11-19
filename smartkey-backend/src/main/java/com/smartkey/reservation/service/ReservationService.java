@@ -21,7 +21,6 @@ import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
 import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.domain.StayPeriod;
-import com.smartkey.reservation.service.ReservationConfirmedEvent;
 import com.smartkey.shared.error.BusinessRuleException;
 import com.smartkey.shared.error.ConflictException;
 import com.smartkey.shared.error.NotFoundException;

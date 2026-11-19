@@ -1,7 +1,6 @@
 package com.smartkey.reservation.web;
 
 import java.net.URI;
-import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -15,7 +14,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.service.PublicBookingService;
-import com.smartkey.reservation.web.ReservationResponse;
 import com.smartkey.security.ratelimit.ClientAddressResolver;
 import com.smartkey.security.ratelimit.RateLimitProperties;
 import com.smartkey.security.ratelimit.RateLimitService;
