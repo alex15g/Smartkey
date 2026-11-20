@@ -143,14 +143,26 @@ public class ReservationService implements ReservationGateway {
             }
         }
         //price is skipped when the cabin has no pricing yet
-        pricing.quote(cabin.id(), command.checkIn(), command.checkOut(), command.guestCount())
-                .ifPresent(quote -> reservation.applyPrice(quote.total(), quote.currency()));
+        var quote = pricing.quote(cabin.id(), command.checkIn(), command.checkOut(), command.guestCount(),
+                command.extraIds(), command.couponCode());
+        boolean offersChosen = !command.extraIds().isEmpty()
+                || (command.couponCode() != null && !command.couponCode().isBlank());
+        if (quote.isEmpty() && offersChosen) {
+            throw new BusinessRuleException("extras and coupons need a price configured for the cabin");
+        }
+        quote.ifPresent(priced -> reservation.applyPrice(priced.total(), priced.currency()));
+        //the use is counted in this transaction, a failed booking gives it back by rolling back
+        quote.filter(priced -> priced.couponId() != null).ifPresent(priced -> {
+            pricing.redeemCoupon(priced.couponId(), cabin.id());
+            reservation.applyCoupon(priced.couponId(), priced.couponCode(), priced.couponDiscount());
+        });
         //the cabin is locked, so the instant booking flag cannot change before the save
         boolean instant = cabin.instantBooking() && isPublicBooking(command);
         if (instant) {
             reservation.confirm();
         }
         Reservation created = saveOrConflict(reservation);
+        quote.filter(priced -> !priced.extras().isEmpty()).ifPresent(priced -> pricing.recordExtras(created.getId(), priced));
         events.publishEvent(new ReservationCreatedEvent(created.getId(), created.getCabinId(), created.getStatus()));
         if (created.getStatus() == ReservationStatus.CONFIRMED) {
             events.publishEvent(new ReservationConfirmedEvent(created.getId()));
@@ -172,7 +184,8 @@ public class ReservationService implements ReservationGateway {
                 command.estimatedArrivalTime(), command.guestNotes(), null, command.termsVersion(),
                 command.termsSnapshot(), command.cancellationVersion(), command.cancellationSnapshot(),
                 command.guestCancellationEnabled(), command.cancellationDeadlineHours(), command.paymentMethod(),
-                command.paymentInstructionsSnapshot(), command.privacyNoticeVersion());
+                command.paymentInstructionsSnapshot(), command.privacyNoticeVersion(), command.extraIds(),
+                command.couponCode());
     }
 
     // Legacy service methods remain for existing Step 1 tests and internal workflows.
@@ -277,7 +290,9 @@ public class ReservationService implements ReservationGateway {
         BigDecimal oldTotal = reservation.getTotalPrice();
         reservation.updateDetails(guestName, guestEmail, guestCount, stay);
         //a price set by the owner stays, an automatic one follows the new stay
-        if (!reservation.isPriceManuallySet()) {
+        //extras and coupons are not recalculated, the owner changes that price by hand
+        boolean hasOffers = reservation.hasCoupon() || pricing.hasExtras(id);
+        if (!reservation.isPriceManuallySet() && !hasOffers) {
             var quote = pricing.quote(candidate.getCabinId(), checkIn, checkOut, guestCount);
             payments.applyTotal(ownerId, reservation, quote.map(q -> q.total()).orElse(null),
                     quote.map(q -> q.currency()).orElse(null), false);

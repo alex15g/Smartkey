@@ -136,6 +136,15 @@ public class Reservation {
     @Column(name = "anonymized_at")
     private Instant anonymizedAt;
 
+    @Column(name = "coupon_id")
+    private UUID couponId;
+
+    @Column(name = "coupon_code", length = 40)
+    private String couponCode;
+
+    @Column(name = "coupon_discount", precision = 10, scale = 2)
+    private BigDecimal couponDiscount;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -273,6 +282,13 @@ public class Reservation {
         this.priceCurrency = currency;
     }
 
+    //the coupon that was used is copied here, so later edits of the coupon do not change the booking
+    public void applyCoupon(UUID couponId, String code, BigDecimal discount) {
+        this.couponId = couponId;
+        this.couponCode = code;
+        this.couponDiscount = discount;
+    }
+
     //a price set by the owner is not recomputed when the stay changes
     public void applyManualPrice(BigDecimal total, String currency) {
         applyPrice(total, currency);
@@ -321,6 +337,9 @@ public class Reservation {
     public String getPrivacyNoticeVersion() { return privacyNoticeVersion; }
     public Instant getAnonymizedAt() { return anonymizedAt; }
     public boolean isAnonymized() { return anonymizedAt != null; }
+    public String getCouponCode() { return couponCode; }
+    public BigDecimal getCouponDiscount() { return couponDiscount; }
+    public boolean hasCoupon() { return couponId != null || couponCode != null; }
     public BigDecimal getDepositAmount() { return depositAmount; }
     public BigDecimal getCancellationPenaltyAmount() { return cancellationPenaltyAmount; }
     public String getCancellationPenaltyNote() { return cancellationPenaltyNote; }

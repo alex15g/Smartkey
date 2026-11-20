@@ -40,6 +40,17 @@ export interface PublicCabin {
   instantBooking?: boolean;
 }
 
+export type ExtraMode = "PER_STAY" | "PER_NIGHT";
+
+export interface PublicExtra {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  mode: ExtraMode;
+  currency: string;
+}
+
 export interface PriceQuote {
   currency: string;
   nights: number;
@@ -48,6 +59,10 @@ export interface PriceQuote {
   longStayDiscount: number;
   lastMinuteDiscount?: number;
   gapDiscount?: number;
+  couponDiscount?: number;
+  couponCode?: string | null;
+  extras?: { id: string; name: string; mode: ExtraMode; unitPrice: number; units: number; lineTotal: number }[];
+  extrasTotal?: number;
   extraGuests: number;
   cleaningFee: number;
   total: number;

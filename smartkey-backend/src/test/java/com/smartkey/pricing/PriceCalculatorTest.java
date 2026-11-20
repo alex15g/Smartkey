@@ -6,9 +6,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import com.smartkey.pricing.domain.CouponTerms;
+import com.smartkey.pricing.domain.CouponType;
+import com.smartkey.pricing.domain.ExtraMode;
+import com.smartkey.pricing.domain.ExtraOption;
 import com.smartkey.pricing.domain.PriceCalculator;
 import com.smartkey.pricing.domain.PriceQuote;
 import com.smartkey.pricing.domain.PricingContext;
@@ -220,6 +225,74 @@ class PriceCalculatorTest {
         assertThat(quote.longStayDiscount()).isEqualByComparingTo("130");
         assertThat(quote.lastMinuteDiscount()).isEqualByComparingTo("0");
         assertThat(quote.total()).isEqualByComparingTo("1270");
+    }
+
+    private PriceQuote withOffers(String checkIn, String checkOut, List<ExtraOption> extras, CouponTerms coupon) {
+        return calculator.calculate(policy, List.of(), LocalDate.parse(checkIn), LocalDate.parse(checkOut), 2,
+                new PricingContext(null, false, extras, coupon));
+    }
+
+    private static CouponTerms coupon(CouponType type, String value) {
+        return new CouponTerms(UUID.randomUUID(), "SUMMER", type, money(value));
+    }
+
+    private static ExtraOption extra(String name, ExtraMode mode, String price) {
+        return new ExtraOption(UUID.randomUUID(), name, mode, money(price));
+    }
+
+    @Test
+    void percentCouponReducesTheAccommodation() {
+        PriceQuote quote = withOffers("2026-12-07", "2026-12-09", List.of(), coupon(CouponType.PERCENT, "10"));
+
+        assertThat(quote.couponDiscount()).isEqualByComparingTo("40");
+        assertThat(quote.couponCode()).isEqualTo("SUMMER");
+        assertThat(quote.total()).isEqualByComparingTo("460");
+    }
+
+    @Test
+    void fixedCouponReducesTheAccommodationAndIsCappedAtIt() {
+        PriceQuote small = withOffers("2026-12-07", "2026-12-09", List.of(), coupon(CouponType.FIXED, "50"));
+        PriceQuote large = withOffers("2026-12-07", "2026-12-09", List.of(), coupon(CouponType.FIXED, "900"));
+
+        assertThat(small.total()).isEqualByComparingTo("450");
+        assertThat(large.couponDiscount()).isEqualByComparingTo("400");
+        //only the cleaning fee is left, the total is never negative
+        assertThat(large.total()).isEqualByComparingTo("100");
+    }
+
+    @Test
+    void couponWorksOnWhatIsLeftAfterTheBestAutomaticDiscount() {
+        //six nights cost 1300, the long stay discount is 130, so 1170 is left and 10% of it is 117
+        PriceQuote quote = withOffers("2026-12-07", "2026-12-13", List.of(), coupon(CouponType.PERCENT, "10"));
+
+        assertThat(quote.longStayDiscount()).isEqualByComparingTo("130");
+        assertThat(quote.couponDiscount()).isEqualByComparingTo("117");
+        assertThat(quote.total()).isEqualByComparingTo("1153");
+    }
+
+    @Test
+    void extrasAreChargedPerStayOrPerNightAndAreNotDiscounted() {
+        List<ExtraOption> extras = List.of(extra("sauna", ExtraMode.PER_STAY, "50"),
+                extra("firewood", ExtraMode.PER_NIGHT, "20"));
+
+        PriceQuote quote = withOffers("2026-12-07", "2026-12-09", extras, coupon(CouponType.PERCENT, "50"));
+
+        assertThat(quote.extras()).extracting("units").containsExactly(1, 2);
+        assertThat(quote.extras().get(0).lineTotal()).isEqualByComparingTo("50");
+        assertThat(quote.extras().get(1).lineTotal()).isEqualByComparingTo("40");
+        assertThat(quote.extrasTotal()).isEqualByComparingTo("90");
+        //400 - 200 coupon + 100 cleaning + 90 extras
+        assertThat(quote.total()).isEqualByComparingTo("390");
+    }
+
+    @Test
+    void quoteWithoutOffersHasNoExtrasAndNoCoupon() {
+        PriceQuote quote = calculate(List.of(), "2026-12-07", "2026-12-09", 2);
+
+        assertThat(quote.extras()).isEmpty();
+        assertThat(quote.extrasTotal()).isEqualByComparingTo("0");
+        assertThat(quote.couponDiscount()).isEqualByComparingTo("0");
+        assertThat(quote.couponId()).isNull();
     }
 
     private PriceQuote calculate(List<SeasonRule> seasons, String checkIn, String checkOut, int guests) {

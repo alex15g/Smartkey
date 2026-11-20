@@ -2,6 +2,7 @@ package com.smartkey.reservation.web;
 
 import java.time.Instant;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.UUID;
 
 import com.smartkey.reservation.domain.OfflinePaymentMethod;
@@ -29,7 +30,9 @@ public record PublicReservationRequest(
         @NotBlank @Size(max = 80) String cancellationPolicyVersion,
         boolean termsAccepted,
         boolean cancellationPolicyAccepted,
-        boolean privacyAccepted) {
+        boolean privacyAccepted,
+        @Size(max = 20) List<@NotNull UUID> extraIds,
+        @Size(max = 40) String couponCode) {
 
     @AssertTrue(message = "privacy notice must be accepted")
     public boolean isPrivacyAccepted() { return privacyAccepted; }

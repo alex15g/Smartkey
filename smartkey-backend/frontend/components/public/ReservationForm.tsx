@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import { createReservation, getQuote } from "@/lib/api/client";
-import type { PriceQuote, PublicCabin, PublicProperty } from "@/lib/api/types";
+import type { PriceQuote, PublicCabin, PublicExtra, PublicProperty } from "@/lib/api/types";
 import { localDateTimeToIso, validSearchDates } from "@/lib/booking";
 import { intlLocale, type Locale } from "@/lib/i18n";
 import { useLocale, useT } from "@/lib/i18n/context";
@@ -13,8 +13,8 @@ function money(value: number, currency: string, locale: Locale) {
   return new Intl.NumberFormat(intlLocale(locale), { style: "currency", currency }).format(value);
 }
 
-export function ReservationForm({ property, cabin, initialCheckIn = "", initialCheckOut = "", initialGuests = 2, dates, onDatesChange }: {
-  property: PublicProperty; cabin: PublicCabin; initialCheckIn?: string; initialCheckOut?: string; initialGuests?: number;
+export function ReservationForm({ property, cabin, extras = [], initialCheckIn = "", initialCheckOut = "", initialGuests = 2, dates, onDatesChange }: {
+  property: PublicProperty; cabin: PublicCabin; extras?: PublicExtra[]; initialCheckIn?: string; initialCheckOut?: string; initialGuests?: number;
   dates?: StayRange; onDatesChange?: (range: StayRange) => void;
 }) {
   const t = useT();
@@ -25,6 +25,8 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
   const { checkIn, checkOut } = dates ?? ownDates;
   const changeDates = onDatesChange ?? setOwnDates;
   const [guests, setGuests] = useState(String(initialGuests));
+  const [selectedExtras, setSelectedExtras] = useState<string[]>([]);
+  const [coupon, setCoupon] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [arrivalTime, setArrivalTime] = useState("");
@@ -43,7 +45,7 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
 
   const datesValid = useMemo(() => validSearchDates(checkIn, checkOut, Number(guests)), [checkIn, checkOut, guests]);
   //a quote is shown only while the dates and guests are the ones it was calculated for
-  const quoteKey = `${checkIn}|${checkOut}|${guests}`;
+  const quoteKey = `${checkIn}|${checkOut}|${guests}|${[...selectedExtras].sort().join(",")}|${coupon.trim()}`;
   const quote = quoted?.key === quoteKey ? quoted.quote : null;
 
   async function loadQuote() {
@@ -57,9 +59,12 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
     try {
       const from = localDateTimeToIso(checkIn, property.checkInTime, property.timezone);
       const to = localDateTimeToIso(checkOut, property.checkOutTime, property.timezone);
-      setQuoted({ key: quoteKey, quote: await getQuote(cabin.id, from, to, Number(guests)) });
-    } catch {
-      setQuoteError(t("form.quoteFailed"));
+      const options = { extraIds: selectedExtras, coupon: coupon.trim() };
+      setQuoted({ key: quoteKey, quote: await getQuote(cabin.id, from, to, Number(guests), options) });
+    } catch (caught) {
+      //the api gives one answer for every coupon that cannot be used
+      const refused = coupon.trim() !== "" && caught instanceof Error && caught.message.includes("coupon");
+      setQuoteError(refused ? t("form.couponInvalid") : t("form.quoteFailed"));
     } finally {
       setLoadingQuote(false);
     }
@@ -91,6 +96,8 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
         estimatedArrivalTime: arrivalTime || null,
         guestNotes: notes.trim() || null,
         paymentMethod,
+        extraIds: selectedExtras,
+        couponCode: coupon.trim() || null,
         termsVersion: property.termsVersion,
         cancellationPolicyVersion: property.cancellationPolicyVersion,
         termsAccepted: true,
@@ -120,6 +127,14 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
         <div className="field"><label htmlFor="guest-count">{t("form.guests")}</label><input id="guest-count" type="number" min="1" max={cabin.capacity} value={guests} onChange={(event) => setGuests(event.target.value)} required /></div>
         <div className="field"><label htmlFor="arrival-time">{t("form.arrival")}</label><input id="arrival-time" type="time" value={arrivalTime} onChange={(event) => setArrivalTime(event.target.value)} /></div>
       </div>
+      {extras.length > 0 && <fieldset className="grid gap-2">
+        <legend className="font-bold">{t("form.extras")}</legend>
+        {extras.map((extra) => <label key={extra.id} className="flex items-start gap-3 text-sm">
+          <input type="checkbox" checked={selectedExtras.includes(extra.id)} onChange={(event) => setSelectedExtras((current) => event.target.checked ? [...current, extra.id] : current.filter((id) => id !== extra.id))} />
+          <span>{extra.name} · {money(extra.price, extra.currency, locale)} {extra.mode === "PER_NIGHT" ? t("form.extraPerNight") : t("form.extraPerStay")}{extra.description ? <span className="block text-stone-600">{extra.description}</span> : null}</span>
+        </label>)}
+      </fieldset>}
+      <div className="field"><label htmlFor="coupon-code">{t("form.coupon")}</label><input id="coupon-code" maxLength={40} autoComplete="off" value={coupon} onChange={(event) => setCoupon(event.target.value)} /></div>
       <button className="button button-secondary justify-self-start" type="button" onClick={loadQuote} disabled={loadingQuote || !datesValid}>
         {loadingQuote ? t("form.quoting") : t("form.quote")}
       </button>
@@ -131,8 +146,10 @@ export function ReservationForm({ property, cabin, initialCheckIn = "", initialC
           {quote.longStayDiscount !== 0 && <div className="flex justify-between"><dt>{t("form.discount")}</dt><dd>−{money(quote.longStayDiscount, quote.currency, locale)}</dd></div>}
           {!!quote.lastMinuteDiscount && <div className="flex justify-between"><dt>{t("form.discountLastMinute")}</dt><dd>−{money(quote.lastMinuteDiscount, quote.currency, locale)}</dd></div>}
           {!!quote.gapDiscount && <div className="flex justify-between"><dt>{t("form.discountGap")}</dt><dd>−{money(quote.gapDiscount, quote.currency, locale)}</dd></div>}
+          {!!quote.couponDiscount && <div className="flex justify-between"><dt>{t("form.couponLine", { code: quote.couponCode ?? "" })}</dt><dd>−{money(quote.couponDiscount, quote.currency, locale)}</dd></div>}
           {quote.extraGuests !== 0 &&<div className="flex justify-between"><dt>{t("form.extraGuests")}</dt><dd>{money(quote.extraGuests, quote.currency, locale)}</dd></div>}
           {quote.cleaningFee !== 0 && <div className="flex justify-between"><dt>{t("form.cleaning")}</dt><dd>{money(quote.cleaningFee, quote.currency, locale)}</dd></div>}
+          {(quote.extras ?? []).map((line) => <div key={line.id} className="flex justify-between"><dt>{line.units > 1 ? `${line.name} × ${line.units}` : line.name}</dt><dd>{money(line.lineTotal, quote.currency, locale)}</dd></div>)}
           <div className="flex justify-between border-t border-emerald-200 pt-2 text-base font-bold"><dt>{t("form.total")}</dt><dd>{money(quote.total, quote.currency, locale)}</dd></div>
         </dl>
       </div>}

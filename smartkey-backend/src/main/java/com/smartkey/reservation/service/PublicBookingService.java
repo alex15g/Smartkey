@@ -3,7 +3,9 @@ package com.smartkey.reservation.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,7 +76,7 @@ public class PublicBookingService {
                 property.getTermsVersion(), property.getTermsText(), property.getCancellationPolicyVersion(),
                 property.getCancellationPolicy(), property.isGuestCancellationEnabled(),
                 property.getCancellationDeadlineHours(), request.paymentMethod(), payment.getInstructions(),
-                privacy.noticeVersion());
+                privacy.noticeVersion(), normalizedExtras(request.extraIds()), normalizedCoupon(request.couponCode()));
         Reservation created = reservations.create(command, idempotencyKey,
                 "public:" + request.guestEmail().trim().toLowerCase(Locale.ROOT));
         //same url on an idempotent replay, no link for a reservation that is no longer open
@@ -84,4 +86,13 @@ public class PublicBookingService {
     }
 
     private String clean(String value) { return value == null ? null : value.trim(); }
+
+    //the same extras in any order are the same booking, so a replay with the same key matches
+    private List<UUID> normalizedExtras(List<UUID> ids) {
+        return ids == null ? List.of() : ids.stream().distinct().sorted().toList();
+    }
+
+    private String normalizedCoupon(String code) {
+        return code == null || code.isBlank() ? null : code.trim().toUpperCase(Locale.ROOT);
+    }
 }

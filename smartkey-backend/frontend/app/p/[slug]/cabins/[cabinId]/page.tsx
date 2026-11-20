@@ -4,8 +4,8 @@ import { CabinBooking } from "@/components/public/CabinBooking";
 import { CabinGallery } from "@/components/public/CabinGallery";
 import { FacilityIcon } from "@/components/public/FacilityIcon";
 import type { Metadata } from "next";
-import { getPublicCabin, getPublicProperty } from "@/lib/api/public-data";
-import type { PublicCabin, PublicProperty } from "@/lib/api/types";
+import { getPublicCabin, getPublicExtras, getPublicProperty } from "@/lib/api/public-data";
+import type { PublicCabin, PublicExtra, PublicProperty } from "@/lib/api/types";
 import { getTranslator } from "@/lib/i18n/server";
 import { metaDescription } from "@/lib/seo";
 
@@ -35,10 +35,12 @@ export default async function CabinPage({ params, searchParams }: {
   const { t } = await getTranslator();
   let cabin: PublicCabin;
   let property: PublicProperty;
+  let extras: PublicExtra[];
   try {
-    [cabin, property] = await Promise.all([
+    [cabin, property, extras] = await Promise.all([
       getPublicCabin(slug, cabinId),
       getPublicProperty(slug),
+      getPublicExtras(cabinId),
     ]);
   } catch {
     notFound();
@@ -54,7 +56,7 @@ export default async function CabinPage({ params, searchParams }: {
           <a className="mt-2 inline-flex font-bold text-emerald-900 underline underline-offset-4" target="_blank" rel="noreferrer"
             href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(cabin.location)}`}>{t("property.openMap")}</a></section>
       </div>
-      <div><CabinBooking property={property} cabin={cabin} initialCheckIn={query.checkIn ?? ""} initialCheckOut={query.checkOut ?? ""} initialGuests={Number(query.guests ?? 2)} /></div>
+      <div><CabinBooking property={property} cabin={cabin} extras={extras} initialCheckIn={query.checkIn ?? ""} initialCheckOut={query.checkOut ?? ""} initialGuests={Number(query.guests ?? 2)} /></div>
     </div>
   </main>;
 }

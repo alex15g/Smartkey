@@ -58,12 +58,38 @@ public class PriceCalculator {
         if (gapDiscount.compareTo(best) != 0 || longStay.signum() > 0 || lastMinute.signum() > 0) {
             gapDiscount = money(BigDecimal.ZERO);
         }
+        //the coupon only reduces the accommodation that is left after the automatic discount
+        BigDecimal afterDiscount = accommodation.subtract(best);
+        BigDecimal couponDiscount = couponDiscount(context.coupon(), afterDiscount);
         BigDecimal extraGuests = extraGuestsCost(policy, guests, nights);
         BigDecimal cleaning = money(policy.cleaningFee());
-        BigDecimal total = accommodation.subtract(best).add(extraGuests).add(cleaning);
+        List<ExtraLine> extraLines = context.extras().stream().map(extra -> extraLine(extra, nights)).toList();
+        BigDecimal extrasTotal = extraLines.stream().map(ExtraLine::lineTotal)
+                .reduce(money(BigDecimal.ZERO), BigDecimal::add);
+        BigDecimal total = afterDiscount.subtract(couponDiscount).add(extraGuests).add(cleaning).add(extrasTotal);
 
+        CouponTerms coupon = context.coupon();
         return new PriceQuote(policy.currency(), nights, nightly, money(accommodation), longStay, lastMinute,
-                gapDiscount, extraGuests, cleaning, money(total));
+                gapDiscount, couponDiscount, extraGuests, cleaning, extraLines, extrasTotal,
+                coupon == null ? null : coupon.id(), coupon == null ? null : coupon.code(), money(total));
+    }
+
+    //a fixed coupon never takes more than the accommodation that is left
+    private BigDecimal couponDiscount(CouponTerms coupon, BigDecimal accommodation) {
+        if (coupon == null) {
+            return money(BigDecimal.ZERO);
+        }
+        BigDecimal discount = coupon.type() == CouponType.PERCENT
+                ? percentOf(accommodation, coupon.value())
+                : money(coupon.value());
+        return discount.min(accommodation).max(money(BigDecimal.ZERO));
+    }
+
+    private ExtraLine extraLine(ExtraOption extra, int nights) {
+        int units = extra.mode() == ExtraMode.PER_NIGHT ? nights : 1;
+        BigDecimal unitPrice = money(extra.price());
+        return new ExtraLine(extra.id(), extra.name(), extra.mode(), unitPrice, units,
+                money(unitPrice.multiply(BigDecimal.valueOf(units))));
     }
 
     //a stay that fills a short gap between two others, the gap rule must be configured

@@ -49,8 +49,11 @@ export function searchCabins(slug: string, checkIn: string, checkOut: string, gu
   return request<PublicCabin[]>(`/public/properties/${encodeURIComponent(slug)}/search?${query}`);
 }
 
-export function getQuote(cabinId: string, checkIn: string, checkOut: string, guests: number) {
+export function getQuote(cabinId: string, checkIn: string, checkOut: string, guests: number,
+  options: { extraIds?: string[]; coupon?: string } = {}) {
   const query = new URLSearchParams({ checkIn, checkOut, guests: String(guests) });
+  if (options.extraIds?.length) query.set("extras", options.extraIds.join(","));
+  if (options.coupon?.trim()) query.set("coupon", options.coupon.trim());
   return request<PriceQuote>(`/public/cabins/${encodeURIComponent(cabinId)}/quote?${query}`);
 }
 
