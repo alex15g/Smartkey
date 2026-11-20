@@ -3,20 +3,13 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { ownerDownload } from "../../lib/owner-api";
 import { paymentStatusLabel } from "../../lib/payment-status";
+import { StatusBadge } from "../ui/StatusBadge";
 import type { OwnerCalendarReservation } from "../../lib/use-owner-calendar-data";
 
 type Request = <T,>(path: string, init?: RequestInit) => Promise<T>;
 type PaymentRow = { amount: number; method: string; receivedAt: string };
 type RefundRow = { amount: number; method: string; refundedAt: string };
 type Summary = { netPaid: number; refundedTotal: number; cancellationPenaltyAmount: number | null; suggestedRefund: number | null };
-
-const statusStyles: Record<string, string> = {
-  NOT_RECORDED: "bg-stone-100 text-stone-700",
-  PENDING: "bg-stone-100 text-stone-700",
-  PARTIAL: "bg-amber-100 text-amber-900",
-  DEPOSIT_PAID: "bg-sky-100 text-sky-900",
-  PAID: "bg-emerald-100 text-emerald-800",
-};
 
 //the datetime-local input needs the local time without seconds
 export function toLocalInput(iso?: string | null) {
@@ -109,8 +102,8 @@ export function PaymentPanel({ reservation, request, onChanged }: { reservation:
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <strong>{reservation.guestName}</strong>
       <span className="text-sm text-stone-500">{reservation.cabinName}</span>
-      <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${statusStyles[reservation.paymentStatus] ?? statusStyles.NOT_RECORDED}`}>{paymentStatusLabel(reservation.paymentStatus)}</span>
-      {reservation.paymentOverdue && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800">Plată restantă</span>}
+      <StatusBadge kind="payment" status={reservation.paymentStatus} label={paymentStatusLabel(reservation.paymentStatus)} />
+      {reservation.paymentOverdue && <span className="badge badge-danger">Plată restantă</span>}
       {reservation.depositOverdue && <span className="text-xs text-red-800">Avans restant</span>}
       {reservation.balanceOverdue && <span className="text-xs text-red-800">Sold restant</span>}
     </div>

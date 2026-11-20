@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { StatusBadge } from "../ui/StatusBadge";
 
 type Request = <T,>(path: string, init?: RequestInit) => Promise<T>;
 type DepositReservation = { id: string; cabinName?: string; guestName: string; checkIn: string; status: string };
@@ -74,8 +75,8 @@ export function SecurityDepositPanel({ reservations, request }: { reservations: 
       {deposits.length === 0 && <p className="notice mt-3">Nu există garanții.</p>}
       {deposits.map((deposit) => <div key={deposit.id} className="mt-3 rounded-xl border border-stone-200 p-4">
         <strong>{deposit.cabinName} · {deposit.guestName} · {deposit.amount.toFixed(2)} {deposit.currency}</strong>
-        <p className="text-sm text-stone-600">{statusLabels[deposit.status] ?? deposit.status}
-          {deposit.withheldAmount > 0 && ` · reținut ${deposit.withheldAmount.toFixed(2)} ${deposit.currency}`}</p>
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-stone-600"><StatusBadge kind="deposit" status={deposit.status} label={statusLabels[deposit.status]} />
+          {deposit.withheldAmount > 0 && <span>{`reținut ${deposit.withheldAmount.toFixed(2)} ${deposit.currency}`}</span>}</p>
         {deposit.ownerNote && <p className="text-sm text-stone-600">{deposit.ownerNote}</p>}
         {deposit.status === "PENDING" && <div className="mt-2 flex gap-3 text-sm">
           <button type="button" className="underline" onClick={() => void send(`security-deposits/${deposit.id}/collect`, { method: "POST" }, "Garanția nu a putut fi marcată ca încasată.")}>Marchează încasată</button>

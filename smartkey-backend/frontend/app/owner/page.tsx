@@ -3,6 +3,8 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../../lib/auth";
+import { SkeletonGroup } from "../../components/ui/Skeleton";
+import { useToast } from "../../components/ui/Toast";
 import { calendarRangeQuery } from "../../lib/calendar-dates";
 import { ownerFetch } from "../../lib/owner-api";
 import { useOwnerCalendarData } from "../../lib/use-owner-calendar-data";
@@ -55,8 +57,10 @@ export default function OwnerPage() {
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(nextMonth);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const { notify } = useToast();
+  //messages go to the toast area, an empty message only meant clearing the old banner
+  const setError = useCallback((message: string) => { if (message) notify(message, "danger"); }, [notify]);
+  const setNotice = useCallback((message: string) => { if (message) notify(message, "ok"); }, [notify]);
 
   const request = useCallback(<T,>(path: string, init?: RequestInit) => ownerFetch<T>(path, auth.accessToken, init), [auth.accessToken]);
   const { reservations, icalEvents: calendarIcalEvents, refresh: refreshReservations } = useOwnerCalendarData({
@@ -80,7 +84,7 @@ export default function OwnerPage() {
 
   const load = useCallback(async () => {
     if (!auth.accessToken) return;
-    setLoading(true); setError("");
+    setLoading(true);
     try {
       const [ownedCabins, profile, keyBoxes, messageTemplates, messageRows] = await Promise.all([
         request<Cabin[]>("cabins"), request<Property>("properties/me/public-profile"), request<Box[]>("key-boxes"),
@@ -91,7 +95,7 @@ export default function OwnerPage() {
       await Promise.all([refreshOverview(), loadStayRequests()]);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Datele nu au putut fi încărcate."); }
     finally { setLoading(false); }
-  }, [auth.accessToken, loadStayRequests, refreshOverview, request]);
+  }, [auth.accessToken, loadStayRequests, refreshOverview, request, setError]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -105,7 +109,7 @@ export default function OwnerPage() {
     if (!auth.accessToken || !cabins.length) return;
     const timer = window.setTimeout(() => { void refreshReservations().catch((e) => setError(e.message)); }, 0);
     return () => window.clearTimeout(timer);
-  }, [auth.accessToken, cabins, from, refreshReservations, to]);
+  }, [auth.accessToken, cabins, from, refreshReservations, setError, to]);
   useEffect(() => {
     if (!auth.accessToken || !selectedCabin) return;
     void Promise.all([
@@ -117,15 +121,15 @@ export default function OwnerPage() {
       if (rates) setPricing(Object.fromEntries(Object.entries(rates).map(([key, value]) => [key, String(value ?? "")])));
       setSeasons(seasonRows);
     }).catch((e) => setError(e.message));
-  }, [auth.accessToken, request, selectedCabin]);
+  }, [auth.accessToken, request, selectedCabin, setError]);
   useEffect(() => {
     if (!auth.accessToken || !["incidents", "contacts", "maintenance", "recurring"].includes(section)) return;
     const timer = window.setTimeout(() => { void loadContacts().catch((e) => setError(e.message)); }, 0);
     return () => window.clearTimeout(timer);
-  }, [auth.accessToken, loadContacts, section]);
+  }, [auth.accessToken, loadContacts, section, setError]);
 
   async function act(event: FormEvent<HTMLFormElement>, path: string, method: string, read: (data: FormData) => unknown) {
-    event.preventDefault(); setError(""); setNotice("");
+    event.preventDefault();
     try {
       const data = new FormData(event.currentTarget);
       await request(path, { method, body: JSON.stringify(read(data)) });
@@ -134,7 +138,6 @@ export default function OwnerPage() {
   }
 
   async function run<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T | undefined> {
-    setError(""); setNotice("");
     try { const result = await request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }); setNotice("Operațiunea a fost finalizată."); return result; }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Operațiunea nu a reușit."); return undefined; }
   }
@@ -149,7 +152,7 @@ export default function OwnerPage() {
     setProperty(saved);
   }
 
-  if (!auth.ready || !auth.accessToken) return <main className="container py-16">Se verifică sesiunea…</main>;
+  if (!auth.ready || !auth.accessToken) return <main className="container py-16"><SkeletonGroup rows={4} className="max-w-2xl" /></main>;
   const ctx: OwnerContext = {
     accessToken: auth.accessToken, request, cabins, property, selectedCabin, from, to, setFrom, setTo, setError, setNotice,
     run, act, selectedRangeQuery, load, refreshReservations, refreshOverview,
@@ -157,16 +160,13 @@ export default function OwnerPage() {
 
   return <main className="owner-shell">
     <div className="flex flex-wrap items-end justify-between gap-4">
-      <div><p className="eyebrow">Spațiu proprietar</p><h1 className="mt-1 text-3xl font-bold text-emerald-950">{property?.name ?? "Portal SmartKey"}</h1><p className="mt-1 text-sm text-stone-600">Administrare rezervări, proprietate și operațiuni.</p></div>
+      <div><h1 className="font-display text-3xl font-semibold text-emerald-950">{property?.name ?? "Portal SmartKey"}</h1><p className="mt-1 text-sm text-stone-600">Administrare rezervări, proprietate și operațiuni.</p></div>
       <div className="flex items-center gap-3"><a className="button button-secondary" href={property?.slug ? `/p/${property.slug}` : "/"} target="_blank" rel="noreferrer">Previzualizare publică</a><button className="button button-secondary" onClick={async () => { await auth.signOut(); router.replace("/login"); }}>Deconectare</button></div>
     </div>
     <div className="owner-layout mt-6">
       <OwnerSidebar active={section} onSelect={setSection} />
-      <div className="min-w-0">
-        {error && <div role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</div>}
-        {notice && <div role="status" className="mt-4 notice text-sm">{notice}</div>}
-        {loading && <p className="py-4 text-sm text-stone-500">Se încarcă datele…</p>}
-
+      <div className="min-w-0" aria-busy={loading}>
+        {loading && !property && <SkeletonGroup rows={5} className="mt-6" />}
         {section === "overview" && <OverviewSection dashboard={dashboard} property={property} cabins={cabins} pricing={pricing} setSection={setSection} />}
         {section === "reservations" && <ReservationsSection ctx={ctx} reservations={reservations} calendarIcalEvents={calendarIcalEvents} boxes={boxes} messages={messages} stayRequests={stayRequests} loadStayRequests={loadStayRequests} />}
         {section === "availability-check" && <AvailabilityCheckSection ctx={ctx} />}

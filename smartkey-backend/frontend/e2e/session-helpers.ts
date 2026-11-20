@@ -13,7 +13,8 @@ export async function signInAsOwner(page: Page) {
   const loginResponse = page.waitForResponse((response) => response.url().endsWith("/api/auth/login"));
   await page.getByRole("button", { name: "Autentificare" }).click();
   const response = await loginResponse;
-  await expect(page).toHaveURL(/\/owner$/);
+  //the first visit compiles the owner page in the dev server, which can take longer than the default 5 seconds
+  await expect(page).toHaveURL(/\/owner$/, { timeout: 30_000 });
   await expect(page.getByRole("heading", { name: "Pensiunea Codru" })).toBeVisible();
   return response;
 }

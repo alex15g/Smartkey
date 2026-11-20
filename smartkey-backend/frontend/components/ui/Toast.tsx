@@ -24,7 +24,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     if (!message) return;
     lastId.current += 1;
     const id = lastId.current;
-    setItems((current) => [...current.slice(-(MAX_VISIBLE - 1)), { id, message, tone }]);
+    //the same message is shown once, several failing requests would otherwise pile up identical toasts
+    setItems((current) => current.some((item) => item.message === message && item.tone === tone)
+      ? current : [...current.slice(-(MAX_VISIBLE - 1)), { id, message, tone }]);
   }, []);
   const dismiss = useCallback((id: number) => setItems((current) => current.filter((item) => item.id !== id)), []);
   const api = useMemo(() => ({ notify }), [notify]);

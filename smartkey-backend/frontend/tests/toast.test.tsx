@@ -58,6 +58,12 @@ describe("Toast", () => {
     expect(toasts[3]).toHaveTextContent("e");
   });
 
+  it("shows an identical message only once", () => {
+    render(<ToastProvider><Trigger message="not found" tone="danger" /></ToastProvider>);
+    for (let index = 0; index < 4; index += 1) fireEvent.click(screen.getByText("show not found"));
+    expect(screen.getAllByTestId("toast")).toHaveLength(1);
+  });
+
   it("does nothing without a provider", () => {
     render(<Trigger message="lost" />);
     fireEvent.click(screen.getByText("show lost"));

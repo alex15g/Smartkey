@@ -29,6 +29,8 @@ export function firmwareLabel(version?: string | null) {
   return clean ? `Firmware: ${clean}` : "Firmware: necunoscut";
 }
 
+import { StatusBadge } from "../ui/StatusBadge";
+
 export function SlotStateLine({ slotNumber, cabinName, keyState, doorState }: {
   slotNumber: number; cabinName?: string | null; keyState?: string | null; doorState?: string | null;
 }) {
@@ -46,7 +48,7 @@ export function ReservationDeviceState({ online, firmwareVersion, keyState, door
     <div className="sm:col-span-2" data-testid="reservation-device-state">
       <h3 className="font-bold">Cheie și ușă</h3>
       <p className="mt-1">
-        {keyStateLabel(keyState)} · {doorStateLabel(doorState)} · {online ? "Cutie online" : "Cutie offline"} · {firmwareLabel(firmwareVersion)}
+        {keyStateLabel(keyState)} · {doorStateLabel(doorState)} · <StatusBadge kind="device" status={online ? "ONLINE" : "OFFLINE"} label={online ? "Cutie online" : "Cutie offline"} /> · {firmwareLabel(firmwareVersion)}
       </p>
     </div>
   );

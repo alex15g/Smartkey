@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { StatusBadge } from "../ui/StatusBadge";
 import { incidentStatuses } from "./IncidentsPanel";
 
 type Request = <T,>(path: string, init?: RequestInit) => Promise<T>;
@@ -48,7 +49,7 @@ export function StaffIncidentForm({ cabins, request }: { cabins: { id: string; n
     {error && <p role="alert" className="error mt-3">{error}</p>}
     {incidents.map((incident) => <div key={incident.id} className="mt-3 rounded-lg bg-stone-50 p-3 text-sm">
       <strong>{incident.cabinName} · {incident.title}</strong>
-      <p className="text-stone-600">{statusLabel(incident.status)} · {new Date(incident.createdAt).toLocaleString("ro-RO")}</p>
+      <p className="mt-1 flex flex-wrap items-center gap-2 text-stone-600"><StatusBadge kind="maintenance" status={incident.status} label={statusLabel(incident.status)} /><span>{new Date(incident.createdAt).toLocaleString("ro-RO")}</span></p>
     </div>)}
   </section>;
 }

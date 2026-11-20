@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { OwnerField } from "./OwnerField";
+import { StatusBadge } from "../ui/StatusBadge";
 import { SlotStateLine, firmwareLabel, modeLabel } from "./DeviceStateBadges";
 
 export type KeyBoxSlot = { slotNumber: number; cabinId?: string | null; keyState?: string | null; doorState?: string | null };
@@ -87,7 +88,7 @@ function KeyBoxCard({ box, boxes, cabins, freeCabins, request, issued, onIssued,
 }) {
   const [expanded, setExpanded] = useState(issued !== null);
   return <details open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)} className="mt-3 rounded-xl border border-stone-200 p-4">
-    <summary className="cursor-pointer font-bold">{box.name} · {box.online ? "Online" : "Offline"} · {modeLabel(box.mode)}</summary>
+    <summary className="cursor-pointer font-bold">{box.name} <span className="ml-2 inline-flex flex-wrap items-center gap-2 font-normal"><StatusBadge kind="device" status={box.online ? "ONLINE" : "OFFLINE"} /><StatusBadge kind="device" status={box.mode} label={modeLabel(box.mode)} /></span></summary>
     <p className="mt-2 text-sm text-stone-500">Device ID: {box.deviceId} · Ultima comunicare: {box.lastSeenAt ? new Date(box.lastSeenAt).toLocaleString("ro-RO") : "necunoscută"} · {firmwareLabel(box.firmwareVersion)}</p>
     <div className="mt-2 text-sm">Sloturi asociate:{box.slots.length === 0 ? " —" : <ul className="mt-1 grid gap-1">{box.slots.map((slot) => <SlotStateLine key={slot.slotNumber} slotNumber={slot.slotNumber} cabinName={slot.cabinId ? (cabins.find((c) => c.id === slot.cabinId)?.name ?? "cabana") : null} keyState={slot.keyState} doorState={slot.doorState} />)}</ul>}</div>
     <RemoteUnlockSection box={box} cabins={cabins} request={request} />

@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { StatusBadge } from "../ui/StatusBadge";
 import type { TradeContact } from "./TradeContactsPanel";
 
 type Request = <T,>(path: string, init?: RequestInit) => Promise<T>;
@@ -68,7 +69,7 @@ export function IncidentsPanel({ cabins, contacts, request }: {
       {incidents.map((incident) => <form key={incident.id} className="mt-3 grid gap-3 rounded-xl border border-stone-200 p-4 sm:grid-cols-[1fr_auto_auto_auto]"
         onSubmit={(event) => void update(event, incident)}>
         <div>
-          <strong>{incident.cabinName} · {incident.title}</strong>
+          <strong>{incident.cabinName} · {incident.title}</strong> <StatusBadge kind="maintenance" status={incident.status} />
           <p className="text-sm text-stone-600">{incident.reporterRole === "STAFF" ? "Raportat de personal" : "Raportat de proprietar"} · {new Date(incident.createdAt).toLocaleString("ro-RO")}</p>
           {incident.description && <p className="text-sm text-stone-600">{incident.description}</p>}
         </div>

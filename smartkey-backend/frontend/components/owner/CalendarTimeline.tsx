@@ -1,5 +1,6 @@
 "use client";
 
+import { statusLabel } from "../../lib/status";
 import { addCalendarDays, calendarRangeInstants, formatCalendarDate, formatInstantInTimezone } from "../../lib/calendar-dates";
 import { CalendarCabin, OwnerCalendarReservation, OwnerIcalEvent } from "../../lib/use-owner-calendar-data";
 
@@ -22,6 +23,7 @@ export function CalendarTimeline({ cabins, reservations, icalEvents, from, timez
       <span className="rounded bg-emerald-800 px-2 py-1 text-white">Rezervare online</span>
       <span className="rounded bg-sky-700 px-2 py-1 text-white">Rezervare manuală</span>
       <span className="rounded bg-violet-700 px-2 py-1 text-white">Eveniment iCal</span>
+      <span className="rounded bg-amber-200 px-2 py-1 text-amber-950">În așteptare</span>
     </div>
     <table className="w-full min-w-[980px] border-collapse text-center text-xs">
       <thead><tr><th className="sticky left-0 bg-white p-2 text-left">Cabană</th>
@@ -48,7 +50,7 @@ export function CalendarTimeline({ cabins, reservations, icalEvents, from, timez
                 const tone = reservation.status === "PENDING" ? "bg-amber-200 text-amber-950"
                   : reservation.source === "AIRBNB_ICAL" ? "bg-violet-700 text-white"
                     : reservation.source === "MANUAL" ? "bg-sky-700 text-white" : "bg-emerald-800 text-white";
-                return <span key={reservation.id} title={`${reservation.guestName} · ${reservation.status} · ${reservation.source}`}
+                return <span key={reservation.id} title={`${reservation.guestName} · ${statusLabel(reservation.status)} · ${reservation.source}`}
                   className={`truncate rounded-md px-1 py-2 ${tone}`}>
                   {mode === "month" ? reservation.guestName.slice(0, 8) : reservation.guestName}
                 </span>;

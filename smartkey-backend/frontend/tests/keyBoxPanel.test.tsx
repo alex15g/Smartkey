@@ -66,7 +66,9 @@ describe("key box panel", () => {
 
     await waitFor(() => expect(calls("POST key-boxes")).toHaveLength(1));
     expect(JSON.parse(String(calls("POST key-boxes")[0][1]?.body))).toEqual({ deviceId: "box-1", name: "Cutia principală" });
-    expect(await screen.findByText(/Cutia principală · Online/)).toBeInTheDocument();
+    const summary = (await screen.findByText(/Cutia principală/, { selector: "summary" }));
+    expect(summary).toHaveTextContent("Online");
+    expect(summary.querySelector(".badge-ok")).not.toBeNull();
     expect(screen.queryByTestId("mqtt-password")).not.toBeInTheDocument();
   });
 
