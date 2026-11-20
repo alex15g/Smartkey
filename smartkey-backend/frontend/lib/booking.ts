@@ -4,6 +4,16 @@ export function validSearchDates(checkIn: string, checkOut: string, guests: numb
   return Boolean(checkIn && checkOut && checkOut > checkIn && Number.isInteger(guests) && guests > 0);
 }
 
+export function money(value: number, currency: string, locale: Locale = DEFAULT_LOCALE): string {
+  return new Intl.NumberFormat(intlLocale(locale), { style: "currency", currency }).format(value);
+}
+
+//whole nights between two calendar dates, 0 when the range is not usable yet
+export function nightsBetween(checkIn: string, checkOut: string): number {
+  if (!checkIn || !checkOut || checkOut <= checkIn) return 0;
+  return Math.round((Date.parse(`${checkOut}T00:00:00Z`) - Date.parse(`${checkIn}T00:00:00Z`)) / 86_400_000);
+}
+
 export function localDateTimeToIso(date: string, time: string, timeZone: string): string {
   const [year, month, day] = date.split("-").map(Number);
   const [hour, minute] = time.split(":").map(Number);

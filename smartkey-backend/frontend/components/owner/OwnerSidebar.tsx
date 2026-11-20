@@ -15,9 +15,10 @@ function activeTitle(id: OwnerSectionId, t: Translate) {
 }
 
 //onNavigated runs after a section is chosen from the mobile drawer, the page uses it to move to the new content
-type Props = { active: OwnerSectionId; onSelect: (section: OwnerSectionId) => void; onNavigated?: () => void };
+//pendingCount marks the reservations item when requests wait for a decision
+type Props = { active: OwnerSectionId; onSelect: (section: OwnerSectionId) => void; onNavigated?: () => void; pendingCount?: number };
 
-export function OwnerSidebar({ active, onSelect, onNavigated }: Props) {
+export function OwnerSidebar({ active, onSelect, onNavigated, pendingCount = 0 }: Props) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -60,7 +61,13 @@ export function OwnerSidebar({ active, onSelect, onNavigated }: Props) {
         <ul>{group.items.map(([id, titleKey]) => <li key={id}>
           <button type="button" aria-current={active === id ? "page" : undefined}
             className={`owner-sidebar-item${active === id ? " owner-sidebar-item-active" : ""}`}
-            onClick={() => choose(id)}>{t(titleKey)}</button>
+            onClick={() => choose(id)}>
+            <span>{t(titleKey)}</span>
+            {id === "reservations" && pendingCount > 0 && <>
+              <span className="owner-sidebar-count" aria-hidden="true">{pendingCount}</span>
+              <span className="sr-only">{t("owner.nav.pending", { count: pendingCount })}</span>
+            </>}
+          </button>
         </li>)}</ul>
       </div>)}
     </nav>

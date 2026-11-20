@@ -8,7 +8,7 @@ import { GuestStayTimeRequests } from "@/components/public/GuestStayTimeRequests
 import { serverGet } from "@/lib/api/client";
 import { formatStayDate } from "@/lib/booking";
 import type { GuestReservation } from "@/lib/api/types";
-import { hasMessage } from "@/lib/i18n";
+import { hasMessage, type MessageKey } from "@/lib/i18n";
 import { getTranslator } from "@/lib/i18n/server";
 import { paymentStatusLabel } from "@/lib/payment-status";
 
@@ -17,6 +17,19 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getTranslator();
   return { title: t("meta.guest.title"), robots: { index: false, follow: false } };
+}
+
+//the steps answer "what do I do now", derived from the status the api reports
+function nextSteps(reservation: GuestReservation): MessageKey[] {
+  if (reservation.status === "PENDING") return ["guest.next.confirm"];
+  if (reservation.status === "CONFIRMED") {
+    const steps: MessageKey[] = [];
+    if (reservation.checkInAllowed || reservation.onlineCheckIn) steps.push("guest.next.checkIn");
+    return [...steps, "guest.next.codes", "guest.next.arrive"];
+  }
+  if (["CHECKED_IN", "OVERDUE"].includes(reservation.status)) return ["guest.next.stay"];
+  if (reservation.status === "CHECKED_OUT") return ["guest.next.done"];
+  return ["guest.next.closed"];
 }
 
 export default async function GuestReservationPage({ params }: { params: Promise<{ token: string }> }) {
@@ -32,24 +45,74 @@ export default async function GuestReservationPage({ params }: { params: Promise
   //a payment method the dictionary does not know is shown as the api sends it
   const methodKey = `pay.${reservation.paymentMethod}`;
   const paymentMethodText = !reservation.paymentMethod ? t("guest.unselected") : hasMessage(methodKey) ? t(methodKey) : reservation.paymentMethod;
+  const houseGuide = reservation.houseGuide ?? [];
+  const stayRequests = reservation.stayTimeRequests ?? [];
+  const showCheckIn = reservation.checkInAllowed || Boolean(reservation.onlineCheckIn);
+  const showStayRequests = reservation.earlyCheckInRequestAllowed || reservation.lateCheckOutRequestAllowed || stayRequests.length > 0;
+  const showArrival = Boolean(reservation.arrivalInstructions) && reservation.status === "CONFIRMED";
+  const showCancel = reservation.cancellationAllowed || Boolean(reservation.cancellationPolicy);
+
   return <main className="container max-w-3xl py-10 md:py-16">
     <h1 className="font-display text-3xl font-semibold text-emerald-950">{t("guest.welcome", { name: reservation.guestName })}</h1>
-    <section className="card mt-7 p-6 md:p-8"><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="font-display text-2xl font-semibold">{reservation.cabinName}</h2><p className="mt-1 text-stone-600">{reservation.propertyName} · {reservation.location}</p></div><StatusBadge kind="reservation" status={reservation.status} label={hasMessage(statusKey) ? t(statusKey) : undefined} /></div>
+
+    <section className="card mt-7 p-6 md:p-8">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div><h2 className="font-display text-2xl font-semibold">{reservation.cabinName}</h2>
+          <p className="mt-1 text-stone-600">{reservation.propertyName} · {reservation.location}</p></div>
+        <StatusBadge kind="reservation" status={reservation.status} label={hasMessage(statusKey) ? t(statusKey) : undefined} />
+      </div>
       <dl className="mt-7 grid gap-5 sm:grid-cols-2">
         <div><dt className="text-sm text-stone-500">{t("guest.arrival")}</dt><dd className="mt-1 font-bold">{formatStayDate(reservation.checkIn, reservation.timezone, locale)}</dd><dd className="text-sm text-stone-600">{t("guest.from", { time: reservation.standardCheckInTime })}</dd></div>
         <div><dt className="text-sm text-stone-500">{t("guest.departure")}</dt><dd className="mt-1 font-bold">{formatStayDate(reservation.checkOut, reservation.timezone, locale)}</dd></div>
         <div><dt className="text-sm text-stone-500">{t("guest.guests")}</dt><dd className="mt-1 font-bold">{reservation.guestCount}</dd></div>
         <div><dt className="text-sm text-stone-500">{t("guest.payment")}</dt><dd className="mt-1 font-bold">{paymentMethodText}</dd><dd className="mt-2"><StatusBadge kind="payment" status={reservation.paymentStatus} label={paymentStatusLabel(reservation.paymentStatus, locale)} /></dd></div>
       </dl>
-      {reservation.paymentInstructions && <div className="notice mt-6"><h3 className="font-bold">{t("guest.payInstructions")}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6">{reservation.paymentInstructions}</p><p className="mt-2 text-xs text-stone-600">{t("guest.payNote")}</p></div>}
-      {reservation.arrivalInstructions && reservation.status === "CONFIRMED" && <div className="mt-6"><h3 className="font-bold">{t("guest.arrivalInstructions")}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{reservation.arrivalInstructions}</p><p className="mt-2 text-xs text-stone-500">{t("guest.codesNote")}</p></div>}
-      <GuestCheckInForm token={token} allowed={reservation.checkInAllowed} houseRules={reservation.houseRules} checkIn={reservation.onlineCheckIn} />
-      <GuestHouseGuide sections={reservation.houseGuide ?? []} />
-      {reservation.cancellationPolicy && <div className="mt-6 border-t border-stone-200 pt-5"><h3 className="font-bold">{t("guest.cancelPolicy")} {reservation.cancellationPolicyVersion ? `· ${reservation.cancellationPolicyVersion}` : ""}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{reservation.cancellationPolicy}</p></div>}
-      <GuestStayTimeRequests token={token} timezone={reservation.timezone} earlyAllowed={reservation.earlyCheckInRequestAllowed}
-        lateAllowed={reservation.lateCheckOutRequestAllowed} requests={reservation.stayTimeRequests ?? []} />
-      <GuestReservationActions token={token} allowed={reservation.cancellationAllowed} />
     </section>
-    <p className="mt-5 text-center text-xs text-stone-500">{t("guest.footer")}</p>
+
+    <section className="card mt-5 p-6 md:p-8">
+      <h2 className="font-display text-xl font-semibold text-emerald-950">{t("guest.next.title")}</h2>
+      <ol className="mt-4 grid gap-3 text-sm leading-6">
+        {nextSteps(reservation).map((step, index) => <li key={step} className="flex gap-3">
+          <span aria-hidden="true" className="next-step-number font-display font-semibold text-emerald-700">{index + 1}.</span>
+          <span>{t(step)}</span>
+        </li>)}
+      </ol>
+    </section>
+
+    {reservation.paymentInstructions && <section className="card mt-5 p-6 md:p-8">
+      <h2 className="font-display text-xl font-semibold text-emerald-950">{t("guest.payInstructions")}</h2>
+      <p className="mt-3 whitespace-pre-wrap text-sm leading-6">{reservation.paymentInstructions}</p>
+      <p className="mt-2 text-xs text-stone-600">{t("guest.payNote")}</p>
+    </section>}
+
+    {showArrival && <section className="card mt-5 p-6 md:p-8">
+      <h2 className="font-display text-xl font-semibold text-emerald-950">{t("guest.arrivalInstructions")}</h2>
+      <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-stone-700">{reservation.arrivalInstructions}</p>
+      <p className="mt-2 text-xs text-stone-500">{t("guest.codesNote")}</p>
+    </section>}
+
+    {showCheckIn && <section className="guest-section card mt-5 p-6 md:p-8">
+      <GuestCheckInForm token={token} allowed={reservation.checkInAllowed} houseRules={reservation.houseRules} checkIn={reservation.onlineCheckIn} />
+    </section>}
+
+    {houseGuide.length > 0 && <section className="guest-section card mt-5 p-6 md:p-8">
+      <GuestHouseGuide sections={houseGuide} />
+    </section>}
+
+    {showStayRequests && <section className="guest-section card mt-5 p-6 md:p-8">
+      <GuestStayTimeRequests token={token} timezone={reservation.timezone} earlyAllowed={reservation.earlyCheckInRequestAllowed}
+        lateAllowed={reservation.lateCheckOutRequestAllowed} requests={stayRequests} />
+    </section>}
+
+    {showCancel && <section className="guest-section card mt-5 p-6 md:p-8">
+      <h2 className="font-display text-xl font-semibold text-emerald-950">{t("guest.section.cancel")}</h2>
+      {reservation.cancellationPolicy && <>
+        <h3 className="mt-3 font-bold">{t("guest.cancelPolicy")} {reservation.cancellationPolicyVersion ? `· ${reservation.cancellationPolicyVersion}` : ""}</h3>
+        <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{reservation.cancellationPolicy}</p>
+      </>}
+      <GuestReservationActions token={token} allowed={reservation.cancellationAllowed} />
+    </section>}
+
+    <p className="mt-6 text-center text-xs text-stone-500">{t("guest.footer")}</p>
   </main>;
 }

@@ -1,15 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { intlLocale } from "../../lib/i18n";
+import { addCalendarDays } from "../../lib/calendar-dates";
+import { intlLocale, type MessageKey } from "../../lib/i18n";
 import { useLocale, useT } from "../../lib/i18n/context";
+import { statusLabel } from "../../lib/status";
 import { clearReservationIdempotencyKey, getReservationIdempotencyKey } from "../../lib/reservationIdempotency";
 import type { OwnerIcalEvent } from "../../lib/use-owner-calendar-data";
 import { CalendarTimeline } from "./CalendarTimeline";
 import { Field, SelectField } from "./OwnerFormParts";
 import { ReservationCard } from "./ReservationCard";
 import { StayTimeRequest, StayTimeRequestsPanel } from "./StayTimeRequestsPanel";
+import { nextMonth, today } from "./owner-shared";
 import type { Block, Box, Hold, OwnerContext, Reservation, Row } from "./owner-shared";
+
+const STATUSES = ["PENDING", "CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "OVERDUE", "CANCELLED", "REJECTED"];
+const SOURCES: [string, MessageKey][] = [
+  ["DIRECT", "owner.rs.src.DIRECT"], ["MANUAL", "owner.rs.src.MANUAL"], ["AIRBNB_ICAL", "owner.rs.src.AIRBNB_ICAL"],
+];
 
 type Props = {
   ctx: OwnerContext; reservations: Reservation[]; calendarIcalEvents: OwnerIcalEvent[]; boxes: Box[]; messages: Row[];
@@ -29,6 +37,13 @@ export function ReservationsSection({ ctx, reservations, calendarIcalEvents, box
   const [holds, setHolds] = useState<Hold[]>([]);
   const [manualRangeError, setManualRangeError] = useState("");
 
+  //the arrows move the loaded range by the width of the open view, so the data follows the calendar
+  function shiftRange(direction: number) {
+    const step = (calendarMode === "month" ? 30 : 14) * direction;
+    setFrom(addCalendarDays(from, step));
+    setTo(addCalendarDays(to, step));
+  }
+
   async function loadBlocks() {
     const query = selectedRangeQuery();
     if (query) setBlocks(await request<Block[]>(`calendar/blocks?${query}`));
@@ -45,9 +60,48 @@ export function ReservationsSection({ ctx, reservations, calendarIcalEvents, box
     && (!reservationSearch || `${reservation.guestName} ${reservation.guestEmail} ${reservation.cabinName ?? ""}`.toLocaleLowerCase().includes(reservationSearch.toLocaleLowerCase())));
 
   return <section className="mt-6 grid gap-5">
-      <div className="card grid gap-4 p-5 md:grid-cols-[1fr_1fr_auto_auto]"><div className="field"><label htmlFor="from">{t("owner.rpt.from")}</label><input id="from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div className="field"><label htmlFor="to">{t("owner.rpt.to")}</label><input id="to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div><button className="button self-end" onClick={() => void refreshReservations()}>{t("owner.rpt.update")}</button><button className="button button-secondary self-end" onClick={() => void Promise.all([loadBlocks(), loadHolds()])}>{t("owner.rs.loadBlocks")}</button></div>
+      <div className="card grid gap-4 p-5 md:grid-cols-[1fr_1fr_auto]">
+        <div className="field"><label htmlFor="from">{t("owner.rpt.from")}</label><input id="from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+        <div className="field"><label htmlFor="to">{t("owner.rpt.to")}</label><input id="to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        <div className="cal-range-nav">
+          <button type="button" className="button button-secondary cal-step" aria-label={t("owner.rs.prev")} title={t("owner.rs.prev")} onClick={() => shiftRange(-1)}>‹</button>
+          <button type="button" className="button button-secondary" onClick={() => { setFrom(today); setTo(nextMonth); }}>{t("owner.rs.today")}</button>
+          <button type="button" className="button button-secondary cal-step" aria-label={t("owner.rs.next")} title={t("owner.rs.next")} onClick={() => shiftRange(1)}>›</button>
+          <button type="button" className="button" onClick={() => void refreshReservations()}>{t("owner.rpt.update")}</button>
+          <button type="button" className="button button-secondary" onClick={() => void Promise.all([loadBlocks(), loadHolds()])}>{t("owner.rs.loadBlocks")}</button>
+        </div>
+      </div>
       {stayRequests.length > 0 && <article className="card p-5"><h2 className="text-xl font-bold">{t("owner.rc.stayRequests")}</h2><p className="mb-3 text-sm text-stone-500">{t("owner.rs.stayHint")}</p><StayTimeRequestsPanel requests={stayRequests} request={request} onChanged={async () => { await refreshReservations(); await loadStayRequests(); }} onError={setError} /></article>}
-      <article className="card p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">{t("owner.rs.calendar")}</h2><p className="text-sm text-stone-500">{t("owner.rs.calendarHint")}</p></div><div className="flex gap-2"><button className={`button ${calendarMode === "month" ? "" : "button-secondary"}`} onClick={() => setCalendarMode("month")}>{t("owner.rs.month")}</button><button className={`button ${calendarMode === "timeline" ? "" : "button-secondary"}`} onClick={() => setCalendarMode("timeline")}>{t("owner.rs.timeline")}</button></div></div><CalendarTimeline cabins={cabins} reservations={reservations} icalEvents={calendarIcalEvents} from={from} timezone={property?.timezone ?? "Europe/Bucharest"} mode={calendarMode} /><div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Field name="reservationSearch" label={t("owner.rs.search")} value={reservationSearch} onChange={setReservationSearch} /><SelectField name="reservationCabinFilter" label={t("owner.c.cabin")} value={reservationCabin} options={[["", t("owner.ex.allCabinsShort")], ...cabins.map((c) => [c.id, c.name] as [string, string])]} onChange={setReservationCabin} /><SelectField name="reservationStatusFilter" label={t("owner.c.status")} value={reservationStatus} options={[["", t("owner.rs.allStatuses")], ...["PENDING", "CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "OVERDUE", "CANCELLED", "REJECTED"].map((v) => [v, v] as [string, string])]} onChange={setReservationStatus} /><SelectField name="reservationSourceFilter" label={t("owner.rs.source")} value={reservationSource} options={[["", t("owner.rs.allSources")], ...["DIRECT", "MANUAL", "AIRBNB_ICAL"].map((v) => [v, v] as [string, string])]} onChange={setReservationSource} /></div><div className="mt-4 grid gap-3">{visibleReservations.map((reservation) => <ReservationCard key={reservation.id} row={reservation} boxes={boxes} messages={messages} stayRequests={stayRequests.filter((item) => item.reservationId === reservation.id)} request={request} onChanged={async () => { await refreshReservations(); await refreshOverview(); await loadStayRequests(); }} onError={setError} />)}{visibleReservations.length === 0 && <p className="notice">{t("owner.rs.noMatch")}</p>}</div></article>
+      <article className="card p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="text-xl font-bold">{t("owner.rs.calendar")}</h2><p className="text-sm text-stone-500">{t("owner.rs.calendarHint")}</p></div>
+          <div className="flex gap-2">
+            <button type="button" className={`button ${calendarMode === "month" ? "" : "button-secondary"}`} aria-pressed={calendarMode === "month"} onClick={() => setCalendarMode("month")}>{t("owner.rs.month")}</button>
+            <button type="button" className={`button ${calendarMode === "timeline" ? "" : "button-secondary"}`} aria-pressed={calendarMode === "timeline"} onClick={() => setCalendarMode("timeline")}>{t("owner.rs.timeline")}</button>
+          </div>
+        </div>
+        <CalendarTimeline cabins={cabins} reservations={reservations} icalEvents={calendarIcalEvents} from={from}
+          timezone={property?.timezone ?? "Europe/Bucharest"} mode={calendarMode} />
+      </article>
+
+      <article className="card p-5">
+        <h2 className="text-xl font-bold">{t("owner.rs.list")}</h2><p className="text-sm text-stone-500">{t("owner.rs.listHint")}</p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Field name="reservationSearch" label={t("owner.rs.search")} value={reservationSearch} onChange={setReservationSearch} />
+          <SelectField name="reservationCabinFilter" label={t("owner.c.cabin")} value={reservationCabin} optional
+            options={[["", t("owner.ex.allCabinsShort")], ...cabins.map((c) => [c.id, c.name] as [string, string])]} onChange={setReservationCabin} />
+          <SelectField name="reservationStatusFilter" label={t("owner.c.status")} value={reservationStatus} optional
+            options={[["", t("owner.rs.allStatuses")], ...STATUSES.map((v) => [v, statusLabel(v, locale)] as [string, string])]} onChange={setReservationStatus} />
+          <SelectField name="reservationSourceFilter" label={t("owner.rs.source")} value={reservationSource} optional
+            options={[["", t("owner.rs.allSources")], ...SOURCES.map(([v, key]) => [v, t(key)] as [string, string])]} onChange={setReservationSource} />
+        </div>
+        <div className="mt-5 grid gap-3">
+          {visibleReservations.map((reservation) => <ReservationCard key={reservation.id} row={reservation} boxes={boxes} messages={messages}
+            stayRequests={stayRequests.filter((item) => item.reservationId === reservation.id)} request={request}
+            onChanged={async () => { await refreshReservations(); await refreshOverview(); await loadStayRequests(); }} onError={setError} />)}
+          {visibleReservations.length === 0 && <p className="notice notice-empty">{t("owner.rs.noMatch")}</p>}
+        </div>
+      </article>
       <div className="grid gap-5 lg:grid-cols-2"><article className="card p-5"><h2 className="text-lg font-bold">{t("owner.rs.manual")}</h2><p className="text-sm text-stone-500">{t("owner.rs.manualHint")}</p><form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={async (event) => {
         event.preventDefault(); setError(""); setNotice(""); setManualRangeError("");
         const data = new FormData(event.currentTarget);

@@ -30,11 +30,40 @@ const property = {
 const cabin = { id: "c1", name: "Cabana", capacity: 4, photos: [], facilities: [] } as unknown as PublicCabin;
 
 describe("auth page typography", () => {
-  it("uses the display face for the title and the brand style for the link, without extra side padding", () => {
+  it("uses the display face for the title, without extra side padding", () => {
     render(<AccountPage mode="login" />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveClass("font-display");
-    expect(screen.getByRole("link", { name: "SmartKey Stays" })).toHaveClass("brand");
     expect(screen.getByRole("main").className).not.toContain("px-5");
+  });
+
+  //the page header already carries the brand, the card does not repeat it
+  it("does not repeat the brand inside the card", () => {
+    render(<AccountPage mode="login" />);
+    expect(screen.queryByRole("link", { name: "SmartKey Stays" })).toBeNull();
+    expect(document.querySelector(".auth-card")).not.toBeNull();
+  });
+
+  it("lets the owner reveal the typed password", () => {
+    render(<AccountPage mode="login" />);
+    const password = screen.getByLabelText("Parola");
+    expect(password).toHaveAttribute("type", "password");
+    //the name avoids the word of the field label, so a label lookup never catches this button
+    fireEvent.click(screen.getByRole("button", { name: "Arată caracterele" }));
+    expect(password).toHaveAttribute("type", "text");
+    fireEvent.click(screen.getByRole("button", { name: "Ascunde caracterele" }));
+    expect(password).toHaveAttribute("type", "password");
+  });
+
+  it("explains the password rules before the first keystroke when a password is being chosen", () => {
+    const { unmount } = render(<AccountPage mode="register" />);
+    const password = screen.getByLabelText("Parola");
+    expect(password).toHaveAttribute("aria-describedby", "password-hint");
+    expect(screen.getByText("Cel puțin 12 caractere, cel mult 72 de bytes în UTF-8.")).toHaveAttribute("id", "password-hint");
+    unmount();
+
+    //signing in needs no rules, the account already exists
+    render(<AccountPage mode="login" />);
+    expect(screen.getByLabelText("Parola")).not.toHaveAttribute("aria-describedby");
   });
 });
 

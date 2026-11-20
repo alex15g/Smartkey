@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { intlLocale } from "../../lib/i18n";
+import { hasMessage, intlLocale } from "../../lib/i18n";
 import { useLocale, useT } from "../../lib/i18n/context";
 import { StatusBadge } from "../ui/StatusBadge";
 import { AccessCodePanel } from "./AccessCodePanel";
@@ -15,7 +15,15 @@ import { StayTimeRequest, StayTimeRequestsPanel } from "./StayTimeRequestsPanel"
 import { Field, Rows } from "./OwnerFormParts";
 import type { Box, Reservation, Row } from "./owner-shared";
 
-export function ReservationCard({ row, boxes, messages, stayRequests, request, onChanged, onError }: { row: Reservation; boxes: Box[]; messages: Row[]; stayRequests: StayTimeRequest[]; request: <T,>(path: string, init?: RequestInit) => Promise<T>; onChanged: () => Promise<void>; onError: (message: string) => void }) {
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type Props = {
+  row: Reservation; boxes: Box[]; messages: Row[]; stayRequests: StayTimeRequest[];
+  request: <T,>(path: string, init?: RequestInit) => Promise<T>;
+  onChanged: () => Promise<void>; onError: (message: string) => void;
+};
+
+export function ReservationCard({ row, boxes, messages, stayRequests, request, onChanged, onError }: Props) {
   const t = useT();
   const locale = useLocale();
   const [rejectReason, setRejectReason] = useState("");
@@ -29,19 +37,47 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
   const [checkIn, setCheckIn] = useState(toLocalInput(row.checkIn));
   const [checkOut, setCheckOut] = useState(toLocalInput(row.checkOut));
   const [deviceEvents, setDeviceEvents] = useState<Row[]>([]);
+
   const reservationBox = boxes.find((box) => box.slots.some((slot) => slot.cabinId === row.cabinId));
   const reservationSlot = reservationBox?.slots.find((slot) => slot.cabinId === row.cabinId);
   const reservationMessages = messages.filter((message) => message.reservationId === row.id);
+  const nights = Math.max(1, Math.round((Date.parse(row.checkOut) - Date.parse(row.checkIn)) / DAY_MS));
+  const sourceKey = `owner.rs.src.${row.source}`;
+  const sourceText = row.source ? (hasMessage(sourceKey) ? t(sourceKey) : String(row.source)) : "—";
+  const canEdit = ["PENDING", "CONFIRMED"].includes(row.status);
+  const canCancel = ["CONFIRMED", "CHECKED_IN", "OVERDUE", "PENDING"].includes(row.status);
+  const hasCodes = ["CONFIRMED", "CHECKED_IN", "OVERDUE"].includes(row.status);
+  const stayDates = `${new Date(row.checkIn).toLocaleDateString(intlLocale(locale))} – ${new Date(row.checkOut).toLocaleDateString(intlLocale(locale))}`;
+
   async function post(path: string, body?: unknown) {
-    try { await request(path, { method: path.endsWith("/note") ? "PUT" : "POST", body: body === undefined ? undefined : JSON.stringify(body) }); await onChanged(); }
-    catch (e) { onError(e instanceof Error ? e.message : t("owner.failed")); }
+    try {
+      await request(path, { method: path.endsWith("/note") ? "PUT" : "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+      await onChanged();
+    } catch (e) { onError(e instanceof Error ? e.message : t("owner.failed")); }
   }
+
   //both actions cannot be undone, so the owner confirms first
   async function decide(action: "reject" | "cancel") {
     const reason = action === "reject" ? rejectReason : cancelReason;
     if (!window.confirm(t(action === "reject" ? "owner.rc.confirmReject" : "owner.rc.confirmCancel", { name: row.guestName }))) return;
     await post(`reservations/${row.id}/${action}`, { reason });
   }
+
+  async function saveStay(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      await request(`reservations/${row.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          guestName, guestEmail, guestCount: Number(guestCount),
+          checkIn: new Date(checkIn).toISOString(), checkOut: new Date(checkOut).toISOString(),
+        }),
+      });
+      setEditing(false);
+      await onChanged();
+    } catch (e) { onError(e instanceof Error ? e.message : t("owner.rc.updateFailed")); }
+  }
+
   async function loadReservationEvents() {
     if (!reservationBox) return;
     try {
@@ -50,5 +86,89 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
       setDeviceEvents(rows.filter((event) => Number(event.slotNumber) === slotNumber));
     } catch (error) { onError(error instanceof Error ? error.message : t("owner.rc.eventsFailed")); }
   }
-  return <details className="rounded-xl border border-stone-200 p-4"><summary className="cursor-pointer"><span className="font-bold">{row.guestName}</span><span className="ml-2 text-sm text-stone-500">{row.cabinName} · {new Date(row.checkIn).toLocaleDateString(intlLocale(locale))} – {new Date(row.checkOut).toLocaleDateString(intlLocale(locale))}</span><span className="ml-2"><StatusBadge kind="reservation" status={row.status} /></span></summary><div className="mt-3 grid gap-3 text-sm sm:grid-cols-2"><p>{t("owner.rc.emailLine", { email: row.guestEmail, count: row.guestCount })}</p><p className="flex flex-wrap items-center gap-2"><span>{t("owner.rc.payment")}</span><StatusBadge kind="payment" status={row.paymentStatus} /><span>· {row.totalPrice ?? t("owner.rc.noPrice")} {row.currency ?? ""}</span></p>{["PENDING", "CONFIRMED"].includes(row.status) && <div className="sm:col-span-2"><button className="text-emerald-800 underline" onClick={() => setEditing(!editing)}>{editing ? t("owner.rc.closeEdit") : t("owner.rc.edit")}</button>{editing && <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={async (event) => { event.preventDefault(); try { await request(`reservations/${row.id}`, { method: "PUT", body: JSON.stringify({ guestName, guestEmail, guestCount: Number(guestCount), checkIn: new Date(checkIn).toISOString(), checkOut: new Date(checkOut).toISOString() }) }); setEditing(false); await onChanged(); } catch (e) { onError(e instanceof Error ? e.message : t("owner.rc.updateFailed")); } }}><Field name={`guest-${row.id}`} label={t("owner.cf.name")} value={guestName} onChange={setGuestName} /><Field name={`email-${row.id}`} label={t("owner.tc.email")} type="email" value={guestEmail} onChange={setGuestEmail} /><Field name={`count-${row.id}`} label={t("owner.rc.guests")} type="number" min="1" value={guestCount} onChange={setGuestCount} /><Field name={`in-${row.id}`} label="Check-in" type="datetime-local" value={checkIn} onChange={setCheckIn} /><Field name={`out-${row.id}`} label="Check-out" type="datetime-local" value={checkOut} onChange={setCheckOut} /><button className="button sm:col-span-2">{t("owner.rc.saveChanges")}</button></form>}</div>}<div className="sm:col-span-2"><label className="field"><span>{t("owner.c.note")}</span><textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} /></label><button className="button button-secondary mt-2" onClick={() => void post(`reservations/${row.id}/note`, { note })}>{t("owner.rc.saveNote")}</button></div>{row.status === "PENDING" && <><button className="button" onClick={() => void post(`reservations/${row.id}/confirm`)}>{t("owner.rc.confirm")}</button><div className="flex items-start gap-2"><div className="field min-w-0 flex-1"><input aria-label={t("owner.rc.rejectAria")} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder={t("owner.rc.rejectPh")} /></div><button className="button button-danger" disabled={!rejectReason.trim()} onClick={() => void decide("reject")}>{t("owner.rc.reject")}</button></div></>}{["CONFIRMED", "CHECKED_IN", "OVERDUE", "PENDING"].includes(row.status) && <div className="flex items-start gap-2 sm:col-span-2"><div className="field min-w-0 flex-1"><input aria-label={t("owner.rc.cancelAria")} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder={t("owner.rc.cancelPh")} /></div><button className="button button-danger" disabled={!cancelReason.trim()} onClick={() => void decide("cancel")}>{t("owner.rc.cancel")}</button></div>}<div className="sm:col-span-2"><h3 className="font-bold">{t("owner.rc.messageLog")}</h3><Rows rows={reservationMessages as unknown as Row[]} empty={t("owner.rc.noMessages")} fields={["type", "status", "scheduledAt", "sentAt", "attempts", "lastError"]} badges={{ status: "message" }} /></div>{reservationBox && <ReservationDeviceState online={reservationBox.online} firmwareVersion={reservationBox.firmwareVersion} keyState={reservationSlot?.keyState} doorState={reservationSlot?.doorState} />}{reservationBox && <div className="sm:col-span-2"><h3 className="font-bold">{t("owner.rc.keyHistory")}</h3><button className="mt-2 text-sm text-emerald-800 underline" onClick={() => void loadReservationEvents()}>{t("owner.rc.loadEvents")}</button><Rows rows={deviceEvents} empty={t("owner.rc.noEvents")} fields={["type", "occurredAt", "slotNumber", "detail"]} /></div>}{["CONFIRMED", "CHECKED_IN", "OVERDUE"].includes(row.status) && <AccessCodePanel reservationId={row.id} status={row.status} request={request} />}{stayRequests.length > 0 && <div className="sm:col-span-2"><h3 className="font-bold">{t("owner.rc.stayRequests")}</h3><StayTimeRequestsPanel requests={stayRequests} request={request} onChanged={onChanged} onError={onError} /></div>}<div className="sm:col-span-2"><ReservationPricePanel reservation={row} request={request} onChanged={onChanged} /></div><PaymentPanel reservation={row} request={request} onChanged={onChanged} /><ReservationHistoryPanel reservationId={row.id} request={request} /><OnlineCheckInInfo reservationId={row.id} status={row.status} anonymized={row.anonymized} request={request} /><AnonymizeReservationButton reservationId={row.id} status={row.status} anonymized={row.anonymized} request={request} onChanged={onChanged} onError={onError} /></div></details>;
+
+  return <details className="rounded-xl border border-stone-200 p-4">
+    <summary className="cursor-pointer">
+      <span className="font-bold">{row.guestName}</span>
+      <span className="ml-2 text-sm text-stone-500">{row.cabinName} · {stayDates}</span>
+      <span className="ml-2"><StatusBadge kind="reservation" status={row.status} /></span>
+    </summary>
+
+    <div className="mt-4 grid gap-5 text-sm">
+      <dl className="grid gap-x-6 gap-y-3 border-b border-stone-200 pb-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div><dt className="text-stone-500">{t("owner.rc.stayAndGuests")}</dt>
+          <dd className="mt-1 font-semibold">{stayDates}</dd>
+          <dd className="text-stone-600">{t("owner.rc.nights", { count: nights })} · {t("owner.rc.emailLine", { email: row.guestEmail, count: row.guestCount })}</dd></div>
+        <div><dt className="text-stone-500">{t("owner.rc.source")}</dt><dd className="mt-1 font-semibold">{sourceText}</dd></div>
+        <div><dt className="text-stone-500">{t("owner.rc.total")}</dt>
+          <dd className="mt-1 font-semibold">{row.totalPrice ?? t("owner.rc.noPrice")} {row.totalPrice ? row.currency ?? "" : ""}</dd></div>
+        <div><dt className="text-stone-500">{t("owner.rc.payment")}</dt><dd className="mt-1"><StatusBadge kind="payment" status={row.paymentStatus} /></dd></div>
+      </dl>
+
+      {(row.status === "PENDING" || canCancel) && <section className="grid gap-3">
+        <h3 className="font-bold">{t("owner.rc.decide")}</h3>
+        {row.status === "PENDING" && <>
+          <button className="button justify-self-start" onClick={() => void post(`reservations/${row.id}/confirm`)}>{t("owner.rc.confirm")}</button>
+          <div className="flex items-start gap-2">
+            <div className="field min-w-0 flex-1"><input aria-label={t("owner.rc.rejectAria")} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder={t("owner.rc.rejectPh")} /></div>
+            <button className="button button-danger" disabled={!rejectReason.trim()} onClick={() => void decide("reject")}>{t("owner.rc.reject")}</button>
+          </div>
+        </>}
+        {canCancel && <div className="flex items-start gap-2">
+          <div className="field min-w-0 flex-1"><input aria-label={t("owner.rc.cancelAria")} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder={t("owner.rc.cancelPh")} /></div>
+          <button className="button button-danger" disabled={!cancelReason.trim()} onClick={() => void decide("cancel")}>{t("owner.rc.cancel")}</button>
+        </div>}
+      </section>}
+
+      <section className="grid gap-3 border-t border-stone-200 pt-4">
+        {canEdit && <>
+          <button className="justify-self-start text-emerald-800 underline" onClick={() => setEditing(!editing)}>{editing ? t("owner.rc.closeEdit") : t("owner.rc.edit")}</button>
+          {editing && <form className="grid gap-3 sm:grid-cols-2" onSubmit={saveStay}>
+            <Field name={`guest-${row.id}`} label={t("owner.cf.name")} value={guestName} onChange={setGuestName} />
+            <Field name={`email-${row.id}`} label={t("owner.tc.email")} type="email" value={guestEmail} onChange={setGuestEmail} />
+            <Field name={`count-${row.id}`} label={t("owner.rc.guests")} type="number" min="1" value={guestCount} onChange={setGuestCount} />
+            <Field name={`in-${row.id}`} label="Check-in" type="datetime-local" value={checkIn} onChange={setCheckIn} />
+            <Field name={`out-${row.id}`} label="Check-out" type="datetime-local" value={checkOut} onChange={setCheckOut} />
+            <button className="button sm:col-span-2">{t("owner.rc.saveChanges")}</button>
+          </form>}
+        </>}
+        <label className="field"><span>{t("owner.c.note")}</span><textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} /></label>
+        <button className="button button-secondary justify-self-start" onClick={() => void post(`reservations/${row.id}/note`, { note })}>{t("owner.rc.saveNote")}</button>
+      </section>
+
+      <section className="grid gap-3 border-t border-stone-200 pt-4">
+        <h3 className="font-bold">{t("owner.rc.money")}</h3>
+        <ReservationPricePanel reservation={row} request={request} onChanged={onChanged} />
+        <PaymentPanel reservation={row} request={request} onChanged={onChanged} />
+      </section>
+
+      {(hasCodes || reservationBox || stayRequests.length > 0) && <section className="grid gap-3 border-t border-stone-200 pt-4">
+        <h3 className="font-bold">{t("owner.rc.access")}</h3>
+        {hasCodes && <AccessCodePanel reservationId={row.id} status={row.status} request={request} />}
+        {reservationBox && <ReservationDeviceState online={reservationBox.online} firmwareVersion={reservationBox.firmwareVersion}
+          keyState={reservationSlot?.keyState} doorState={reservationSlot?.doorState} />}
+        {stayRequests.length > 0 && <div>
+          <h4 className="font-bold">{t("owner.rc.stayRequests")}</h4>
+          <StayTimeRequestsPanel requests={stayRequests} request={request} onChanged={onChanged} onError={onError} />
+        </div>}
+      </section>}
+
+      <section className="grid gap-3 border-t border-stone-200 pt-4">
+        <h3 className="font-bold">{t("owner.rc.history")}</h3>
+        <div><h4 className="font-bold">{t("owner.rc.messageLog")}</h4>
+          <Rows rows={reservationMessages as unknown as Row[]} empty={t("owner.rc.noMessages")}
+            fields={["type", "status", "scheduledAt", "sentAt", "attempts", "lastError"]} badges={{ status: "message" }} /></div>
+        {reservationBox && <div><h4 className="font-bold">{t("owner.rc.keyHistory")}</h4>
+          <button className="mt-2 text-sm text-emerald-800 underline" onClick={() => void loadReservationEvents()}>{t("owner.rc.loadEvents")}</button>
+          <Rows rows={deviceEvents} empty={t("owner.rc.noEvents")} fields={["type", "occurredAt", "slotNumber", "detail"]} /></div>}
+        <ReservationHistoryPanel reservationId={row.id} request={request} />
+        <OnlineCheckInInfo reservationId={row.id} status={row.status} anonymized={row.anonymized} request={request} />
+      </section>
+
+      <section className="border-t border-stone-200 pt-4">
+        <h3 className="font-bold">{t("owner.rc.privacy")}</h3>
+        <AnonymizeReservationButton reservationId={row.id} status={row.status} anonymized={row.anonymized} request={request} onChanged={onChanged} onError={onError} />
+      </section>
+    </div>
+  </details>;
 }

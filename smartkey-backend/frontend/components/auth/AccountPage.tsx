@@ -114,9 +114,8 @@ export function AccountPage({ mode }: { mode: Mode }) {
 
   const resetComplete = mode === "reset" && notice !== "";
 
-  return <main className="container mx-auto max-w-xl py-14">
-    <Link href="/" className="brand">SmartKey Stays</Link>
-    <section className="card mt-5 p-7 sm:p-9">
+  return <main className="container py-14">
+    <section className="card auth-card mx-auto p-7 sm:p-9">
       <h1 className="font-display text-3xl font-semibold text-emerald-950">{t(`auth.title.${mode}`)}</h1>
       <p className="mt-2 text-sm text-stone-600">{t("auth.subtitle")}</p>
 
@@ -137,11 +136,11 @@ export function AccountPage({ mode }: { mode: Mode }) {
       {mode !== "verify" && <form onSubmit={submit} className="mt-7 grid gap-5">
         {mode === "register" && <Field name="propertyName" label={t("auth.field.propertyName")} autoComplete="organization" minLength={2} maxLength={120} />}
         {["login", "register", "forgot"].includes(mode) && <Field name="email" label={t("auth.field.email")} type="email" autoComplete="email" maxLength={254} />}
-        {["login", "register", "reset"].includes(mode) && <Field name="password" label={mode === "reset" ? t("auth.field.newPassword") : t("auth.field.password")} type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} />}
+        {["login", "register", "reset"].includes(mode) && <Field name="password" label={mode === "reset" ? t("auth.field.newPassword") : t("auth.field.password")} type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} reveal hint={mode === "login" ? undefined : t("auth.pwd.rules")} />}
         {mode === "register" && password && passwordError && <p role="alert" className="error text-sm">{passwordError}</p>}
         {mode === "reset" && <>
           {!token && <p role="alert" className="error text-sm">{t("auth.reset.noToken")}</p>}
-          <Field name="confirmation" label={t("auth.field.confirmation")} type="password" autoComplete="new-password" minLength={12} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+          <Field name="confirmation" label={t("auth.field.confirmation")} type="password" autoComplete="new-password" minLength={12} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} reveal />
           {password && passwordError && <p role="alert" className="error text-sm">{passwordError}</p>}
           {confirmation && password !== confirmation && <p role="alert" className="error text-sm">{t("auth.mismatch")}</p>}
         </>}
@@ -163,11 +162,27 @@ export function AccountPage({ mode }: { mode: Mode }) {
   </main>;
 }
 
-function Field({ name, label, type = "text", autoComplete, minLength, maxLength, value, onChange }: {
+//reveal adds a control that shows the typed password, hint explains the rules before the first keystroke
+function Field({ name, label, type = "text", autoComplete, minLength, maxLength, value, onChange, hint, reveal = false }: {
   name: string; label: string; type?: string; autoComplete?: string; minLength?: number; maxLength?: number;
-  value?: string; onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  value?: string; onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void; hint?: string; reveal?: boolean;
 }) {
-  return <div className="field"><label htmlFor={name}>{label}</label><input id={name} name={name} type={type} autoComplete={autoComplete} minLength={minLength} maxLength={maxLength} value={value} onChange={onChange} required /></div>;
+  const t = useT();
+  const [shown, setShown] = useState(false);
+  const hintId = hint ? `${name}-hint` : undefined;
+  const input = <input id={name} name={name} type={reveal && shown ? "text" : type} autoComplete={autoComplete}
+    minLength={minLength} maxLength={maxLength} value={value} onChange={onChange} aria-describedby={hintId} required />;
+  return <div className="field">
+    <label htmlFor={name}>{label}</label>
+    {reveal
+      ? <div className="field-with-action">{input}
+        <button type="button" className="field-action" aria-pressed={shown}
+          aria-label={shown ? t("auth.pwd.hideAria") : t("auth.pwd.showAria")}
+          onClick={() => setShown(!shown)}>{shown ? t("auth.pwd.hide") : t("auth.pwd.show")}</button>
+      </div>
+      : input}
+    {hint && <p className="field-hint" id={hintId}>{hint}</p>}
+  </div>;
 }
 
 function passwordIssue(password: string, t: Translate) {

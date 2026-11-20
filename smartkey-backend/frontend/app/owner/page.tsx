@@ -166,13 +166,15 @@ export default function OwnerPage() {
     run, act, selectedRangeQuery, load, refreshReservations, refreshOverview,
   };
 
+  const pendingCount = Number((dashboard?.counts as Row | undefined)?.pending) || 0;
+
   return <main className="owner-shell">
-    <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="owner-header">
       <div><h1 className="font-display text-3xl font-semibold text-emerald-950">{property?.name ?? t("owner.title.fallback")}</h1><p className="mt-1 text-sm text-stone-600">{t("owner.subtitle")}</p></div>
-      <div className="flex items-center gap-3"><a className="button button-secondary" href={property?.slug ? `/p/${property.slug}` : "/"} target="_blank" rel="noreferrer">{t("owner.preview")} <span className="sr-only">{t("owner.newTab")}</span></a><button type="button" className="button button-secondary" onClick={async () => { await auth.signOut(); router.replace("/login"); }}>{t("owner.signOut")}</button></div>
+      <div className="owner-header-actions"><a className="button button-secondary" href={property?.slug ? `/p/${property.slug}` : "/"} target="_blank" rel="noreferrer">{t("owner.preview")} <span className="sr-only">{t("owner.newTab")}</span></a><button type="button" className="button button-secondary" onClick={async () => { await auth.signOut(); router.replace("/login"); }}>{t("owner.signOut")}</button></div>
     </div>
     <div className="owner-layout mt-6">
-      <OwnerSidebar active={section} onSelect={setSection} onNavigated={showContent} />
+      <OwnerSidebar active={section} onSelect={setSection} onNavigated={showContent} pendingCount={pendingCount} />
       <div id="owner-content" tabIndex={-1} className="min-w-0 outline-none" aria-busy={loading}>
         {loading && !property && <SkeletonGroup rows={5} className="mt-6" />}
         {section === "overview" && <OverviewSection dashboard={dashboard} property={property} cabins={cabins} pricing={pricing} setSection={setSection} />}

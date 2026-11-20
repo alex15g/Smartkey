@@ -12,16 +12,27 @@ export function TextField({ name, label, defaultValue = "" }: { name: string; la
   return <div className="field sm:col-span-2"><label htmlFor={name}>{label}</label><textarea id={name} name={name} rows={3} defaultValue={defaultValue} /></div>;
 }
 
-export function SelectField({ name, label, options, value, onChange }: { name: string; label: string; options: [string, string][]; value?: string; onChange?: (value: string) => void }) {
+//optional marks a select that may stay empty, like a filter: it carries its own "all" entry instead of a placeholder
+export function SelectField({ name, label, options, value, onChange, optional = false }: { name: string; label: string; options: [string, string][]; value?: string; onChange?: (value: string) => void; optional?: boolean }) {
   const t = useT();
-  return <div className="field"><label htmlFor={name}>{label}</label><select id={name} name={name} value={value} onChange={onChange ? (e) => onChange(e.target.value) : undefined} required><option value="" disabled>{t("owner.choose")}</option>{options.map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select></div>;
+  return <div className="field"><label htmlFor={name}>{label}</label>
+    <select id={name} name={name} value={value} onChange={onChange ? (e) => onChange(e.target.value) : undefined} required={!optional}>
+      {!optional && <option value="" disabled>{t("owner.choose")}</option>}
+      {options.map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+    </select></div>;
 }
 
 //badges turns the listed columns into status badges, the value is the kind of status
-export function Rows({ rows, empty, fields, badges = {} }: { rows: Row[]; empty: string; fields: string[]; badges?: Record<string, StatusKind> }) {
+//stack turns the table into labelled rows below 640px instead of scrolling it sideways
+export function Rows({ rows, empty, fields, badges = {}, stack = false }: { rows: Row[]; empty: string; fields: string[]; badges?: Record<string, StatusKind>; stack?: boolean }) {
   const locale = useLocale();
   if (!rows.length) return <p className="notice notice-empty mt-3 text-sm">{empty}</p>;
-  return <div className="mt-4 overflow-x-auto rounded-lg border border-stone-200"><table className="w-full min-w-[600px] text-left text-sm"><thead><tr>{fields.map((field) => <th key={field} className="border-b border-stone-200 px-3 py-2 font-semibold whitespace-nowrap">{columnLabel(field, locale)}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id ?? index)}>{fields.map((field) => <td key={field} className="border-b border-stone-100 px-3 py-2">{badges[field] && row[field] ? <StatusBadge kind={badges[field]} status={String(row[field])} /> : formatValue(row[field], locale)}</td>)}</tr>)}</tbody></table></div>;
+  return <div className={`mt-4 overflow-x-auto rounded-lg border border-stone-200${stack ? " owner-rows-stack" : ""}`}>
+    <table className={`w-full text-left text-sm${stack ? "" : " min-w-[600px]"}`}>
+      <thead><tr>{fields.map((field) => <th key={field} scope="col" className="border-b border-stone-200 px-3 py-2 font-semibold whitespace-nowrap">{columnLabel(field, locale)}</th>)}</tr></thead>
+      <tbody>{rows.map((row, index) => <tr key={String(row.id ?? index)}>{fields.map((field) => <td key={field} data-label={columnLabel(field, locale)} className="border-b border-stone-100 px-3 py-2">{badges[field] && row[field] ? <StatusBadge kind={badges[field]} status={String(row[field])} /> : formatValue(row[field], locale)}</td>)}</tr>)}</tbody>
+    </table>
+  </div>;
 }
 
 //column titles come from the portal dictionary, unknown fields keep their api name
