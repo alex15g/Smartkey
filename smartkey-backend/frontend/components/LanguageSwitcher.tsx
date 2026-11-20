@@ -19,7 +19,7 @@ export function LanguageSwitcher() {
   return <div role="group" aria-label={t("lang.label")} className="flex gap-1 text-sm">
     {LOCALES.map((locale) => <button key={locale} type="button" lang={locale} aria-pressed={locale === current}
       onClick={() => choose(locale)}
-      className={`rounded px-2 py-1 font-bold ${locale === current ? "bg-emerald-900 text-white" : "text-emerald-900 underline"}`}>
+      className={`min-h-9 min-w-9 rounded-lg px-2.5 py-1 font-bold ${locale === current ? "bg-emerald-900 text-white" : "text-emerald-900 hover:bg-emerald-50"}`}>
       {locale.toUpperCase()}</button>)}
   </div>;
 }

@@ -48,9 +48,9 @@ export default async function CabinPage({ params, searchParams }: {
   return <main className="container py-10 md:py-14">
     <Link className="text-sm font-bold text-emerald-900 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}`}>{t("cabin.back", { name: property.name })}</Link>
     <div className="mt-6 grid gap-10 lg:grid-cols-[1.1fr_.9fr]">
-      <div><CabinGallery name={cabin.name} photos={cabin.photos} /><p className="eyebrow mt-8">{cabin.location}</p><h1 className="mt-2 text-4xl font-bold text-emerald-950">{cabin.name}</h1><p className="mt-3 text-stone-600">{t("cabin.upTo", { count: cabin.capacity })}</p>
-        <p className="mt-5 whitespace-pre-wrap leading-7 text-stone-700">{cabin.description}</p>
-        {cabin.facilities.length > 0 && <section className="mt-8"><h2 className="text-xl font-bold">{t("cabin.facilities")}</h2><ul className="mt-3 flex flex-wrap gap-2">{cabin.facilities.map((facility) => <li key={facility} className="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm"><FacilityIcon facility={facility} />{facility}</li>)}</ul></section>}
+      <div><CabinGallery name={cabin.name} photos={cabin.photos} /><h1 className="font-display mt-8 text-4xl font-semibold leading-tight text-emerald-950">{cabin.name}</h1><p className="mt-2 text-stone-600">{cabin.location} · {t("cabin.upTo", { count: cabin.capacity })}</p>
+        <p className="mt-5 max-w-[68ch] whitespace-pre-wrap leading-7 text-stone-700">{cabin.description}</p>
+        {cabin.facilities.length > 0 && <section className="mt-8"><h2 className="text-xl font-bold">{t("cabin.facilities")}</h2><ul className="mt-3 flex flex-wrap gap-2">{cabin.facilities.map((facility) => <li key={facility} className="flex items-center gap-2 rounded-full border border-stone-200 bg-white px-4 py-2 text-sm"><FacilityIcon facility={facility} />{facility}</li>)}</ul></section>}
         {cabin.houseRules && <section className="mt-8"><h2 className="text-xl font-bold">{t("cabin.rules")}</h2><p className="mt-2 whitespace-pre-wrap leading-7 text-stone-600">{cabin.houseRules}</p></section>}
         <section className="mt-8"><h2 className="text-xl font-bold">{t("cabin.location")}</h2><p className="mt-2 text-stone-600">{cabin.location}</p>
           <a className="mt-2 inline-flex font-bold text-emerald-900 underline underline-offset-4" target="_blank" rel="noreferrer"

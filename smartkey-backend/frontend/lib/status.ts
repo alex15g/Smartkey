@@ -1,0 +1,28 @@
+import { DEFAULT_LOCALE, hasMessage, translate, type Locale } from "./i18n";
+
+export type StatusTone = "ok" | "warn" | "danger" | "info" | "neutral";
+export type StatusKind = "reservation" | "payment" | "device" | "deposit" | "cleaning" | "maintenance";
+
+//the same code can mean different things per area, so the tone is picked by kind first
+const tones: Record<StatusKind, Record<string, StatusTone>> = {
+  reservation: {
+    PENDING: "warn", CONFIRMED: "info", CHECKED_IN: "ok", CHECKED_OUT: "neutral",
+    CANCELLED: "neutral", REJECTED: "danger", OVERDUE: "danger",
+  },
+  payment: { UNPAID: "danger", NOT_RECORDED: "danger", PENDING: "warn", PARTIAL: "warn", DEPOSIT_PAID: "info", PAID: "ok" },
+  device: { ONLINE: "ok", OFFLINE: "neutral", DEGRADED: "warn", ALERT: "danger", TAMPER: "danger" },
+  deposit: { PENDING: "warn", COLLECTED: "info", RETURNED: "ok", WITHHELD: "danger", PARTIALLY_WITHHELD: "warn" },
+  cleaning: { TO_CLEAN: "warn", IN_PROGRESS: "info", CLEAN: "ok" },
+  maintenance: { OPEN: "warn", IN_PROGRESS: "info", RESOLVED: "ok", CANCELLED: "neutral" },
+};
+
+//unknown codes stay neutral so a new backend status never breaks the page
+export function statusTone(kind: StatusKind, status: string): StatusTone {
+  return tones[kind][status] ?? "neutral";
+}
+
+//unknown codes are shown as they come from the api
+export function statusLabel(status: string, locale: Locale = DEFAULT_LOCALE) {
+  const key = `status.${status}`;
+  return hasMessage(key) ? translate(locale, key) : status;
+}

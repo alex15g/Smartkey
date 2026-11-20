@@ -32,8 +32,7 @@ export default async function ContactPage({ params }: { params: Promise<{ slug: 
   const faq = property.faq ?? [];
   return <main className="container max-w-3xl py-10 md:py-16">
     <Link className="text-sm font-bold text-emerald-900 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}`}>{t("cabin.back", { name: property.name })}</Link>
-    <p className="eyebrow mt-6">{t("contact.eyebrow")}</p>
-    <h1 className="mt-2 text-3xl font-bold text-emerald-950">{property.name}</h1>
+    <h1 className="font-display mt-6 text-3xl font-semibold text-emerald-950">{property.name}</h1>
     <section className="card mt-7 p-6 md:p-8">
       <p className="text-stone-600">{property.location}</p>
       {property.publicEmail || property.publicPhone
@@ -44,7 +43,7 @@ export default async function ContactPage({ params }: { params: Promise<{ slug: 
         : <p className="notice mt-4">{t("contact.none")}</p>}
     </section>
     <section className="mt-10">
-      <h2 className="text-2xl font-bold text-emerald-950">{t("contact.faq")}</h2>
+      <h2 className="font-display text-2xl font-semibold text-emerald-950">{t("contact.faq")}</h2>
       {faq.length
         ? <div className="mt-4 grid gap-3">{faq.map((item, index) => <details key={`${item.question}-${index}`} className="card p-5">
           <summary className="cursor-pointer font-bold">{item.question}</summary>
