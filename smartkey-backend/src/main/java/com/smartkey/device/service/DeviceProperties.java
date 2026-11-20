@@ -8,6 +8,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 //unlock ttl: how long a command is worth sending, a late unlock is dangerous
 //ack timeout: how long we wait for the ack before sending again
 //unlock grace: a door opening is expected this long after an unlock
+//dead letter retention: placeholder of 90 days until the legal period is decided (DEC-11)
 //invalid values stop the application at startup because binding fails
 @ConfigurationProperties(prefix = "smartkey.device")
 public record DeviceProperties(
@@ -18,7 +19,8 @@ public record DeviceProperties(
         @DefaultValue("2m") Duration unlockGrace,
         @DefaultValue("20") int dispatchBatch,
         @DefaultValue("7d") Duration dedupRetention,
-        @DefaultValue("30d") Duration commandRetention) {
+        @DefaultValue("30d") Duration commandRetention,
+        @DefaultValue("90d") Duration deadLetterRetention) {
 
     //the requeue and the dispatch jobs run every second, a retry can wait one tick of each
     static final Duration SCHEDULING_DELAY_PER_ATTEMPT = Duration.ofSeconds(2);
@@ -30,6 +32,7 @@ public record DeviceProperties(
         requirePositive("unlock-grace", unlockGrace);
         requirePositive("dedup-retention", dedupRetention);
         requirePositive("command-retention", commandRetention);
+        requirePositive("dead-letter-retention", deadLetterRetention);
         if (maxAttempts < 1) {
             throw new IllegalArgumentException("smartkey.device.max-attempts must be at least 1, was " + maxAttempts);
         }

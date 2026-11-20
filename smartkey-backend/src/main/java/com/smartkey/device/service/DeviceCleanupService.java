@@ -20,15 +20,19 @@ public class DeviceCleanupService {
     private static final Logger log = LoggerFactory.getLogger(DeviceCleanupService.class);
 
     private final MessageDeduplicator deduplicator;
+    private static final int DEAD_LETTER_BATCH = 1000;
+
     private final DeviceCommandRepository commands;
     private final DeviceProperties properties;
     private final Clock clock;
     private final IdempotencyService idempotency;
     private final RateLimitService rateLimits;
+    private final DeadLetterStore deadLetters;
 
     public DeviceCleanupService(MessageDeduplicator deduplicator, DeviceCommandRepository commands,
                                 DeviceProperties properties, Clock clock, IdempotencyService idempotency,
-                                RateLimitService rateLimits) {
+                                RateLimitService rateLimits, DeadLetterStore deadLetters) {
+        this.deadLetters = deadLetters;
         this.deduplicator = deduplicator;
         this.commands = commands;
         this.properties = properties;
@@ -52,5 +56,22 @@ public class DeviceCleanupService {
     @Transactional
     public int purgeExpiredRateLimits() {
         return rateLimits.purgeExpired();
+    }
+
+    //not transactional on purpose, every batch commits on its own and a failure keeps the earlier batches
+    public int purgeDeadLetters() {
+        return purgeDeadLetters(DEAD_LETTER_BATCH);
+    }
+
+    public int purgeDeadLetters(int batchSize) {
+        Instant before = clock.instant().minus(properties.deadLetterRetention());
+        int total = 0;
+        int removed;
+        do {
+            removed = deadLetters.purgeBatch(before, batchSize);
+            total += removed;
+        } while (removed == batchSize);
+        log.info("cleanup removed {} dead letters", total);
+        return total;
     }
 }

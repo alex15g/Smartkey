@@ -251,7 +251,8 @@ class IcalIntegrationTest extends DeviceTestSupport {
             IcalFeedClient realHttp = new IcalFeedClient(java.time.Duration.ofSeconds(2));
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             java.util.concurrent.atomic.AtomicReference<String> path = new java.util.concurrent.atomic.AtomicReference<>("/good.ics");
-            doAnswer(invocation -> realHttp.download(java.net.URI.create(base + path.get())))
+            doAnswer(invocation -> realHttp.download(java.net.URI.create(base + path.get()),
+                    java.net.InetAddress.getLoopbackAddress()))
                     .when(feedClient).fetch(FEED_URL);
             Owner owner = owner();
             UUID feedId = feedOf(owner, FEED_URL);

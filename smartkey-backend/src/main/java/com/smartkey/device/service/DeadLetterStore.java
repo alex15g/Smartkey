@@ -80,6 +80,13 @@ public class DeadLetterStore {
                 reason.name(), errorType == null ? null : truncate(errorType, 300), now, now);
     }
 
+    //one batch per transaction so a large backlog does not hold a long lock
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int purgeBatch(Instant before, int batchSize) {
+        return jdbc.update("delete from device_dead_letters where id in (select id from device_dead_letters "
+                + "where last_failed_at < ? order by last_failed_at limit ?)", Timestamp.from(before), batchSize);
+    }
+
     //one owner alert per box and hour, a box that keeps sending bad messages does not flood the owner
     //called after the dead letter is committed, a failure here never blocks the acknowledgement
     @Transactional(propagation = Propagation.REQUIRES_NEW)

@@ -90,7 +90,8 @@ class CommandDispatcherExpiryTest {
             PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
             when(transactions.getTransaction(org.mockito.ArgumentMatchers.any())).thenReturn(new SimpleTransactionStatus());
             DeviceProperties properties = new DeviceProperties(Duration.ofSeconds(90), Duration.ofSeconds(15), 5,
-                    Duration.ofSeconds(90), Duration.ofMinutes(2), 20, Duration.ofDays(7), Duration.ofDays(30));
+                    Duration.ofSeconds(90), Duration.ofMinutes(2), 20, Duration.ofDays(7), Duration.ofDays(30),
+                    Duration.ofDays(90));
             dispatcher = new CommandDispatcher(commands, mock(KeyBoxRepository.class), publisher,
                     mock(DeviceEventRecorder.class), properties, clock, transactions, outcomes);
         }

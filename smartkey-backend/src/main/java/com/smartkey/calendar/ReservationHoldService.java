@@ -81,6 +81,13 @@ public class ReservationHoldService {
                 Timestamp.from(to), Timestamp.from(from));
     }
 
+    //expired holds no longer block anything, the rows are only dead weight
+    @Transactional
+    public int purgeExpired() {
+        return jdbc.update("delete from calendar_reservation_holds where expires_at <= ?",
+                Timestamp.from(clock.instant()));
+    }
+
     @Transactional
     public void delete(UUID ownerId, UUID holdId) {
         int changed = jdbc.update("delete from calendar_reservation_holds h using cabins c,properties p "

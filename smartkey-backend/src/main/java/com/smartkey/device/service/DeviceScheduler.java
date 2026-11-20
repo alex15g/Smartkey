@@ -40,6 +40,12 @@ public class DeviceScheduler {
         cleanup.purge();
     }
 
+    //separate from cleanup() so a failure here cannot roll back the other purges
+    @Scheduled(cron = "0 45 3 * * *")
+    public void cleanupDeadLetters() {
+        cleanup.purgeDeadLetters();
+    }
+
     @Scheduled(fixedDelayString = "PT5M", initialDelayString = "PT1M")
     public void cleanupRateLimits() {
         cleanup.purgeExpiredRateLimits();
