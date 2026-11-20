@@ -84,6 +84,7 @@ public class GuestAnonymizationService {
                 Reservation.ANONYMIZED_EMAIL, id);
         jdbc.update("update stay_time_requests set guest_note = null where reservation_id = ?", id);
         jdbc.update("delete from reservation_checkins where reservation_id = ?", id);
+        jdbc.update("update security_deposits set owner_note = null where reservation_id = ?", id);
         jdbc.update("update owner_notifications set body = ? where entity_type = 'RESERVATION' and entity_id = ?",
                 NOTIFICATION_TEXT, id);
         audit.record(ownerId, "RESERVATION_ANONYMIZED", "RESERVATION", id, "trigger=" + trigger);

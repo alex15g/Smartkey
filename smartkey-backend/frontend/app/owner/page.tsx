@@ -16,6 +16,8 @@ import { MessageTemplate, MessageTemplatesPanel } from "../../components/owner/M
 import { PaymentPanel } from "../../components/owner/PaymentPanel";
 import { ReportPdfButton } from "../../components/owner/ReportPdfButton";
 import { IncidentsPanel } from "../../components/owner/IncidentsPanel";
+import { SecurityDepositPanel } from "../../components/owner/SecurityDepositPanel";
+import { RecurringTasksPanel } from "../../components/owner/RecurringTasksPanel";
 import { TradeContact, TradeContactsPanel } from "../../components/owner/TradeContactsPanel";
 import { ChecklistTemplateEditor } from "../../components/owner/ChecklistTemplateEditor";
 import { TaskChecklistPanel } from "../../components/owner/TaskChecklistPanel";
@@ -56,7 +58,7 @@ const sections = [
   ["overview", "Panou de control"], ["reservations", "Calendar & rezervări"], ["property", "Proprietate"],
   ["availability-check", "Verificator extern"],
   ["cabins", "Cabane & fotografii"], ["pricing", "Tarife"], ["payments", "Plăți"], ["expenses", "Cheltuieli & profit"],
-  ["devices", "Dispozitive & mesaje"], ["cleaning", "Curățenie"], ["incidents", "Incidente"], ["maintenance", "Mentenanță"], ["contacts", "Meseriași"], ["house-guide", "Ghidul casei"], ["faq", "FAQ & contact"],
+  ["devices", "Dispozitive & mesaje"], ["cleaning", "Curățenie"], ["incidents", "Incidente"], ["deposits", "Garanții"], ["maintenance", "Mentenanță"], ["recurring", "Sarcini recurente"], ["contacts", "Meseriași"], ["house-guide", "Ghidul casei"], ["faq", "FAQ & contact"],
   ["ical", "Sincronizare iCal"], ["reports", "Rapoarte"], ["notifications", "Notificări"], ["audit", "Jurnal audit"],
   ["team", "Echipă"],
 ] as const;
@@ -204,7 +206,7 @@ export default function OwnerPage() {
     return () => window.clearTimeout(timer);
   }, [auth.accessToken, loadMaintenance, section]);
   useEffect(() => {
-    if (!auth.accessToken || !["incidents", "contacts", "maintenance"].includes(section)) return;
+    if (!auth.accessToken || !["incidents", "contacts", "maintenance", "recurring"].includes(section)) return;
     const timer = window.setTimeout(() => { void loadContacts().catch((e) => setError(e.message)); }, 0);
     return () => window.clearTimeout(timer);
   }, [auth.accessToken, loadContacts, section]);
@@ -400,6 +402,8 @@ export default function OwnerPage() {
 
     {section === "pricing" && <div className="mt-6 grid gap-5"><ExtrasPanel cabins={cabins} request={request} /><CouponsPanel cabins={cabins} request={request} /></div>}
     {section === "incidents" && <IncidentsPanel cabins={cabins} contacts={contacts} request={request} />}
+    {section === "deposits" && <SecurityDepositPanel reservations={reservations.map((item) => ({ ...item, cabinName: item.cabinName ?? cabins.find((cabin) => cabin.id === item.cabinId)?.name }))} request={request} />}
+    {section === "recurring" && <RecurringTasksPanel cabins={cabins} contacts={contacts} currency={property?.currency ?? "EUR"} request={request} />}
     {section === "house-guide" && <HouseGuidePanel cabins={cabins} request={request} />}
     {section === "faq" && <FaqPanel request={request} />}
     {section === "contacts" && <TradeContactsPanel contacts={contacts} request={request} onChanged={loadContacts} />}
