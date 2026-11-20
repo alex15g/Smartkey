@@ -1,0 +1,50 @@
+#production profile: no secret has a default here, ProductionStartupValidator stops the start when one is missing or weak
+spring:
+  datasource:
+    url: ${SMARTKEY_DB_URL:}
+    username: ${SMARTKEY_DB_USER:}
+    password: ${SMARTKEY_DB_PASSWORD:}
+
+server:
+  forward-headers-strategy: none
+
+#the broker is mandatory in production and every box gets its own account
+smartkey:
+  mqtt:
+    enabled: true
+    provisioning:
+      enabled: true
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+#actuator lives on its own port that the reverse proxy must never publish
+management:
+  server:
+    port: ${SMARTKEY_MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        #readiness needs the database only, a mail or broker outage must not remove the backend from service
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+  health:
+    mail:
+      enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs

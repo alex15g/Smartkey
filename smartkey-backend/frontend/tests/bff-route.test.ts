@@ -176,3 +176,68 @@ describe("bff proxy", () => {
     expect(headers.get("x-forwarded-for")).toBeNull();
   });
 });
+
+describe("bff behind a trusted reverse proxy", () => {
+  function sentHeaders(index = 0) {
+    return vi.mocked(fetch).mock.calls[index][1]?.headers as Headers;
+  }
+
+  it("forwards the address set by the proxy on api calls when the option is on", async () => {
+    vi.stubEnv("SMARTKEY_TRUST_PROXY_HEADERS", "true");
+    vi.mocked(fetch).mockResolvedValueOnce(json(201, { id: "reservation-1" }));
+    await call("reservations", { headers: { "x-forwarded-for": "203.0.113.7" } });
+
+    expect(sentHeaders().get("x-forwarded-for")).toBe("203.0.113.7");
+  });
+
+  it("forwards the address on login, refresh and logout too", async () => {
+    vi.stubEnv("SMARTKEY_TRUST_PROXY_HEADERS", "true");
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(json(200, { accessToken: "a" }))
+      .mockResolvedValueOnce(json(200, { accessToken: "b" }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const forwarded = { "x-forwarded-for": "198.51.100.4, 10.0.0.2" };
+    await call("auth/login", { headers: forwarded, body: JSON.stringify({ email: "owner@example.test", password: "test-only" }) });
+    await call("auth/refresh", { headers: forwarded, cookie: "refresh-1" });
+    await call("auth/logout", { headers: forwarded, cookie: "refresh-1" });
+
+    for (const index of [0, 1, 2]) expect(sentHeaders(index).get("x-forwarded-for")).toBe("198.51.100.4, 10.0.0.2");
+  });
+
+  it("ignores the header when the option is off, even on login", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(json(200, { accessToken: "a" }));
+    await call("auth/login", { headers: { "x-forwarded-for": "203.0.113.7" }, body: "{}" });
+
+    expect(sentHeaders().get("x-forwarded-for")).toBeNull();
+  });
+
+  it("does not forward a value that is not an address list", async () => {
+    vi.stubEnv("SMARTKEY_TRUST_PROXY_HEADERS", "true");
+    vi.mocked(fetch).mockResolvedValueOnce(json(200, {}));
+    await call("reservations", { headers: { "x-forwarded-for": "evil<script>, 1.2.3.4" } });
+
+    expect(sentHeaders().get("x-forwarded-for")).toBeNull();
+  });
+
+  it("compares the origin with x-forwarded-host only when the option is on", async () => {
+    const headers = { origin: "https://smartkey.example.test", host: "frontend:3000", "x-forwarded-host": "smartkey.example.test" };
+
+    const rejected = await call("auth/login", { headers });
+    expect(rejected.status).toBe(403);
+
+    vi.stubEnv("SMARTKEY_TRUST_PROXY_HEADERS", "true");
+    vi.mocked(fetch).mockResolvedValueOnce(json(200, { accessToken: "a" }));
+    const accepted = await call("auth/login", { headers, body: "{}" });
+    expect(accepted.status).toBe(200);
+  });
+
+  it("still rejects a foreign origin behind the proxy", async () => {
+    vi.stubEnv("SMARTKEY_TRUST_PROXY_HEADERS", "true");
+    const response = await call("auth/login", {
+      headers: { origin: "https://attacker.example", host: "frontend:3000", "x-forwarded-host": "smartkey.example.test" },
+    });
+
+    expect(response.status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

@@ -10,9 +10,31 @@ function backendUrl(path: string, search: string) {
   return `${base.replace(/\/$/, "")}/api/${path}${search}`;
 }
 
+//opt-in: only true when a reverse proxy in front of next always overwrites x-forwarded-for and x-forwarded-host
+function trustProxyHeaders() {
+  return process.env.SMARTKEY_TRUST_PROXY_HEADERS === "true";
+}
+
+function requestHost(request: NextRequest) {
+  const forwarded = trustProxyHeaders() ? request.headers.get("x-forwarded-host")?.split(",")[0].trim() : null;
+  return forwarded || request.headers.get("host");
+}
+
 function sameOrigin(request: NextRequest) {
   const origin = request.headers.get("origin");
-  return !origin || new URL(origin).host === request.headers.get("host");
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === requestHost(request);
+  } catch {
+    return false;
+  }
+}
+
+//the address list set by the proxy, only addresses are passed on
+function forwardedFor(request: NextRequest) {
+  if (!trustProxyHeaders()) return null;
+  const value = request.headers.get("x-forwarded-for");
+  return value && value.length <= 200 && /^[0-9a-fA-F:., ]+$/.test(value) ? value : null;
 }
 
 function cookieOptions() {
@@ -44,12 +66,14 @@ async function handle(request: NextRequest, context: Context) {
     return logout(request, path);
   }
 
-  //x-forwarded-for is not forwarded: the client controls it when next is exposed directly
+  //x-forwarded-for is forwarded only with SMARTKEY_TRUST_PROXY_HEADERS, otherwise the client controls it
   const headers = new Headers();
   for (const name of ["accept", "content-type", "authorization", "idempotency-key"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
+  const clientAddress = forwardedFor(request);
+  if (clientAddress) headers.set("x-forwarded-for", clientAddress);
   const init: RequestInit = { method: request.method, headers, cache: "no-store", redirect: "manual" };
   if (!(["GET", "HEAD"].includes(request.method))) init.body = await request.arrayBuffer();
   let upstream: Response;
@@ -67,6 +91,13 @@ async function handle(request: NextRequest, context: Context) {
   return new NextResponse(upstream.body, { status: upstream.status, headers: responseHeaders });
 }
 
+function authHeaders(request: NextRequest) {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  const clientAddress = forwardedFor(request);
+  if (clientAddress) headers.set("x-forwarded-for", clientAddress);
+  return headers;
+}
+
 async function authRequest(request: NextRequest, path: string,
   options: { cookieAction: "set" | "rotate"; refreshToken?: string }) {
   let body: Record<string, unknown>;
@@ -79,7 +110,7 @@ async function authRequest(request: NextRequest, path: string,
   try {
     upstream = await fetch(backendUrl(path, ""), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders(request),
       body: JSON.stringify(body),
       cache: "no-store",
     });
@@ -109,7 +140,7 @@ async function logout(request: NextRequest, path: string) {
     try {
       const upstream = await fetch(backendUrl(path, ""), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(request),
         body: JSON.stringify({ refreshToken: token }),
         cache: "no-store",
       });

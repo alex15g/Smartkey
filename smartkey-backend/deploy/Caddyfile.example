@@ -1,0 +1,33 @@
+#reverse proxy for the production stack, copy to deploy/Caddyfile
+#SMARTKEY_DOMAIN comes from .env.prod through docker-compose.prod.yml
+
+{$SMARTKEY_DOMAIN} {
+	#no public dns yet: caddy signs with its own local ca, browsers show a warning until that ca is trusted
+	#with a real domain and open ports 80 and 443 remove this line, caddy then gets a certificate from let's encrypt
+	tls internal
+
+	encode zstd gzip
+
+	#the backend accepts 5 MB photos (6 MB multipart), nothing larger is forwarded
+	request_body {
+		max_size 6MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	#actuator is on a private port of the backend and is not reachable from here, deny the path anyway
+	@internal path /actuator /actuator/*
+	respond @internal 404
+
+	reverse_proxy frontend:3000 {
+		#the frontend trusts these headers, so they are always overwritten and never passed on from the client
+		#hostport keeps a non-standard port, the frontend compares it with the port of the Origin header
+		header_up Host {hostport}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Host {hostport}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

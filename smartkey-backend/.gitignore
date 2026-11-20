@@ -77,6 +77,12 @@ AGENTS.md
 #playwright output
 /frontend/blob-report/
 
+#production deployment secrets, backups and certificates
+/.env.prod
+!.env.prod.example
+/backups/
+/deploy/certs/
+
 #broker secrets and certificates
 *.crt
 *.csr

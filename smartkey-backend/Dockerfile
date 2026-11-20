@@ -22,6 +22,7 @@ ENV SMARTKEY_MEDIA_STORAGE_PATH=/app/data/uploads
 VOLUME ["/app/data"]
 USER smartkey
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]
+#the production profile serves actuator on its own port, 8081 is never published
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
+    CMD wget -q -O /dev/null http://127.0.0.1:${SMARTKEY_MANAGEMENT_PORT:-8081}/actuator/health/liveness || exit 1
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/app.jar"]

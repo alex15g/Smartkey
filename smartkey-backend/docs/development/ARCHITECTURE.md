@@ -8,7 +8,7 @@ How the current system works. Planned parts are marked as such. Contracts are in
 flowchart LR
     G[Guest browser] -->|HTTPS| FE[Next.js frontend<br/>public site, owner and staff portal]
     O[Owner / staff browser] -->|HTTPS| FE
-    FE -->|/api rewrite| BE[Spring Boot backend<br/>modular monolith]
+    FE -->|BFF route handler /api| BE[Spring Boot backend<br/>modular monolith]
     BE -->|JDBC, Flyway| DB[(PostgreSQL 16)]
     BE <-->|MQTT QoS 1, TLS in production| MQ[Mosquitto broker<br/>Dynamic Security]
     BOX[Key box<br/>ESP32 planned / Java simulator] <-->|MQTT| MQ
@@ -162,6 +162,25 @@ sequenceDiagram
 |---|---|
 | Local development | `docker-compose.yml` (PostgreSQL 16 on 5433, anonymous Mosquitto on 1883); backend with `mvn spring-boot:run` and the `development` profile (Swagger, the dev HTTP scan endpoint and relaxed MQTT checks); frontend with `npm run dev` |
 | Tests | Testcontainers PostgreSQL 16 and Mosquitto, cleaned up by Ryuk; the frontend E2E uses a mock API (`frontend/e2e/mock-api.mjs`) |
-| Images | `Dockerfile` (backend, user `smartkey`, port 8080) and `frontend/Dockerfile` (standalone Next.js, user `node`, port 3000). Secrets are given at run time through environment variables |
+| Images | `Dockerfile` (backend, user `smartkey`, port 8080, actuator health check on the management port 8081) and `frontend/Dockerfile` (standalone Next.js, user `node`, port 3000, health check `/healthz`). Secrets are given at run time through environment variables |
 | CI | `.github/workflows/ci.yml`: backend `mvn clean verify` + jar artifact; frontend lint/typecheck/Vitest/Playwright/build; Docker image builds after both |
-| Production | not deployed. The broker example is `mosquitto/production.conf.example` (TLS 8883, Dynamic Security) |
+| Production (R-6) | `docker-compose.prod.yml` with the Spring profile `production`; target: one Linux VPS with Docker Compose. **Verified only on a local throwaway stack, not deployed.** See the diagram below, `deploy/README.md` and `docs/runbook-production.md` |
+
+```mermaid
+flowchart LR
+    NET[Internet] -->|80, 443| CD[Caddy<br/>TLS, HSTS, overwrites X-Forwarded-*]
+    BOXES[Key boxes] -->|8883 TLS| MQ[Mosquitto<br/>Dynamic Security]
+    subgraph edge network
+        CD -->|Host, X-Forwarded-For/Host| FE[Next.js frontend<br/>BFF, SMARTKEY_TRUST_PROXY_HEADERS=true]
+    end
+    subgraph internal network, no published ports
+        FE -->|fixed address = only trusted proxy| BE[Spring Boot, profile production<br/>8080 API, 8081 actuator]
+        BE --> DB[(PostgreSQL 16)]
+        BE <-->|ssl://mosquitto:8883| MQ
+    end
+```
+
+- Only Caddy (80, 443) and the broker (8883) publish ports. Actuator listens on 8081 inside the backend container only; the proxy also answers 404 for `/actuator`.
+- Client address chain: Caddy sets `X-Forwarded-For` to the real peer, the BFF forwards it (opt-in), the backend honours it only from the frontend address (`SMARTKEY_TRUSTED_PROXIES`). A client-supplied header never survives Caddy (checked: 33 logins with 33 different spoofed addresses were still limited after 30).
+- Backend and frontend containers run with a read-only root file system (`/tmp` and the Next cache are tmpfs); data lives in named volumes (database, media, broker, Caddy).
+- Startup safety: `ProductionStartupValidator` refuses to start with a missing or weak setting.

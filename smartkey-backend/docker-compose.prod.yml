@@ -1,0 +1,207 @@
+#production stack: caddy is the only public web entry, the broker is the only other published port
+#every secret comes from .env.prod (copy .env.prod.example), nothing is stored in this file
+#start: docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+#first start of the broker: see deploy/README.md (certificates and the dynsec-init / dynsec-backend steps)
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: smartkey-prod-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SMARTKEY_DB_NAME:-smartkey}
+      POSTGRES_USER: ${SMARTKEY_DB_USER:?set SMARTKEY_DB_USER in .env.prod}
+      POSTGRES_PASSWORD: ${SMARTKEY_DB_PASSWORD:?set SMARTKEY_DB_PASSWORD in .env.prod}
+    volumes:
+      - smartkey-prod-pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    logging: *default-logging
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: smartkey-prod-mosquitto
+    restart: unless-stopped
+    ports:
+      - "${SMARTKEY_MQTT_PORT:-8883}:8883"
+    volumes:
+      - ./mosquitto/production.conf.example:/mosquitto/config/mosquitto.conf:ro
+      - ./deploy/certs:/mosquitto/certs:ro
+      - smartkey-prod-mosquitto-data:/mosquitto/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8883"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    logging: *default-logging
+
+  #one-off broker bootstrap, never started by "up": docker compose ... --profile setup run --rm dynsec-init
+  dynsec-init:
+    image: eclipse-mosquitto:2
+    profiles: ["setup"]
+    command: ["sh", "/scripts/dynsec-setup.sh", "init"]
+    environment:
+      SMARTKEY_MQTT_ADMIN_USER: ${SMARTKEY_MQTT_ADMIN_USER:?set SMARTKEY_MQTT_ADMIN_USER in .env.prod}
+      SMARTKEY_MQTT_ADMIN_PASSWORD: ${SMARTKEY_MQTT_ADMIN_PASSWORD:?set SMARTKEY_MQTT_ADMIN_PASSWORD in .env.prod}
+    volumes:
+      - ./mosquitto/dynsec-setup.sh:/scripts/dynsec-setup.sh:ro
+      - smartkey-prod-mosquitto-data:/mosquitto/data
+    networks:
+      - internal
+
+  #second bootstrap step, the broker must be running and healthy
+  dynsec-backend:
+    image: eclipse-mosquitto:2
+    profiles: ["setup"]
+    command: ["sh", "/scripts/dynsec-setup.sh", "backend"]
+    environment:
+      MQTT_HOST: mosquitto
+      SMARTKEY_MQTT_ADMIN_USER: ${SMARTKEY_MQTT_ADMIN_USER:?set SMARTKEY_MQTT_ADMIN_USER in .env.prod}
+      SMARTKEY_MQTT_ADMIN_PASSWORD: ${SMARTKEY_MQTT_ADMIN_PASSWORD:?set SMARTKEY_MQTT_ADMIN_PASSWORD in .env.prod}
+      SMARTKEY_MQTT_USER: ${SMARTKEY_MQTT_USER:?set SMARTKEY_MQTT_USER in .env.prod}
+      SMARTKEY_MQTT_PASSWORD: ${SMARTKEY_MQTT_PASSWORD:?set SMARTKEY_MQTT_PASSWORD in .env.prod}
+    volumes:
+      - ./mosquitto/dynsec-setup.sh:/scripts/dynsec-setup.sh:ro
+      - ./deploy/certs/ca.crt:/mosquitto/certs/ca.crt:ro
+    networks:
+      - internal
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: smartkey-backend:prod
+    container_name: smartkey-prod-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: production
+      SMARTKEY_DB_URL: jdbc:postgresql://postgres:5432/${SMARTKEY_DB_NAME:-smartkey}
+      SMARTKEY_DB_USER: ${SMARTKEY_DB_USER:?set SMARTKEY_DB_USER in .env.prod}
+      SMARTKEY_DB_PASSWORD: ${SMARTKEY_DB_PASSWORD:?set SMARTKEY_DB_PASSWORD in .env.prod}
+      SMARTKEY_JWT_SECRET: ${SMARTKEY_JWT_SECRET:-}
+      SMARTKEY_ACCESS_PEPPER: ${SMARTKEY_ACCESS_PEPPER:-}
+      SMARTKEY_MESSAGE_ENCRYPTION_KEY: ${SMARTKEY_MESSAGE_ENCRYPTION_KEY:-}
+      SMARTKEY_MESSAGE_ENCRYPTION_KEY_ID: ${SMARTKEY_MESSAGE_ENCRYPTION_KEY_ID:-v1}
+      SMARTKEY_ICAL_ENCRYPTION_KEY: ${SMARTKEY_ICAL_ENCRYPTION_KEY:-}
+      SMARTKEY_MQTT_URL: ssl://mosquitto:8883
+      SMARTKEY_MQTT_TRUSTSTORE_PATH: /certs/truststore.p12
+      SMARTKEY_MQTT_TRUSTSTORE_PASSWORD: ${SMARTKEY_MQTT_TRUSTSTORE_PASSWORD:-}
+      SMARTKEY_MQTT_USER: ${SMARTKEY_MQTT_USER:-}
+      SMARTKEY_MQTT_PASSWORD: ${SMARTKEY_MQTT_PASSWORD:-}
+      SMARTKEY_MQTT_PROVISIONING_ENABLED: "true"
+      SMARTKEY_MQTT_ADMIN_USER: ${SMARTKEY_MQTT_ADMIN_USER:-}
+      SMARTKEY_MQTT_ADMIN_PASSWORD: ${SMARTKEY_MQTT_ADMIN_PASSWORD:-}
+      SMARTKEY_SMTP_ENABLED: "true"
+      SMARTKEY_SMTP_HOST: ${SMARTKEY_SMTP_HOST:-}
+      SMARTKEY_SMTP_PORT: ${SMARTKEY_SMTP_PORT:-587}
+      SMARTKEY_SMTP_STARTTLS: ${SMARTKEY_SMTP_STARTTLS:-true}
+      SMARTKEY_SMTP_USERNAME: ${SMARTKEY_SMTP_USERNAME:-}
+      SMARTKEY_SMTP_PASSWORD: ${SMARTKEY_SMTP_PASSWORD:-}
+      SMARTKEY_SMTP_FROM: ${SMARTKEY_SMTP_FROM:-}
+      SMARTKEY_PUBLIC_BASE_URL: ${SMARTKEY_PUBLIC_BASE_URL:-}
+      SMARTKEY_MESSAGING_TIMEZONE: ${SMARTKEY_MESSAGING_TIMEZONE:-Europe/Bucharest}
+      #only the frontend container may supply the client address
+      SMARTKEY_TRUSTED_PROXIES: ${SMARTKEY_FRONTEND_IP:-172.29.0.10}/32
+      SMARTKEY_MEDIA_STORAGE_PATH: /app/data/uploads
+    volumes:
+      - smartkey-prod-media:/app/data
+      - ./deploy/certs/truststore.p12:/certs/truststore.p12:ro
+    networks:
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    logging: *default-logging
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: smartkey-frontend:prod
+    container_name: smartkey-prod-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      SMARTKEY_API_URL: http://backend:8080
+      #safe only because caddy overwrites x-forwarded-for and x-forwarded-host and nothing else can reach this container
+      SMARTKEY_TRUST_PROXY_HEADERS: "true"
+      SITE_URL: ${SMARTKEY_PUBLIC_BASE_URL:-}
+    networks:
+      edge: {}
+      internal:
+        ipv4_address: ${SMARTKEY_FRONTEND_IP:-172.29.0.10}
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    logging: *default-logging
+
+  proxy:
+    image: caddy:2-alpine
+    container_name: smartkey-prod-proxy
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+    ports:
+      - "${SMARTKEY_HTTP_PORT:-80}:80"
+      - "${SMARTKEY_HTTPS_PORT:-443}:443"
+    environment:
+      SMARTKEY_DOMAIN: ${SMARTKEY_DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - smartkey-prod-caddy-data:/data
+      - smartkey-prod-caddy-config:/config
+    networks:
+      - edge
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    logging: *default-logging
+
+networks:
+  edge:
+  internal:
+    ipam:
+      config:
+        - subnet: ${SMARTKEY_INTERNAL_SUBNET:-172.29.0.0/24}
+
+volumes:
+  smartkey-prod-pgdata:
+  smartkey-prod-mosquitto-data:
+  smartkey-prod-media:
+  smartkey-prod-caddy-data:
+  smartkey-prod-caddy-config:

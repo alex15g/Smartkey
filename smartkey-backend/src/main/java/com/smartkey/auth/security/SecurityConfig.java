@@ -34,7 +34,7 @@ public class SecurityConfig {
                     }
                     authorize
                         .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         // Public booking submission is intentionally available without an account.
                         .requestMatchers(HttpMethod.POST, "/api/reservations").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/public/properties/*/reservations").permitAll()
