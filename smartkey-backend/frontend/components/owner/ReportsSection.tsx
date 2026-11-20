@@ -1,0 +1,12 @@
+"use client";
+
+import type { Dispatch, SetStateAction } from "react";
+import { Field, Rows } from "./OwnerFormParts";
+import type { OwnerContext, Row } from "./owner-shared";
+
+type Props = { ctx: OwnerContext; report: Row | null; setReport: Dispatch<SetStateAction<Row | null>> };
+
+export function ReportsSection({ ctx, report, setReport }: Props) {
+  const { request, from, to, setFrom, setTo, selectedRangeQuery, refreshOverview } = ctx;
+  return <section className="mt-6 grid gap-5"><div className="card grid gap-3 p-5 sm:grid-cols-[1fr_1fr_auto_auto]"><Field name="reportFrom" label="De la" type="date" value={from} onChange={setFrom} /><Field name="reportTo" label="Până la" type="date" value={to} onChange={setTo} /><button className="button self-end" onClick={async () => { await refreshOverview(); const query = selectedRangeQuery(); if (query) setReport(await request<Row>(`reports/summary?${query}`)); }}>Actualizeaza</button><button className="button button-secondary self-end" onClick={() => window.print()}>Save PDF</button></div><article id="owner-report-document" className="card p-5"><h2 className="text-xl font-bold">Valoare rezervări și încasări</h2><p className="mt-1 text-sm text-stone-500">Agregări din rezervările și încasările înregistrate. Fără estimări sintetice.</p><Rows rows={(report?.byCurrency as Row[]) ?? []} empty="Nu există activitate financiară în perioada aleasă." fields={["currency", "reservations", "booking_value", "collected"]} /><h3 className="mt-5 font-bold">Rezervări după status</h3><Rows rows={(report?.statuses as Row[]) ?? []} empty="Nu există rezervări în perioada aleasă." fields={["status", "count"]} /><h3 className="mt-5 font-bold">Indicatori pe cabana</h3><Rows rows={(report?.byCabin as Row[]) ?? []} empty="Nu exista date pentru cabane in perioada aleasa." fields={["cabinName", "currency", "reservations", "bookingValue", "collected", "expenses", "netProfit", "occupiedNights", "occupancyPercent", "averageNightlyRate", "averageStayNights"]} /><h3 className="mt-5 font-bold">Rezervari dupa sursa</h3><Rows rows={(report?.bySource as Row[]) ?? []} empty="Nu exista rezervari in perioada aleasa." fields={["source", "count"]} /><h3 className="mt-5 font-bold">Tendinta lunara</h3><Rows rows={(report?.monthly as Row[]) ?? []} empty="Nu exista rezervari in perioada aleasa." fields={["month", "currency", "reservations", "booking_value"]} /></article></section>;
+}
