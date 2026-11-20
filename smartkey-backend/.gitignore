@@ -63,3 +63,22 @@ AGENTS.md
 #generated files
 /repomix-output.*
 *.tsbuildinfo
+
+#local scripts with secrets and local ai tooling
+/start-dev.ps1
+/*.local.ps1
+/.agents/
+/.claude/
+/skills-lock.json
+
+#database dumps in the project root (the migrations under src/ stay tracked)
+/*.sql
+
+#playwright output
+/frontend/blob-report/
+
+#broker secrets and certificates
+*.crt
+*.csr
+/mosquitto/passwd*
+/mosquitto/dynamic-security.json

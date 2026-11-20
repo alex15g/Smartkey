@@ -116,11 +116,11 @@ test("reservation retry after an uncertain response reuses the key across reload
 test("guest asks for a late check-out and sees the request waiting for the owner", async ({ page }) => {
   await page.goto("/reservations/e2e-token");
   await page.getByLabel("Tip cerere").selectOption("LATE_CHECK_OUT");
-  await page.getByLabel("Ora dorită").fill("23:00");
+  await page.getByLabel("Ora dorită").selectOption("23:00");
   await page.getByRole("button", { name: "Trimite cererea" }).click();
   await expect(page.getByText("Ora cerută este prea departe de ora standard.")).toBeVisible();
 
-  await page.getByLabel("Ora dorită").fill("12:00");
+  await page.getByLabel("Ora dorită").selectOption("12:00");
   await page.getByRole("button", { name: "Trimite cererea" }).click();
   await expect(page.getByText("Cererea a fost trimisă proprietarului.")).toBeVisible();
   await expect(page.getByText("În așteptarea proprietarului")).toBeVisible();

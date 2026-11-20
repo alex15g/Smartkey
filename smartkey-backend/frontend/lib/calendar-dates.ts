@@ -1,3 +1,5 @@
+import { DEFAULT_LOCALE, intlLocale, type Locale } from "./i18n";
+
 export type CalendarRange = { from: string; to: string };
 
 export function isValidCalendarDate(value: string) {
@@ -72,14 +74,14 @@ export function dateInTimezone(instant: string, timezone: string) {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-export function formatInstantInTimezone(instant: string, timezone: string) {
-  return new Intl.DateTimeFormat("ro-RO", {
+export function formatInstantInTimezone(instant: string, timezone: string, locale: Locale = DEFAULT_LOCALE) {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     timeZone: timezone, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
   }).format(new Date(instant));
 }
 
-export function formatCalendarDate(date: string) {
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString("ro-RO", {
+export function formatCalendarDate(date: string, locale: Locale = DEFAULT_LOCALE) {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString(intlLocale(locale), {
     timeZone: "UTC", weekday: "short", day: "2-digit", month: "2-digit",
   });
 }

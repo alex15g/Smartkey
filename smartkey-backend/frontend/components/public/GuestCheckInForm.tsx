@@ -6,15 +6,12 @@ import { submitGuestCheckIn } from "@/lib/api/client";
 import type { GuestCheckIn } from "@/lib/api/types";
 import { DEFAULT_LOCALE, translate, type Locale } from "@/lib/i18n";
 import { useLocale, useT } from "@/lib/i18n/context";
+import { hourOptions, shortTime } from "@/lib/time-options";
 
 //backend messages for the online check-in, shown in the chosen language
 export function checkInErrorMessage(message: string, locale: Locale = DEFAULT_LOCALE) {
   if (message.includes("not possible")) return translate(locale, "checkin.unavailable");
   return message;
-}
-
-function shortTime(value: string) {
-  return value.slice(0, 5);
 }
 
 export function GuestCheckInForm({ token, allowed, houseRules, checkIn }: {
@@ -48,7 +45,10 @@ export function GuestCheckInForm({ token, allowed, houseRules, checkIn }: {
     {checkIn && <p className="mt-2 text-sm text-stone-600">{t("checkin.done", { time: shortTime(checkIn.estimatedArrivalTime) })}{checkIn.vehiclePlate ? t("checkin.plateInfo", { plate: checkIn.vehiclePlate }) : ""}</p>}
     {allowed && <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={submit}>
       <label className="field"><span>{t("checkin.arrival")}</span>
-        <input type="time" value={arrival} onChange={(event) => setArrival(event.target.value)} required /></label>
+        <select value={arrival} onChange={(event) => setArrival(event.target.value)} required>
+          <option value="">—</option>
+          {hourOptions(arrival).map((hour) => <option key={hour} value={hour}>{hour}</option>)}
+        </select></label>
       <label className="field"><span>{t("checkin.plate")}</span>
         <input value={plate} maxLength={16} pattern="[A-Za-z0-9 \-]{0,16}" onChange={(event) => setPlate(event.target.value)} /></label>
       {houseRules && <div className="sm:col-span-2"><p className="text-sm font-bold">{t("checkin.rules")}</p>

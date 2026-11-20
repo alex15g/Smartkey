@@ -107,6 +107,66 @@ class SimulatedKeyBoxTest {
     }
 
     @Test
+    void connectStatusCarriesTheSensorSnapshotAndTheHeartbeatDoesNot() throws Exception {
+        RecordingTransport transport = new RecordingTransport();
+        SimulatedKeyBox box = new SimulatedKeyBox(config(), transport);
+
+        box.connect();
+        JsonNode connectStatus = lastOn(transport, "/status");
+        assertThat(transport.retained).containsExactly(true);
+        assertThat(connectStatus.get("slots")).hasSize(2);
+        assertThat(connectStatus.get("slots").get(0).get("slot").asInt()).isEqualTo(1);
+        assertThat(connectStatus.get("slots").get(0).get("doorOpen").asBoolean()).isFalse();
+        assertThat(connectStatus.get("slots").get(0).get("keyPresent").asBoolean()).isTrue();
+
+        box.sendHeartbeat();
+        JsonNode heartbeat = lastOn(transport, "/status");
+        assertThat(heartbeat.has("slots")).isFalse();
+        assertThat(heartbeat.get("online").asBoolean()).isTrue();
+        box.stop();
+    }
+
+    @Test
+    void snapshotFollowsThePhysicalEventsAndTheSilentSensorChanges() throws Exception {
+        RecordingTransport transport = new RecordingTransport();
+        SimulatedKeyBox box = new SimulatedKeyBox(config(), transport);
+        box.doorOpened(1);
+        box.keyRemoved(1);
+        box.doorClosed(1);
+        assertThat(box.setSensors(2, true, false)).isTrue();
+        assertThat(box.setSensors(9, true, false)).isFalse();
+
+        box.connect();
+
+        JsonNode slots = lastOn(transport, "/status").get("slots");
+        assertThat(slots.get(0).get("doorOpen").asBoolean()).isFalse();
+        assertThat(slots.get(0).get("keyPresent").asBoolean()).isFalse();
+        assertThat(slots.get(1).get("doorOpen").asBoolean()).isTrue();
+        assertThat(slots.get(1).get("keyPresent").asBoolean()).isFalse();
+        assertThat(box.describe()).contains("1:door=closed,key=out").contains("2:door=open,key=out");
+        box.stop();
+    }
+
+    @Test
+    void keptEventsAreSentBeforeTheSnapshotAfterAReconnect() throws Exception {
+        RecordingTransport transport = new RecordingTransport();
+        SimulatedKeyBox box = new SimulatedKeyBox(config(), transport);
+        box.connect();
+        box.crash();
+        box.doorOpened(1);
+        box.keyRemoved(1);
+        transport.messages.clear();
+
+        box.connect();
+
+        assertThat(transport.messages).hasSize(3);
+        assertThat(transport.messages.get(0)).contains("/events").contains("DOOR_OPENED");
+        assertThat(transport.messages.get(1)).contains("/events").contains("KEY_REMOVED");
+        assertThat(transport.messages.get(2)).contains("/status").contains("\"slots\"");
+        box.stop();
+    }
+
+    @Test
     void storedCodeListLetsAnOfflineCodeOpenTheSlotOnceAndIsReportedAfterReconnect() throws Exception {
         RecordingTransport transport = new RecordingTransport();
         SimulatedKeyBox box = new SimulatedKeyBox(config(), transport);
@@ -257,6 +317,12 @@ class SimulatedKeyBoxTest {
         return node.toString();
     }
 
+    private JsonNode lastOn(RecordingTransport transport, String channel) throws Exception {
+        String message = transport.messages.stream().filter(item -> item.contains(channel))
+                .reduce((first, second) -> second).orElseThrow();
+        return mapper.readTree(message.substring(message.indexOf(' ') + 1));
+    }
+
     private JsonNode lastAck(RecordingTransport transport) throws Exception {
         String ack = transport.messages.stream().filter(message -> message.contains("/acks"))
                 .reduce((first, second) -> second).orElseThrow();
@@ -294,6 +360,7 @@ class SimulatedKeyBoxTest {
 
     private static class RecordingTransport implements SimulatorTransport {
         private final List<String> messages = new ArrayList<>();
+        private final List<Boolean> retained = new ArrayList<>();
         private Consumer<String> handler;
 
         @Override
@@ -307,6 +374,9 @@ class SimulatedKeyBoxTest {
         @Override
         public void publish(String topic, String payload, boolean retained) {
             messages.add(topic + " " + payload);
+            if (topic.endsWith("/status")) {
+                this.retained.add(retained);
+            }
         }
 
         @Override

@@ -1,7 +1,8 @@
 export type FieldErrors = Record<string, string>;
 
 export function formFieldName(target: EventTarget | null) {
-  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target.name : "";
+  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
+    ? target.name : "";
 }
 
 export function backendFieldErrors(error: unknown): FieldErrors {

@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.smartkey.device.domain.EventType;
 import com.smartkey.device.domain.KeyBoxRepository;
@@ -126,7 +127,7 @@ public class DeadLetterStore {
             case SCAN -> copyScan(json, messageId);
             case ACKS -> copy(json, ACK_FIELDS);
             case EVENTS -> copyEvent(json);
-            case STATUS -> copy(json, STATUS_FIELDS);
+            case STATUS -> copyStatus(json);
             case COMMANDS -> null;
         };
         return safe == null ? null : safe.toString();
@@ -152,6 +153,35 @@ public class DeadLetterStore {
         String detail = json.path("detail").asText(null);
         if (EventType.MODE_CHANGED.name().equals(type) && ("ONLINE".equals(detail) || "DEGRADED".equals(detail))) {
             safe.put("detail", detail);
+        }
+        return safe;
+    }
+
+    //the sensor snapshot keeps only an integer slot and boolean sensors per entry
+    private ObjectNode copyStatus(JsonNode json) {
+        ObjectNode safe = copy(json, STATUS_FIELDS);
+        JsonNode slots = json.get("slots");
+        if (slots == null || !slots.isArray()) {
+            return safe;
+        }
+        ArrayNode copied = safe.putArray("slots");
+        int count = 0;
+        for (JsonNode entry : slots) {
+            if (count++ >= SlotSnapshotReconciler.MAX_SLOTS) {
+                break;
+            }
+            ObjectNode item = mapper.createObjectNode();
+            JsonNode slot = entry.get("slot");
+            if (slot != null && slot.isIntegralNumber() && slot.canConvertToInt()) {
+                item.put("slot", slot.intValue());
+            }
+            for (String sensor : List.of("doorOpen", "keyPresent")) {
+                JsonNode value = entry.get(sensor);
+                if (value != null && value.isBoolean()) {
+                    item.put(sensor, value.booleanValue());
+                }
+            }
+            copied.add(item);
         }
         return safe;
     }

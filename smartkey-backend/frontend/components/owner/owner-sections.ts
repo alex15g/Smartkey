@@ -1,19 +1,23 @@
+import type { MessageKey } from "../../lib/i18n";
+
+//each item is [section id, message key of its title], the titles are translated where they are shown
 export const sectionGroups = [
-  { title: "Operare", items: [
-    ["overview", "Panou de control"], ["reservations", "Calendar & rezervări"], ["availability-check", "Verificator extern"],
-    ["cleaning", "Curățenie"], ["maintenance", "Mentenanță"], ["recurring", "Sarcini recurente"], ["incidents", "Incidente"],
+  { titleKey: "owner.group.operations", items: [
+    ["overview", "owner.section.overview"], ["reservations", "owner.section.reservations"],
+    ["availability-check", "owner.section.availability-check"], ["cleaning", "owner.section.cleaning"],
+    ["maintenance", "owner.section.maintenance"], ["recurring", "owner.section.recurring"], ["incidents", "owner.section.incidents"],
   ] },
-  { title: "Proprietate & Tarife", items: [
-    ["property", "Proprietate"], ["cabins", "Cabane & fotografii"], ["pricing", "Tarife"],
-    ["house-guide", "Ghidul casei"], ["faq", "FAQ & contact"],
+  { titleKey: "owner.group.property", items: [
+    ["property", "owner.section.property"], ["cabins", "owner.section.cabins"], ["pricing", "owner.section.pricing"],
+    ["house-guide", "owner.section.house-guide"], ["faq", "owner.section.faq"],
   ] },
-  { title: "Acces & Dispozitive", items: [
-    ["devices", "Dispozitive & mesaje"], ["ical", "Sincronizare iCal"], ["team", "Echipă"], ["contacts", "Meseriași"],
+  { titleKey: "owner.group.access", items: [
+    ["devices", "owner.section.devices"], ["ical", "owner.section.ical"], ["team", "owner.section.team"], ["contacts", "owner.section.contacts"],
   ] },
-  { title: "Financiar & Audit", items: [
-    ["payments", "Plăți"], ["expenses", "Cheltuieli & profit"], ["deposits", "Garanții"],
-    ["reports", "Rapoarte"], ["notifications", "Notificări"], ["audit", "Jurnal audit"],
+  { titleKey: "owner.group.finance", items: [
+    ["payments", "owner.section.payments"], ["expenses", "owner.section.expenses"], ["deposits", "owner.section.deposits"],
+    ["reports", "owner.section.reports"], ["notifications", "owner.section.notifications"], ["audit", "owner.section.audit"],
   ] },
-] as const;
+] as const satisfies readonly { titleKey: MessageKey; items: readonly (readonly [string, MessageKey])[] }[];
 
 export type OwnerSectionId = (typeof sectionGroups)[number]["items"][number][0];

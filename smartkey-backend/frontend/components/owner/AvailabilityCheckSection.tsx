@@ -1,14 +1,20 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { propertyInstant } from "../../lib/calendar-dates";
+import { addCalendarDays, propertyInstant } from "../../lib/calendar-dates";
+import { useT } from "../../lib/i18n/context";
+import { checkOutNotAfterCheckIn } from "../../lib/stay-range";
 import { Field, Rows, SelectField } from "./OwnerFormParts";
 import type { AvailabilityResult, Block, Hold, OwnerContext, Reservation, Row } from "./owner-shared";
 
 export function AvailabilityCheckSection({ ctx }: { ctx: OwnerContext }) {
   const { request, cabins, property, setError } = ctx;
+  const t = useT();
   const [availabilityResult, setAvailabilityResult] = useState<AvailabilityResult | null>(null);
   const [checkingAvailability, setCheckingAvailability] = useState(false);
+  const [checkInDate, setCheckInDate] = useState("");
+  const [checkOutDate, setCheckOutDate] = useState("");
+  const reversedDates = checkOutNotAfterCheckIn(checkInDate, checkOutDate);
 
   async function checkExternalAvailability(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(""); setAvailabilityResult(null);
@@ -16,8 +22,9 @@ export function AvailabilityCheckSection({ ctx }: { ctx: OwnerContext }) {
     const cabinId = String(data.get("externalCabinId"));
     const checkIn = String(data.get("externalCheckIn"));
     const checkOut = String(data.get("externalCheckOut"));
-    if (!property || !cabinId || !checkIn || !checkOut || checkOut <= checkIn) {
-      setError("Alege cabana și o perioadă validă.");
+    if (reversedDates) return;
+    if (!property || !cabinId || !checkIn || !checkOut) {
+      setError(t("owner.av.invalid"));
       return;
     }
     setCheckingAvailability(true);
@@ -32,16 +39,16 @@ export function AvailabilityCheckSection({ ctx }: { ctx: OwnerContext }) {
         request<Row[]>(`ical/events?${query}`),
       ]);
       setAvailabilityResult({
-        cabinName: cabins.find((cabin) => cabin.id === cabinId)?.name ?? "Cabană",
+        cabinName: cabins.find((cabin) => cabin.id === cabinId)?.name ?? t("owner.c.cabin"),
         checkIn, checkOut, reservations: reservationRows, blocks: blockRows, holds: holdRows, events: eventRows,
       });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Verificarea disponibilității nu a reușit.");
+      setError(reason instanceof Error ? reason.message : t("owner.av.failed"));
     } finally {
       setCheckingAvailability(false);
     }
   }
 
   if (!property) return null;
-  return <section className="mt-6 grid gap-5"><form className="card grid gap-4 p-5 sm:grid-cols-3" onSubmit={checkExternalAvailability}><SelectField name="externalCabinId" label="Cabană" options={cabins.filter((cabin) => cabin.active).map((cabin) => [cabin.id, cabin.name])} /><Field name="externalCheckIn" label="Check-in" type="date" /><Field name="externalCheckOut" label="Check-out" type="date" /><p className="text-sm text-stone-600 sm:col-span-2">Verifică rezervările, blocările interne și evenimentele iCal importate pentru fusul orar al proprietății.</p><button className="button self-end" disabled={checkingAvailability || cabins.length === 0}>{checkingAvailability ? "Se verifică…" : "Verifică disponibilitatea"}</button></form>{availabilityResult && <article className="card p-5"><h2 className="text-xl font-bold">{availabilityResult.cabinName}: {availabilityResult.reservations.length + availabilityResult.blocks.length + availabilityResult.holds.length + availabilityResult.events.length === 0 ? "Perioada pare liberă" : "Au fost găsite suprapuneri"}</h2><p className="mt-1 text-sm text-stone-600">{availabilityResult.checkIn} – {availabilityResult.checkOut}. Confirmă disponibilitatea cu sursa externă înainte de a promite rezervarea.</p><Rows rows={[...availabilityResult.reservations.map((row) => ({ ...row, source: "Rezervare" })), ...availabilityResult.blocks.map((row) => ({ ...row, source: "Blocare" })), ...availabilityResult.holds.map((row) => ({ ...row, source: "Hold" })), ...availabilityResult.events.map((row) => ({ ...row, source: "iCal" }))] as unknown as Row[]} empty="Nicio suprapunere găsită." fields={["source", "guestName", "reason", "summary", "checkIn", "checkOut", "startAt", "endAt", "status"]} /></article>}</section>;
+  return <section className="mt-6 grid gap-5"><form className="card grid gap-4 p-5 sm:grid-cols-3" onSubmit={checkExternalAvailability}><SelectField name="externalCabinId" label={t("owner.c.cabin")} options={cabins.filter((cabin) => cabin.active).map((cabin) => [cabin.id, cabin.name])} /><Field name="externalCheckIn" label="Check-in" type="date" value={checkInDate} onChange={setCheckInDate} /><Field name="externalCheckOut" label="Check-out" type="date" value={checkOutDate} onChange={setCheckOutDate} min={checkInDate ? addCalendarDays(checkInDate, 1) : undefined} />{reversedDates && <p className="text-sm text-red-700 sm:col-span-3" role="alert">{t("owner.av.reversed")}</p>}<p className="text-sm text-stone-600 sm:col-span-2">{t("owner.av.hint")}</p><button className="button self-end" disabled={checkingAvailability || cabins.length === 0}>{checkingAvailability ? t("owner.av.checking") : t("owner.av.check")}</button></form>{availabilityResult && <article className="card p-5"><h2 className="text-xl font-bold">{availabilityResult.cabinName}: {availabilityResult.reservations.length + availabilityResult.blocks.length + availabilityResult.holds.length + availabilityResult.events.length === 0 ? t("owner.av.free") : t("owner.av.overlaps")}</h2><p className="mt-1 text-sm text-stone-600">{availabilityResult.checkIn} – {availabilityResult.checkOut}. {t("owner.av.confirmExternal")}</p><Rows rows={[...availabilityResult.reservations.map((row) => ({ ...row, source: t("owner.av.rowReservation") })), ...availabilityResult.blocks.map((row) => ({ ...row, source: t("owner.av.rowBlock") })), ...availabilityResult.holds.map((row) => ({ ...row, source: t("owner.av.rowHold") })), ...availabilityResult.events.map((row) => ({ ...row, source: t("owner.av.rowIcal") }))] as unknown as Row[]} empty={t("owner.av.noOverlap")} fields={["source", "guestName", "reason", "summary", "checkIn", "checkOut", "startAt", "endAt", "status"]} /></article>}</section>;
 }

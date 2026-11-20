@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CabinForm, CabinPhotoUpload } from "@/components/owner/CabinForms";
 import { OwnerProperty, PropertyProfileForm } from "@/components/owner/PropertyProfileForm";
@@ -17,6 +17,51 @@ const property: OwnerProperty = {
     { method: "REVOLUT", enabled: false, instructions: "" },
   ],
 };
+
+describe("owner property form time zone and hours", () => {
+  it("shows the time zone as a list with the saved value selected and the check times as whole hours", () => {
+    render(<PropertyProfileForm property={property} onSave={vi.fn()} />);
+    const timezone = screen.getByLabelText(/Fus orar/) as HTMLSelectElement;
+    expect(timezone.tagName).toBe("SELECT");
+    expect(timezone).toHaveValue("Europe/Bucharest");
+    expect(within(timezone).getByRole("option", { name: "UTC" })).toBeInTheDocument();
+    const checkIn = screen.getByLabelText(/Ora check-in/) as HTMLSelectElement;
+    const checkOut = screen.getByLabelText(/Ora check-out/) as HTMLSelectElement;
+    expect(checkIn).toHaveValue("15:00");
+    expect(checkOut).toHaveValue("11:00");
+    const hours = within(checkIn).getAllByRole("option").map((option) => option.textContent);
+    expect(hours).toHaveLength(24);
+    expect(hours[0]).toBe("00:00");
+    expect(hours[23]).toBe("23:00");
+    expect(hours.some((hour) => hour?.endsWith(":30"))).toBe(false);
+  });
+
+  it("keeps a saved custom time zone and a saved half hour selectable until another value is picked", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<PropertyProfileForm property={{ ...property, timezone: "Asia/Dubai", checkInTime: "14:30:00" }} onSave={onSave} />);
+    const timezone = screen.getByLabelText(/Fus orar/) as HTMLSelectElement;
+    const checkIn = screen.getByLabelText(/Ora check-in/) as HTMLSelectElement;
+    expect(timezone).toHaveValue("Asia/Dubai");
+    expect(within(timezone).getByRole("option", { name: "Asia/Dubai (valoare existentă)" })).toBeInTheDocument();
+    expect(checkIn).toHaveValue("14:30");
+    expect(within(checkIn).getByRole("option", { name: "14:30 (valoare existentă)" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Salvează profilul" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ timezone: "Asia/Dubai", checkInTime: "14:30", checkOutTime: "11:00" });
+  });
+
+  it("saves the chosen zone and whole hours", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<PropertyProfileForm property={property} onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText(/Fus orar/), { target: { value: "Europe/London" } });
+    fireEvent.change(screen.getByLabelText(/Ora check-in/), { target: { value: "16:00" } });
+    fireEvent.change(screen.getByLabelText(/Ora check-out/), { target: { value: "10:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvează profilul" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ timezone: "Europe/London", checkInTime: "16:00", checkOutTime: "10:00" });
+  });
+});
 
 describe("owner property form", () => {
   it("marks required fields, leaves optional fields unmarked, blocks invalid submit, and clears corrected errors", async () => {

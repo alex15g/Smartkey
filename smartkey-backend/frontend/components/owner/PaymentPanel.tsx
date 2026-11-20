@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { intlLocale } from "../../lib/i18n";
+import { useLocale, useT } from "../../lib/i18n/context";
 import { ownerDownload } from "../../lib/owner-api";
 import { paymentStatusLabel } from "../../lib/payment-status";
 import { StatusBadge } from "../ui/StatusBadge";
@@ -24,6 +26,8 @@ function toInstant(value: string) {
 }
 
 export function PaymentPanel({ reservation, request, onChanged }: { reservation: OwnerCalendarReservation; request: Request; onChanged: () => Promise<void> }) {
+  const t = useT();
+  const locale = useLocale();
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("CASH");
   const [note, setNote] = useState("");
@@ -60,7 +64,7 @@ export function PaymentPanel({ reservation, request, onChanged }: { reservation:
     try {
       await request(path, { method: "POST", body: JSON.stringify({ amount: Number(amount), method, receivedAt: new Date().toISOString(), note }) });
       setAmount(""); await loadMoney(); await onChanged();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Înregistrarea nu a reușit."); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t("owner.pp.recordFailed")); }
   }
 
   async function refund(event: FormEvent) {
@@ -68,7 +72,7 @@ export function PaymentPanel({ reservation, request, onChanged }: { reservation:
     try {
       await request(refundPath, { method: "POST", body: JSON.stringify({ amount: Number(refundAmount), method: refundMethod, refundedAt: new Date().toISOString(), note: refundNote }) });
       setRefundAmount(""); setRefundNote(""); await loadMoney(); await onChanged();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Rambursarea nu a reușit."); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t("owner.pp.refundFailed")); }
   }
 
   async function savePenalty(event: FormEvent) {
@@ -76,7 +80,7 @@ export function PaymentPanel({ reservation, request, onChanged }: { reservation:
     try {
       await request(`reservations/${reservation.id}/cancellation-penalty`, { method: "PUT", body: JSON.stringify({ amount: penalty === "" ? 0 : Number(penalty), note: penaltyNote }) });
       setPenaltySaved(true); await loadMoney(); await onChanged();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Salvarea nu a reușit."); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t("owner.pp.saveFailed")); }
   }
 
   async function downloadProForma() {
@@ -86,7 +90,7 @@ export function PaymentPanel({ reservation, request, onChanged }: { reservation:
       const link = document.createElement("a");
       link.href = url; link.download = `proforma-${reservation.id.slice(0, 8)}.pdf`; link.click();
       URL.revokeObjectURL(url);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Descărcarea nu a reușit."); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t("owner.pp.downloadFailed")); }
   }
 
   async function saveTerms(event: FormEvent) {
@@ -94,7 +98,7 @@ export function PaymentPanel({ reservation, request, onChanged }: { reservation:
     try {
       await request(`${path}/terms`, { method: "PUT", body: JSON.stringify({ depositAmount: deposit === "" ? null : Number(deposit), depositDueAt: toInstant(depositDue), balanceDueAt: toInstant(balanceDue) }) });
       setSaved(true); await onChanged();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Salvarea nu a reușit."); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t("owner.pp.saveFailed")); }
   }
 
   const hasPrice = reservation.totalPrice != null;
@@ -102,41 +106,41 @@ export function PaymentPanel({ reservation, request, onChanged }: { reservation:
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <strong>{reservation.guestName}</strong>
       <span className="text-sm text-stone-500">{reservation.cabinName}</span>
-      <StatusBadge kind="payment" status={reservation.paymentStatus} label={paymentStatusLabel(reservation.paymentStatus)} />
-      {reservation.paymentOverdue && <span className="badge badge-danger">Plată restantă</span>}
-      {reservation.depositOverdue && <span className="text-xs text-red-800">Avans restant</span>}
-      {reservation.balanceOverdue && <span className="text-xs text-red-800">Sold restant</span>}
+      <StatusBadge kind="payment" status={reservation.paymentStatus} label={paymentStatusLabel(reservation.paymentStatus, locale)} />
+      {reservation.paymentOverdue && <span className="badge badge-danger">{t("owner.ov.overdue")}</span>}
+      {reservation.depositOverdue && <span className="text-xs text-red-800">{t("owner.pp.depositOverdue")}</span>}
+      {reservation.balanceOverdue && <span className="text-xs text-red-800">{t("owner.pp.balanceOverdue")}</span>}
     </div>
     <form className="grid gap-2 sm:grid-cols-4" onSubmit={saveTerms}>
-      <label className="field"><span>Avans</span><input type="number" min="0" max={reservation.totalPrice ?? undefined} step="0.01" value={deposit} disabled={!hasPrice} onChange={(e) => setDeposit(e.target.value)} /></label>
-      <label className="field"><span>Scadență avans</span><input type="datetime-local" value={depositDue} onChange={(e) => setDepositDue(e.target.value)} /></label>
-      <label className="field"><span>Scadență sold</span><input type="datetime-local" value={balanceDue} onChange={(e) => setBalanceDue(e.target.value)} /></label>
-      <button className="button button-secondary self-end">Salvează termenii</button>
+      <label className="field"><span>{t("owner.pp.deposit")}</span><input type="number" min="0" max={reservation.totalPrice ?? undefined} step="0.01" value={deposit} disabled={!hasPrice} onChange={(e) => setDeposit(e.target.value)} /></label>
+      <label className="field"><span>{t("owner.pp.depositDue")}</span><input type="datetime-local" value={depositDue} onChange={(e) => setDepositDue(e.target.value)} /></label>
+      <label className="field"><span>{t("owner.pp.balanceDue")}</span><input type="datetime-local" value={balanceDue} onChange={(e) => setBalanceDue(e.target.value)} /></label>
+      <button className="button button-secondary self-end">{t("owner.pp.saveTerms")}</button>
     </form>
-    {!hasPrice && <p className="mt-1 text-xs text-stone-500">Avansul poate fi setat după calcularea prețului.</p>}
-    {saved && <p className="mt-1 text-sm text-emerald-800">Termenii de plată au fost salvați.</p>}
+    {!hasPrice && <p className="mt-1 text-xs text-stone-500">{t("owner.pp.noPrice")}</p>}
+    {saved && <p className="mt-1 text-sm text-emerald-800">{t("owner.pp.termsSaved")}</p>}
     <form className="mt-3 grid gap-2 sm:grid-cols-4" onSubmit={record}>
-      <label className="field"><span>Sumă</span><input type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required /></label>
-      <label className="field"><span>Metodă</span><select value={method} onChange={(e) => setMethod(e.target.value)}><option value="CASH">Numerar</option><option value="BANK_TRANSFER">Transfer bancar</option><option value="REVOLUT">Revolut</option></select></label>
-      <label className="field"><span>Notă</span><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></label>
-      <button className="button self-end">Înregistrează plata</button>
+      <label className="field"><span>{t("owner.pp.amount")}</span><input type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required /></label>
+      <label className="field"><span>{t("owner.pp.method")}</span><select value={method} onChange={(e) => setMethod(e.target.value)}><option value="CASH">{t("owner.pp.m.CASH")}</option><option value="BANK_TRANSFER">{t("owner.pp.m.BANK_TRANSFER")}</option><option value="REVOLUT">{t("owner.pp.m.REVOLUT")}</option></select></label>
+      <label className="field"><span>{t("owner.pp.note")}</span><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></label>
+      <button className="button self-end">{t("owner.pp.record")}</button>
     </form>
     <form className="mt-3 grid gap-2 sm:grid-cols-4" onSubmit={refund}>
-      <label className="field"><span>Sumă rambursare</span><input type="number" min="0.01" max={summary?.netPaid ?? undefined} step="0.01" value={refundAmount} onChange={(e) => setRefundAmount(e.target.value)} required /></label>
-      <label className="field"><span>Metodă rambursare</span><select value={refundMethod} onChange={(e) => setRefundMethod(e.target.value)}><option value="BANK_TRANSFER">Transfer bancar</option><option value="CASH">Numerar</option><option value="REVOLUT">Revolut</option></select></label>
-      <label className="field"><span>Notă rambursare</span><input value={refundNote} onChange={(e) => setRefundNote(e.target.value)} maxLength={500} /></label>
-      <button className="button button-secondary self-end">Înregistrează rambursarea</button>
+      <label className="field"><span>{t("owner.pp.refundAmount")}</span><input type="number" min="0.01" max={summary?.netPaid ?? undefined} step="0.01" value={refundAmount} onChange={(e) => setRefundAmount(e.target.value)} required /></label>
+      <label className="field"><span>{t("owner.pp.refundMethod")}</span><select value={refundMethod} onChange={(e) => setRefundMethod(e.target.value)}><option value="BANK_TRANSFER">{t("owner.pp.m.BANK_TRANSFER")}</option><option value="CASH">{t("owner.pp.m.CASH")}</option><option value="REVOLUT">{t("owner.pp.m.REVOLUT")}</option></select></label>
+      <label className="field"><span>{t("owner.pp.refundNote")}</span><input value={refundNote} onChange={(e) => setRefundNote(e.target.value)} maxLength={500} /></label>
+      <button className="button button-secondary self-end">{t("owner.pp.refund")}</button>
     </form>
     {cancelled && <form className="mt-3 grid gap-2 sm:grid-cols-4" onSubmit={savePenalty}>
-      <label className="field"><span>Penalizare anulare</span><input type="number" min="0" max={reservation.totalPrice ?? undefined} step="0.01" value={penalty} onChange={(e) => setPenalty(e.target.value)} /></label>
-      <label className="field sm:col-span-2"><span>Notă penalizare</span><input value={penaltyNote} onChange={(e) => setPenaltyNote(e.target.value)} maxLength={500} /></label>
-      <button className="button button-secondary self-end">Salvează penalizarea</button>
+      <label className="field"><span>{t("owner.pp.penalty")}</span><input type="number" min="0" max={reservation.totalPrice ?? undefined} step="0.01" value={penalty} onChange={(e) => setPenalty(e.target.value)} /></label>
+      <label className="field sm:col-span-2"><span>{t("owner.pp.penaltyNote")}</span><input value={penaltyNote} onChange={(e) => setPenaltyNote(e.target.value)} maxLength={500} /></label>
+      <button className="button button-secondary self-end">{t("owner.pp.penaltySave")}</button>
     </form>}
-    {penaltySaved && <p className="mt-1 text-sm text-emerald-800">Penalizarea a fost salvată.</p>}
+    {penaltySaved && <p className="mt-1 text-sm text-emerald-800">{t("owner.pp.penaltySaved")}</p>}
     {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
-    {summary && <p className="mt-2 text-sm text-stone-700">Încasat net: {summary.netPaid} {reservation.currency ?? ""}{summary.refundedTotal > 0 ? ` (rambursat ${summary.refundedTotal})` : ""}{summary.suggestedRefund != null ? ` · Rambursare sugerată: ${summary.suggestedRefund} ${reservation.currency ?? ""}` : ""}</p>}
-    <div className="mt-2 text-sm text-stone-600">{payments.length ? payments.map((p) => `${p.amount} ${p.method} · ${new Date(p.receivedAt).toLocaleString("ro-RO")}`).join("; ") : "Nicio încasare înregistrată."}</div>
-    {refunds.length > 0 && <div className="mt-1 text-sm text-stone-600">Rambursări: {refunds.map((r) => `${r.amount} ${r.method} · ${new Date(r.refundedAt).toLocaleString("ro-RO")}`).join("; ")}</div>}
-    <button type="button" className="mt-2 text-sm text-emerald-800 underline" onClick={() => void downloadProForma()}>Descarcă proforma (document informativ, nu factură)</button>
+    {summary && <p className="mt-2 text-sm text-stone-700">{t("owner.pp.net", { net: summary.netPaid, currency: reservation.currency ?? "" })}{summary.refundedTotal > 0 ? t("owner.pp.refunded", { amount: summary.refundedTotal }) : ""}{summary.suggestedRefund != null ? t("owner.pp.suggested", { amount: summary.suggestedRefund, currency: reservation.currency ?? "" }) : ""}</p>}
+    <div className="mt-2 text-sm text-stone-600">{payments.length ? payments.map((p) => `${p.amount} ${p.method} · ${new Date(p.receivedAt).toLocaleString(intlLocale(locale))}`).join("; ") : t("owner.pp.noPayments")}</div>
+    {refunds.length > 0 && <div className="mt-1 text-sm text-stone-600">{t("owner.pp.refundsLine", { list: refunds.map((r) => `${r.amount} ${r.method} · ${new Date(r.refundedAt).toLocaleString(intlLocale(locale))}`).join("; ") })}</div>}
+    <button type="button" className="mt-2 text-sm text-emerald-800 underline" onClick={() => void downloadProForma()}>{t("owner.pp.proforma")}</button>
   </div>;
 }

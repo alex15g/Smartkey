@@ -30,8 +30,11 @@ import com.smartkey.reservation.service.ReservationGateway;
 public class DeviceEventService {
 
     private static final Logger log = LoggerFactory.getLogger(DeviceEventService.class);
-    private static final Set<EventType> KEY_EVENTS = Set.of(EventType.KEY_REMOVED, EventType.KEY_RETURNED);
-    private static final Set<EventType> DOOR_EVENTS = Set.of(EventType.DOOR_OPENED, EventType.DOOR_CLOSED);
+    //a reconciled snapshot is a known state of the whole slot, older door and key events must not undo it
+    static final Set<EventType> KEY_EVENTS = Set.of(EventType.KEY_REMOVED, EventType.KEY_RETURNED,
+            EventType.SLOT_STATE_RECONCILED);
+    static final Set<EventType> DOOR_EVENTS = Set.of(EventType.DOOR_OPENED, EventType.DOOR_CLOSED,
+            EventType.SLOT_STATE_RECONCILED);
 
     private final MessageDeduplicator deduplicator;
     private final KeyBoxRepository boxes;

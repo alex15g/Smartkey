@@ -23,13 +23,13 @@ describe("guest online check-in form", () => {
     mocks.submitGuestCheckIn.mockResolvedValue({});
     render(<GuestCheckInForm token="tok-1" allowed houseRules="Fără fumat" checkIn={null} />);
     expect(screen.getByText("Fără fumat")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Ora estimată de sosire"), { target: { value: "18:30" } });
+    fireEvent.change(screen.getByLabelText("Ora estimată de sosire"), { target: { value: "18:00" } });
     fireEvent.change(screen.getByLabelText("Număr de înmatriculare (opțional)"), { target: { value: " B 123 ABC " } });
     fireEvent.click(screen.getByLabelText("Am citit și accept regulile casei."));
     fireEvent.click(screen.getByRole("button", { name: "Trimite check-in-ul" }));
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Check-in-ul a fost salvat"));
-    expect(mocks.submitGuestCheckIn).toHaveBeenCalledWith("tok-1", { estimatedArrivalTime: "18:30", vehiclePlate: "B 123 ABC", rulesAccepted: true });
+    expect(mocks.submitGuestCheckIn).toHaveBeenCalledWith("tok-1", { estimatedArrivalTime: "18:00", vehiclePlate: "B 123 ABC", rulesAccepted: true });
     expect(mocks.refresh).toHaveBeenCalled();
   });
 
@@ -50,6 +50,17 @@ describe("guest online check-in form", () => {
     expect(screen.getByText(/Sosire estimată: 20:00/)).toBeInTheDocument();
     expect(screen.getByDisplayValue("20:00")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Actualizează check-in-ul" })).toBeInTheDocument();
+  });
+
+  it("offers whole hours and keeps an earlier non-whole arrival time selectable", () => {
+    render(<GuestCheckInForm token="t" allowed houseRules={null}
+      checkIn={{ estimatedArrivalTime: "18:30:00", vehiclePlate: null, completedAt: "2026-11-19T10:00:00Z" }} />);
+    const arrival = screen.getByLabelText("Ora estimată de sosire");
+    expect(arrival.tagName).toBe("SELECT");
+    expect(arrival).toHaveValue("18:30");
+    const labels = Array.from(arrival.querySelectorAll("option")).map((option) => option.textContent);
+    expect(labels).toContain("23:00");
+    expect(labels.filter((label) => label?.endsWith(":30"))).toEqual(["18:30"]);
   });
 
   it("keeps unknown backend messages", () => {

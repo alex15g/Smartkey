@@ -1,9 +1,11 @@
 "use client";
 
+import { useT } from "../../lib/i18n/context";
 import { ownerDownload } from "../../lib/owner-api";
 
 //downloads the report pdf for the range query built by the owner page
 export function ReportPdfButton({ query, onError }: { query: string | null; onError: (message: string) => void }) {
+  const t = useT();
   async function download() {
     if (!query) return;
     try {
@@ -12,9 +14,9 @@ export function ReportPdfButton({ query, onError }: { query: string | null; onEr
       link.href = url; link.download = "smartkey-report.pdf"; link.click();
       URL.revokeObjectURL(url);
     } catch {
-      onError("Exportul PDF nu a reușit.");
+      onError(t("owner.rpt.pdfFailed"));
     }
   }
 
-  return <button type="button" className="button button-secondary h-fit" onClick={() => void download()}>Descarcă PDF</button>;
+  return <button type="button" className="button button-secondary h-fit" onClick={() => void download()}>{t("owner.rpt.pdf")}</button>;
 }

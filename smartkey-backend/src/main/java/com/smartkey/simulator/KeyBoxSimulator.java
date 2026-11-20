@@ -17,6 +17,7 @@ public class KeyBoxSimulator {
               door-close <slot>
               key-removed <slot>
               key-returned <slot>
+              set-slot <slot> <open|closed> <in|out>  change the sensors without an event (seen at the next connect)
               tamper | power-lost | power-restored | battery-low
               mode <ONLINE|DEGRADED>
               drop-acks <on|off>        do not answer commands, tests the retry
@@ -58,6 +59,7 @@ public class KeyBoxSimulator {
                 case "door-close" -> box.doorClosed(Integer.parseInt(words[1]));
                 case "key-removed" -> box.keyRemoved(Integer.parseInt(words[1]));
                 case "key-returned" -> box.keyReturned(Integer.parseInt(words[1]));
+                case "set-slot" -> setSlot(box, words);
                 case "tamper" -> box.boxEvent("TAMPER", "enclosure opened");
                 case "power-lost" -> box.boxEvent("POWER_LOST", "running on battery");
                 case "power-restored" -> box.boxEvent("POWER_RESTORED", null);
@@ -74,5 +76,15 @@ public class KeyBoxSimulator {
         } catch (Exception ex) {
             System.out.println("failed: " + ex.getMessage());
         }
+    }
+
+    private static void setSlot(SimulatedKeyBox box, String[] words) {
+        String door = words[2].toLowerCase();
+        String key = words[3].toLowerCase();
+        if (!(door.equals("open") || door.equals("closed")) || !(key.equals("in") || key.equals("out"))) {
+            System.out.println("usage: set-slot <slot> <open|closed> <in|out>");
+            return;
+        }
+        box.setSensors(Integer.parseInt(words[1]), door.equals("open"), key.equals("in"));
     }
 }

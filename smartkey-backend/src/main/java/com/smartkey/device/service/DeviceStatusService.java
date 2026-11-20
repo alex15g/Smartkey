@@ -22,13 +22,15 @@ public class DeviceStatusService {
     private final DeviceEventRecorder recorder;
     private final Clock clock;
     private final CodeSyncService codeSync;
+    private final SlotSnapshotReconciler snapshots;
 
     public DeviceStatusService(KeyBoxRepository boxes, DeviceEventRecorder recorder, Clock clock,
-                               CodeSyncService codeSync) {
+                               CodeSyncService codeSync, SlotSnapshotReconciler snapshots) {
         this.codeSync = codeSync;
         this.boxes = boxes;
         this.recorder = recorder;
         this.clock = clock;
+        this.snapshots = snapshots;
     }
 
     @Transactional
@@ -40,6 +42,8 @@ public class DeviceStatusService {
                 if (cameBack) {
                     recorder.record(box, null, EventType.DEVICE_ONLINE, now, "box is online");
                 }
+                //the sensors reported at connect correct what was missed while the box was away
+                snapshots.reconcile(box, status.at(), status.slots());
                 //a box that is alive gets the live code list until it confirms the current version
                 codeSync.syncIfNeeded(box);
             } else if (box.markOffline()) {

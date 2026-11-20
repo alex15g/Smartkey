@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { DEFAULT_LOCALE, translate, type Locale, type MessageKey } from "../../lib/i18n";
+import { useLocale, useT } from "../../lib/i18n/context";
 import { OwnerField, OwnerTextField } from "./OwnerField";
 
 export type MessageTemplate = {
@@ -9,18 +11,15 @@ export type MessageTemplate = {
 };
 type Request = <T,>(path: string, init?: RequestInit) => Promise<T>;
 
-const typeLabels: Record<string, string> = {
-  D2_CONFIRMATION: "D2 · Confirmare rezervare",
-  D2A_REQUEST_RECEIVED: "D2A · Cerere de rezervare primită",
-  D3_ARRIVAL_INSTRUCTIONS: "D3 · Instrucțiuni de sosire",
-  D4_ACCESS_CODES: "D4 · Coduri de acces",
-  D5_DEPARTURE_REMINDER: "D5 · Reminder de plecare",
-  D6_POST_STAY_REVIEW: "D6 · Mesaj după sejur",
-  D7_CANCELLATION: "D7 · Anulare rezervare",
-  D7_RESERVATION_CHANGED: "D7 · Modificare rezervare",
-  D7_PAYMENT_REMINDER: "D7 · Reminder de plată",
-  D7_STAY_TIME_DECISION: "D7 · Decizie check-in/check-out",
-};
+const typeLabelKeys = [
+  "D2_CONFIRMATION", "D2A_REQUEST_RECEIVED", "D3_ARRIVAL_INSTRUCTIONS", "D4_ACCESS_CODES", "D5_DEPARTURE_REMINDER",
+  "D6_POST_STAY_REVIEW", "D7_CANCELLATION", "D7_RESERVATION_CHANGED", "D7_PAYMENT_REMINDER", "D7_STAY_TIME_DECISION",
+];
+
+//an unknown type keeps its code
+function typeLabel(type: string, locale: Locale) {
+  return typeLabelKeys.includes(type) ? translate(locale, `owner.mtp.type.${type}` as MessageKey) : type;
+}
 
 //must match the backend allowlist in MessageTemplateRenderer
 export const templateVariables: [string, string][] = [
@@ -51,6 +50,7 @@ type Preview = { subject: string; bodyHtml: string };
 
 //the preview renders sample values on the server, nothing is saved or sent
 function usePreview(request: Request, type: string) {
+  const locale = useLocale();
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -61,7 +61,7 @@ function usePreview(request: Request, type: string) {
       setPreview(await request<Preview>("message-templates/preview", {
         method: "POST", body: JSON.stringify({ type, subjectTemplate, bodyTemplate }),
       }));
-    } catch (e) { setPreview(null); setError(templateErrorText(e)); }
+    } catch (e) { setPreview(null); setError(templateErrorText(e, locale)); }
     finally { setBusy(false); }
   }
 
@@ -69,13 +69,14 @@ function usePreview(request: Request, type: string) {
 }
 
 function PreviewResult({ preview, error }: { preview: Preview | null; error: string }) {
+  const t = useT();
   return <>
     {error && <p className="mt-2 text-sm text-red-700" role="alert">{error}</p>}
-    {preview && <div className="mt-3 rounded-lg border border-stone-200 p-3" aria-label="Previzualizare mesaj">
-      <p className="text-sm font-semibold">Subiect: {preview.subject}</p>
-      <iframe title="Corp previzualizare" sandbox="" srcDoc={preview.bodyHtml}
+    {preview && <div className="mt-3 rounded-lg border border-stone-200 p-3" aria-label={t("owner.mtp.previewAria")}>
+      <p className="text-sm font-semibold">{t("owner.mtp.subjectLine", { subject: preview.subject })}</p>
+      <iframe title={t("owner.mtp.previewFrame")} sandbox="" srcDoc={preview.bodyHtml}
         className="mt-2 h-48 w-full rounded border border-stone-200 bg-white" />
-      <p className="mt-1 text-xs text-stone-500">Previzualizare cu valori de exemplu, nu date reale.</p>
+      <p className="mt-1 text-xs text-stone-500">{t("owner.mtp.previewNote")}</p>
     </div>}
   </>;
 }
@@ -91,39 +92,41 @@ function variableTag(name: string) {
 }
 
 //the backend answers in english, so the message is chosen from its text and the http status
-export function templateErrorText(error: unknown) {
+export function templateErrorText(error: unknown, locale: Locale = DEFAULT_LOCALE) {
   const status = (error as { status?: number } | null)?.status;
   const detail = error instanceof Error ? error.message : "";
-  if (status === 409) return "Există deja un șablon pentru acest tip. Reîncarcă lista.";
-  if (status === 404) return "Șablonul nu a fost găsit.";
+  const say = (key: MessageKey, vars?: Record<string, string>) => translate(locale, key, vars);
+  if (status === 409) return say("owner.mtp.e.exists");
+  if (status === 404) return say("owner.mtp.e.notFound");
   if (status === 400) {
     const variable = /unsupported template variable: (\w+)/.exec(detail);
-    if (variable) return `Variabila ${variableTag(variable[1])} nu este permisă.`;
-    if (detail.includes("malformed template variable")) return "O variabilă este scrisă incorect. Verifică acoladele.";
-    if (detail.includes("subject template is invalid")) return "Subiectul este gol, prea lung sau conține rând nou.";
-    if (detail.includes("body template is invalid")) return "Corpul mesajului este gol sau prea lung.";
-    if (detail.includes("must include")) return "Șablonul nu conține variabilele obligatorii pentru acest tip de mesaj.";
-    if (detail.includes("unsupported HTML element")) return "Șablonul conține o etichetă HTML nepermisă.";
-    if (detail.includes("only the reservation link")) return "Linkul poate folosi doar variabila {{reservationLink}}.";
-    if (detail.includes("HTML attributes")) return "Atributele HTML nu sunt permise.";
-    if (detail.includes("HTML")) return "HTML-ul din șablon este neînchis sau incorect.";
-    return "Datele introduse nu sunt valide.";
+    if (variable) return say("owner.mtp.e.variable", { tag: variableTag(variable[1]) });
+    if (detail.includes("malformed template variable")) return say("owner.mtp.e.malformed");
+    if (detail.includes("subject template is invalid")) return say("owner.mtp.e.subject");
+    if (detail.includes("body template is invalid")) return say("owner.mtp.e.body");
+    if (detail.includes("must include")) return say("owner.mtp.e.required");
+    if (detail.includes("unsupported HTML element")) return say("owner.mtp.e.element");
+    if (detail.includes("only the reservation link")) return say("owner.mtp.e.link");
+    if (detail.includes("HTML attributes")) return say("owner.mtp.e.attributes");
+    if (detail.includes("HTML")) return say("owner.mtp.e.html");
+    return say("owner.mtp.e.invalid");
   }
-  return "Salvarea nu a reușit.";
+  return say("owner.mtp.e.saveFailed");
 }
 
 export function MessageTemplatesPanel({ templates, request, onTemplatesChange }: {
   templates: MessageTemplate[]; request: Request; onTemplatesChange: (templates: MessageTemplate[]) => void;
 }) {
+  const t = useT();
   const [editing, setEditing] = useState<string | null>(null);
 
   async function reload() {
     onTemplatesChange(await request<MessageTemplate[]>("message-templates"));
   }
 
-  return <div className="mt-5" aria-label="Șabloane de mesaje">
-    <h3 className="font-bold">Șabloane</h3>
-    {templates.length === 0 && <p className="notice mt-3 text-sm">Șabloanele implicite vor apărea aici.</p>}
+  return <div className="mt-5" aria-label={t("owner.mtp.panelAria")}>
+    <h3 className="font-bold">{t("owner.mtp.title")}</h3>
+    {templates.length === 0 && <p className="notice mt-3 text-sm">{t("owner.mtp.defaultsHere")}</p>}
     {templates.map((template) => <TemplateCard key={template.type} template={template} request={request}
       editing={editing === template.type} onEdit={(open) => setEditing(open ? template.type : null)} onSaved={reload} />)}
   </div>;
@@ -133,17 +136,19 @@ function TemplateCard({ template, request, editing, onEdit, onSaved }: {
   template: MessageTemplate; request: Request; editing: boolean;
   onEdit: (open: boolean) => void; onSaved: () => Promise<void>;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const savedPreview = usePreview(request, template.type);
-  const label = typeLabels[template.type] ?? template.type;
+  const label = typeLabel(template.type, locale);
 
   async function toggle() {
     setBusy(true); setError("");
     try {
       await request(`message-templates/${template.id}/enabled`, { method: "PATCH", body: JSON.stringify({ enabled: !template.enabled }) });
       await onSaved();
-    } catch (e) { setError(templateErrorText(e)); }
+    } catch (e) { setError(templateErrorText(e, locale)); }
     finally { setBusy(false); }
   }
 
@@ -151,22 +156,22 @@ function TemplateCard({ template, request, editing, onEdit, onSaved }: {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="font-bold">{label}</h4>
       <span className="text-sm text-stone-500" data-testid={`template-status-${template.type}`}>
-        {template.customizable ? (template.enabled ? "Personalizat · Activat" : "Personalizat · Dezactivat") : "Implicit"}
+        {template.customizable ? (template.enabled ? t("owner.mtp.customEnabled") : t("owner.mtp.customDisabled")) : t("owner.mtp.default")}
       </span>
     </div>
-    <p className="mt-1 text-sm">Subiect: {template.subjectTemplate}</p>
+    <p className="mt-1 text-sm">{t("owner.mtp.subjectLine", { subject: template.subjectTemplate })}</p>
     {error && !editing && <p className="mt-2 text-sm text-red-700" role="alert">{error}</p>}
     {!editing && <div className="mt-2 flex flex-wrap gap-2">
-      <button className="button button-secondary" onClick={() => onEdit(true)}>Editează</button>
+      <button className="button button-secondary" onClick={() => onEdit(true)}>{t("owner.c.edit")}</button>
       <button className="button button-secondary" disabled={savedPreview.busy}
-        onClick={() => void savedPreview.run(template.subjectTemplate, template.bodyTemplate)}>Previzualizează</button>
+        onClick={() => void savedPreview.run(template.subjectTemplate, template.bodyTemplate)}>{t("owner.mtp.preview")}</button>
       {template.customizable && <button className="button button-secondary" disabled={busy} onClick={() => void toggle()}>
-        {template.enabled ? "Dezactivează" : "Activează"}
+        {template.enabled ? t("owner.mtp.disable") : t("owner.mtp.enable")}
       </button>}
     </div>}
     {!editing && <PreviewResult preview={savedPreview.preview} error={savedPreview.error} />}
-    {!template.customizable && !editing && <p className="mt-2 text-xs text-stone-500">Salvează o dată o variantă proprie pentru a putea dezactiva șablonul.</p>}
-    {template.customizable && !template.enabled && <p className="mt-2 text-xs text-stone-500">Șablonul este dezactivat: la trimitere se folosește șablonul implicit.</p>}
+    {!template.customizable && !editing && <p className="mt-2 text-xs text-stone-500">{t("owner.mtp.saveFirst")}</p>}
+    {template.customizable && !template.enabled && <p className="mt-2 text-xs text-stone-500">{t("owner.mtp.disabledNote")}</p>}
     {editing && <TemplateForm key={`${template.type}-${template.updatedAt ?? "default"}`} template={template}
       request={request} onClose={() => onEdit(false)} onSaved={onSaved} />}
   </section>;
@@ -175,6 +180,8 @@ function TemplateCard({ template, request, editing, onEdit, onSaved }: {
 function TemplateForm({ template, request, onClose, onSaved }: {
   template: MessageTemplate; request: Request; onClose: () => void; onSaved: () => Promise<void>;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const [subject, setSubject] = useState(template.subjectTemplate);
   const [body, setBody] = useState(template.bodyTemplate);
   const [busy, setBusy] = useState(false);
@@ -185,8 +192,8 @@ function TemplateForm({ template, request, onClose, onSaved }: {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     //cheap checks before the request, the backend stays the source of truth
-    if (!subject.trim()) { setError("Subiectul nu poate fi gol."); return; }
-    if (!body.trim()) { setError("Corpul mesajului nu poate fi gol."); return; }
+    if (!subject.trim()) { setError(t("owner.mtp.subjectEmpty")); return; }
+    if (!body.trim()) { setError(t("owner.mtp.bodyEmpty")); return; }
     setBusy(true); setError("");
     const payload = { type: template.type, subjectTemplate: subject.trim(), bodyTemplate: body.trim() };
     try {
@@ -194,31 +201,31 @@ function TemplateForm({ template, request, onClose, onSaved }: {
       else await request("message-templates", { method: "POST", body: JSON.stringify(payload) });
       await onSaved();
       onClose();
-    } catch (e) { setError(templateErrorText(e)); }
+    } catch (e) { setError(templateErrorText(e, locale)); }
     finally { setBusy(false); }
   }
 
-  return <form className="mt-3 grid gap-3" noValidate onSubmit={save} aria-label={`Editează ${typeLabels[template.type] ?? template.type}`}>
-    <OwnerField name={`subject-${template.type}`} label="Subiect" maxLength={255} value={subject} onChange={(e) => setSubject(e.target.value)} />
-    <OwnerTextField name={`body-${template.type}`} label="Corp mesaj" rows={8} maxLength={20000} value={body}
-      hint="Etichete HTML permise: p, br, strong, b, em, i, ul, ol, li și a (doar cu href=&quot;{{reservationLink}}&quot;)."
+  return <form className="mt-3 grid gap-3" noValidate onSubmit={save} aria-label={t("owner.cf.edit", { name: typeLabel(template.type, locale) })}>
+    <OwnerField name={`subject-${template.type}`} label={t("owner.mtp.subject")} maxLength={255} value={subject} onChange={(e) => setSubject(e.target.value)} />
+    <OwnerTextField name={`body-${template.type}`} label={t("owner.mtp.body")} rows={8} maxLength={20000} value={body}
+      hint={t("owner.mtp.bodyHint")}
       onChange={(e) => setBody(e.target.value)} />
     <div className="text-sm">
-      <p className="font-semibold">Variabile permise</p>
-      <ul className="mt-1 flex flex-wrap gap-2" aria-label="Variabile permise">
-        {variablesFor(template.type).map(([name, description]) => <li key={name} className="rounded bg-stone-100 px-2 py-1" title={description}>
+      <p className="font-semibold">{t("owner.mtp.allowedVars")}</p>
+      <ul className="mt-1 flex flex-wrap gap-2" aria-label={t("owner.mtp.allowedVars")}>
+        {variablesFor(template.type).map(([name, description]) => <li key={name} className="rounded bg-stone-100 px-2 py-1" title={locale === "ro" ? description : t(`owner.mtp.var.${name}` as MessageKey)}>
           <code>{variableTag(name)}</code>
         </li>)}
       </ul>
-      {required.length > 0 && <p className="mt-2 text-stone-600">Obligatoriu în corp: {required.map(variableTag).join(", ")}</p>}
+      {required.length > 0 && <p className="mt-2 text-stone-600">{t("owner.mtp.requiredInBody", { list: required.map(variableTag).join(", ") })}</p>}
     </div>
     {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
     <PreviewResult preview={draftPreview.preview} error={draftPreview.error} />
     <div className="flex gap-2">
-      <button className="button" disabled={busy}>Salvează</button>
+      <button className="button" disabled={busy}>{t("owner.c.save")}</button>
       <button type="button" className="button button-secondary" disabled={draftPreview.busy}
-        onClick={() => void draftPreview.run(subject.trim(), body.trim())}>Previzualizează</button>
-      <button type="button" className="button button-secondary" onClick={onClose}>Renunță</button>
+        onClick={() => void draftPreview.run(subject.trim(), body.trim())}>{t("owner.mtp.preview")}</button>
+      <button type="button" className="button button-secondary" onClick={onClose}>{t("owner.rt.discard")}</button>
     </div>
   </form>;
 }

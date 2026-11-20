@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../../lib/auth";
+import { useT } from "../../lib/i18n/context";
 import { SkeletonGroup } from "../../components/ui/Skeleton";
 import { useToast } from "../../components/ui/Toast";
 import { calendarRangeQuery } from "../../lib/calendar-dates";
@@ -40,6 +41,7 @@ import type { Box, Cabin, OwnerContext, Photo, Property, Row, Season } from "../
 export default function OwnerPage() {
   const auth = useAuth();
   const router = useRouter();
+  const t = useT();
   const [section, setSection] = useState<OwnerSectionId>("overview");
   const [cabins, setCabins] = useState<Cabin[]>([]);
   const [property, setProperty] = useState<Property | null>(null);
@@ -93,9 +95,9 @@ export default function OwnerPage() {
       setCabins(ownedCabins); setProperty(profile); setBoxes(keyBoxes); setTemplates(messageTemplates); setMessages(messageRows);
       setSelectedCabin((current) => current || ownedCabins[0]?.id || "");
       await Promise.all([refreshOverview(), loadStayRequests()]);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Datele nu au putut fi încărcate."); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t("owner.loadError")); }
     finally { setLoading(false); }
-  }, [auth.accessToken, loadStayRequests, refreshOverview, request, setError]);
+  }, [auth.accessToken, loadStayRequests, refreshOverview, request, setError, t]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -133,13 +135,13 @@ export default function OwnerPage() {
     try {
       const data = new FormData(event.currentTarget);
       await request(path, { method, body: JSON.stringify(read(data)) });
-      setNotice("Modificările au fost salvate."); await load(); await refreshReservations();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Operațiunea nu a reușit."); }
+      setNotice(t("owner.saved")); await load(); await refreshReservations();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t("owner.failed")); }
   }
 
   async function run<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T | undefined> {
-    try { const result = await request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }); setNotice("Operațiunea a fost finalizată."); return result; }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "Operațiunea nu a reușit."); return undefined; }
+    try { const result = await request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }); setNotice(t("owner.done")); return result; }
+    catch (reason) { setError(reason instanceof Error ? reason.message : t("owner.failed")); return undefined; }
   }
 
   //the selected dates as instants in the property time zone, null while the range is invalid
@@ -160,8 +162,8 @@ export default function OwnerPage() {
 
   return <main className="owner-shell">
     <div className="flex flex-wrap items-end justify-between gap-4">
-      <div><h1 className="font-display text-3xl font-semibold text-emerald-950">{property?.name ?? "Portal SmartKey"}</h1><p className="mt-1 text-sm text-stone-600">Administrare rezervări, proprietate și operațiuni.</p></div>
-      <div className="flex items-center gap-3"><a className="button button-secondary" href={property?.slug ? `/p/${property.slug}` : "/"} target="_blank" rel="noreferrer">Previzualizare publică</a><button className="button button-secondary" onClick={async () => { await auth.signOut(); router.replace("/login"); }}>Deconectare</button></div>
+      <div><h1 className="font-display text-3xl font-semibold text-emerald-950">{property?.name ?? t("owner.title.fallback")}</h1><p className="mt-1 text-sm text-stone-600">{t("owner.subtitle")}</p></div>
+      <div className="flex items-center gap-3"><a className="button button-secondary" href={property?.slug ? `/p/${property.slug}` : "/"} target="_blank" rel="noreferrer">{t("owner.preview")}</a><button className="button button-secondary" onClick={async () => { await auth.signOut(); router.replace("/login"); }}>{t("owner.signOut")}</button></div>
     </div>
     <div className="owner-layout mt-6">
       <OwnerSidebar active={section} onSelect={setSection} />

@@ -70,8 +70,8 @@ export function AvailabilityCalendar({ slug, cabinId, timezone, checkIn, checkOu
       <h3 className="font-bold capitalize">{new Date(`${month}T12:00:00Z`).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" })}</h3>
       <button type="button" className="button button-secondary" aria-label={t("calendar.next")} onClick={() => setMonth(nextMonth)}>→</button>
     </div>
-    {error ? <p className="error mt-4" role="alert">{error}</p> : <div className="mt-4 grid grid-cols-7 gap-1 text-center text-sm">
-      {t("calendar.weekdays").split(",").map((day) => <span key={day} className="p-2 font-bold text-stone-600">{day}</span>)}
+    {error ? <p className="error mt-4" role="alert">{error}</p> : <div className="mt-4 grid grid-cols-[repeat(7,minmax(0,1fr))] gap-1 text-center text-sm">
+      {t("calendar.weekdays").split(",").map((day) => <span key={day} className="min-w-0 truncate p-1 font-bold text-stone-600 sm:p-2">{day}</span>)}
       {Array.from({ length: mondayOffset(month) }, (_, index) => <span key={`blank-${index}`} />)}
       {days.map((day) => {
         const state = dayState(day);
@@ -79,7 +79,7 @@ export function AvailabilityCalendar({ slug, cabinId, timezone, checkIn, checkOu
         const disabled = !ready || day < today || (state === "blocked" && !selectingDeparture);
         return <button key={day} type="button" disabled={disabled} aria-pressed={state === "selected"}
           aria-label={`${Number(day.slice(8))} ${new Date(`${day}T12:00:00Z`).toLocaleDateString(locale, { month: "long", timeZone: "UTC" })}: ${t(`calendar.state.${state}` as MessageKey)}`}
-          className={`rounded-lg p-2 ${dayClass(day, state, disabled)}`} onClick={() => select(day)}>{Number(day.slice(8))}</button>;
+          className={`aspect-square min-w-0 rounded-lg p-0 ${dayClass(day, state, disabled)}`} onClick={() => select(day)}>{Number(day.slice(8))}</button>;
       })}
     </div>}
     {message && <p className="error mt-3" role="alert">{message}</p>}

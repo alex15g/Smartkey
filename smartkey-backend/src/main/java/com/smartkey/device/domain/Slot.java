@@ -65,6 +65,15 @@ public class Slot {
         this.doorState = DoorState.CLOSED;
     }
 
+    //sensor values reported by the box at connect, they win over the stored state
+    public void reconcileDoor(DoorState reported) {
+        this.doorState = reported;
+    }
+
+    public void reconcileKey(KeyState reported) {
+        this.keyState = reported;
+    }
+
     public UUID getId() {
         return id;
     }

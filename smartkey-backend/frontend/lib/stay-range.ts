@@ -3,6 +3,11 @@ export type BlockedPeriod = { checkIn: string; checkOut: string };
 
 export const OVERLAP_MESSAGE = "Intervalul ales include date indisponibile.";
 
+//both dates are chosen and the departure is not after the arrival
+export function checkOutNotAfterCheckIn(checkIn: string, checkOut: string) {
+  return checkIn !== "" && checkOut !== "" && checkOut <= checkIn;
+}
+
 //a night is blocked when it falls inside a period (check-out day is free)
 export function isBlockedNight(date: string, periods: BlockedPeriod[]) {
   return periods.some((period) => date >= period.checkIn && date < period.checkOut);

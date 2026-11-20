@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { calendarRangeQuery, isValidCalendarRange } from "./calendar-dates";
+import { useT } from "./i18n/context";
 
 export type CalendarCabin = { id: string; name: string };
 export type OwnerCalendarReservation = {
@@ -29,6 +30,7 @@ export function useOwnerCalendarData({ cabins, from, to, timezone, request, onEr
   request: CalendarRequest;
   onError: (message: string) => void;
 }) {
+  const t = useT();
   const [reservations, setReservations] = useState<OwnerCalendarReservation[]>([]);
   const [icalEvents, setIcalEvents] = useState<OwnerIcalEvent[]>([]);
   //the request that finished last, loading is derived from it so no state changes before the first await
@@ -58,13 +60,13 @@ export function useOwnerCalendarData({ cabins, from, to, timezone, request, onEr
       setIcalEvents(eventRows);
     } catch (reason) {
       if (currentGeneration === generation.current) {
-        onError(reason instanceof Error ? reason.message : "Calendarul nu a putut fi încărcat.");
+        onError(reason instanceof Error ? reason.message : t("owner.cal.loadFailed"));
       }
       throw reason;
     } finally {
       if (currentGeneration === generation.current) setSettledKey(requestKey);
     }
-  }, [cabins, from, onError, request, requestKey, timezone, to]);
+  }, [cabins, from, onError, request, requestKey, t, timezone, to]);
 
   //without a usable range the hook shows an empty calendar instead of clearing its state inside the effect
   const active = Boolean(timezone) && cabins.length > 0 && isValidCalendarRange(from, to);

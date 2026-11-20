@@ -113,6 +113,20 @@ class DeadLetterStoreIntegrationTest extends DeviceTestSupport {
     }
 
     @Test
+    void statusKeepsTheSnapshotWithTypedSensorValuesOnly() {
+        String topic = Topics.of(newDeviceId(), Channel.STATUS);
+
+        deadLetters.save(topic, "{\"online\":true,\"at\":\"2026-11-12T10:00:00Z\",\"extra\":1,\"slots\":["
+                + "{\"slot\":1,\"doorOpen\":true,\"keyPresent\":\"yes\",\"note\":\"x\"},"
+                + "{\"slot\":\"2\",\"doorOpen\":false,\"keyPresent\":{\"nested\":true}}]}",
+                DeadLetterStore.Reason.PROCESSING_FAILED, "java.lang.IllegalStateException");
+
+        Map<String, Object> row = jdbc.queryForMap("select * from device_dead_letters where topic = ?", topic);
+        assertThat(row.get("payload")).isEqualTo("{\"online\":true,\"at\":\"2026-11-12T10:00:00Z\","
+                + "\"slots\":[{\"slot\":1,\"doorOpen\":true},{\"doorOpen\":false}]}");
+    }
+
+    @Test
     void nullAndInvalidPayloadsAreKeptWithoutContentAndCountedOnce() {
         String topic = Topics.of(newDeviceId(), Channel.EVENTS);
 

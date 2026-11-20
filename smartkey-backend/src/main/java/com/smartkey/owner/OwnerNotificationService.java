@@ -62,6 +62,9 @@ public class OwnerNotificationService {
                     + "schimbată; verifică fizic cutia.";
             case BACKUP_CODE_USED -> where + ": un cod de rezervă a deschis cutia în modul degradat. Verifică în "
                     + "portal dacă folosirea a fost legitimă și confirmă-o; codul nu mai poate fi folosit.";
+            case SLOT_STATE_RECONCILED -> where + ": la reconectare, senzorii cutiei au raportat o stare a ușii sau "
+                    + "a cheii diferită de cea cunoscută. Starea compartimentului a fost corectată, rezervarea nu a "
+                    + "fost schimbată; verifică fizic cutia și starea rezervării.";
             default -> where + " a raportat evenimentul " + event.type() + ". Verifică starea cutiei în portal.";
         };
     }

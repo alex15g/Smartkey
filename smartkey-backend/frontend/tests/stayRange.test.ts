@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { daysInMonth, mondayOffset, nextSelection, OVERLAP_MESSAGE, rangeHasBlockedNight, shiftMonth } from "@/lib/stay-range";
+import { checkOutNotAfterCheckIn, daysInMonth, mondayOffset, nextSelection, OVERLAP_MESSAGE, rangeHasBlockedNight, shiftMonth } from "@/lib/stay-range";
 
 const blocked = [{ checkIn: "2027-06-10", checkOut: "2027-06-12" }];
 const empty = { checkIn: "", checkOut: "" };
+
+describe("check-out after check-in", () => {
+  it("flags a departure that is the same day or earlier and ignores incomplete ranges", () => {
+    expect(checkOutNotAfterCheckIn("2027-06-10", "2027-06-10")).toBe(true);
+    expect(checkOutNotAfterCheckIn("2027-06-10", "2027-06-09")).toBe(true);
+    expect(checkOutNotAfterCheckIn("2027-06-10", "2027-06-11")).toBe(false);
+    expect(checkOutNotAfterCheckIn("", "2027-06-09")).toBe(false);
+    expect(checkOutNotAfterCheckIn("2027-06-10", "")).toBe(false);
+  });
+});
 
 describe("stay range selection", () => {
   it("first click picks the arrival and the next later click the departure", () => {

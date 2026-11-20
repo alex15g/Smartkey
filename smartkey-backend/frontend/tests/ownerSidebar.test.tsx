@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OwnerSidebar } from "@/components/owner/OwnerSidebar";
 import { sectionGroups } from "@/components/owner/owner-sections";
+import { ro } from "@/lib/i18n/ro";
 
 afterEach(() => cleanup());
 
@@ -15,7 +16,7 @@ describe("owner sidebar", () => {
   it("keeps every section reachable exactly once with its label", () => {
     render(<OwnerSidebar active="overview" onSelect={() => undefined} />);
     const nav = screen.getByRole("navigation", { name: "Meniu proprietar" });
-    const expected = sectionGroups.flatMap((group) => group.items.map(([id, title]) => [id, title]));
+    const expected = sectionGroups.flatMap((group) => group.items.map(([id, titleKey]) => [id, ro[titleKey]]));
     expect(expected).toHaveLength(22);
     expect(new Set(expected.map(([id]) => id)).size).toBe(22);
     for (const [, title] of expected) {

@@ -71,6 +71,26 @@ last will al cutiei (publicat de broker daca legatura cade fara goodbye):
 ```
 daca nu vine nimic 90 de secunde, backend-ul marcheaza cutia offline singur (o cutie fara curent nu apuca sa trimita last will).
 
+#### snapshot al senzorilor la conectare (FN-22, optional)
+status-ul trimis la conectare si la reconectare poate contine starea curenta a senzorilor fiecarui compartiment:
+```json
+{ "online": true, "firmware": "1.0.0", "mode": "ONLINE", "at": "2026-11-12T10:00:00Z",
+  "slots": [ { "slot": 1, "doorOpen": false, "keyPresent": true } ] }
+```
+- `slots` este optional. Fara el, status-ul se trateaza exact ca inainte (compatibil cu un firmware care nu il trimite)
+- `slot` este numarul compartimentului, ca in restul contractului. `doorOpen` si `keyPresent` sunt `true`/`false`; `null` sau lipsa inseamna senzor absent si starea acelui camp nu se atinge
+- heartbeat-ul periodic (la 30 de secunde) nu contine `slots`; astfel urmatorul heartbeat inlocuieste si mesajul retained care avea snapshot-ul
+- ordinea la reconectare: cutia trimite intai evenimentele tinute offline, apoi status-ul cu snapshot. Snapshot-ul descrie starea de dupa acele evenimente
+- `at` este obligatoriu cand exista `slots`. Snapshot-ul se aplica doar daca `at` este la cel mult `heartbeat-timeout` (90 s) fata de ceasul backend-ului, in ambele sensuri. Un status retained vechi, primit de backend la o reabonare dupa repornire, nu mai schimba nimic
+- pentru fiecare compartiment si fiecare categorie (usa, cheie), snapshot-ul se ignora daca backend-ul are deja un eveniment din acea categorie cu `occurredAt` mai nou decat `at`
+- o lista cu mai mult de 64 de intrari se ignora in intregime; un compartiment necunoscut se ignora (doar log)
+- efect in backend, in aceeasi tranzactie cu heartbeat-ul:
+  - stare necunoscuta (`UNKNOWN`) si snapshot cunoscut: starea se completeaza, fara eveniment sau alerta
+  - stare cunoscuta egala cu snapshot-ul: nimic
+  - stare cunoscuta diferita (o schimbare fizica pe care backend-ul nu a primit-o ca eveniment): starea slotului se corecteaza si se inregistreaza o singura data per compartiment si snapshot evenimentul `SLOT_STATE_RECONCILED` (cu `occurredAt = at`, `detail` null), alerta si notificare pentru proprietar
+- reconcilierea nu schimba niciodata starea rezervarii; doar `KEY_REMOVED`, `KEY_RETURNED` si `DOOR_CLOSED` o pot muta. Consecinta: daca snapshot-ul pune cheia `IN_BOX` cat timp o sedere este `CHECKED_IN`, urmatorul `DOOR_CLOSED` poate finaliza check-out-ul dupa regula obisnuita
+- `SLOT_STATE_RECONCILED` conteaza la regula de evenimente vechi pentru ambele categorii: un eveniment de usa sau cheie cu `occurredAt` mai vechi decat snapshot-ul, sosit dupa el, ramane doar in istoric
+
 ## backend spre cutie
 
 ### commands
@@ -177,8 +197,8 @@ daca nu vine nimic 90 de secunde, backend-ul marcheaza cutia offline singur (o c
 - Erorile tranzitorii sunt numai cele de conexiune, timeout, deadlock/serializare sau oprire a PostgreSQL (inclusiv când apar ca și cauză a altei excepții). Orice altă excepție a handlerului, precum și un payload ilizibil (JSON invalid, `null`, topic necunoscut), sunt permanente.
 - Un mesaj permanent eșuat este salvat în `device_dead_letters` (migrarea V28), într-o tranzacție separată de cea a handlerului, și abia apoi primește PUBACK. Dacă salvarea eșuează, mesajul rămâne neconfirmat și este livrat din nou. Erorile tranzitorii nu ajung în această tabelă.
 - `device_dead_letters` păstrează topicul, device-ul, canalul, motivul (`INVALID_PAYLOAD` sau `PROCESSING_FAILED`), numele claselor de excepție (fără mesajul lor), momentul primului și al ultimului eșec și numărul de eșecuri. Același mesaj nu creează rânduri noi: cheia este `messageId`, iar fără el un hash SHA-256 al topicului și payload-ului; packet ID-ul MQTT nu este folosit.
-- Payload-ul salvat este o copie reconstruită numai din câmpurile citite de handler, cu valori scalare: `events` fără `detail` (în afară de `MODE_CHANGED` cu `ONLINE`/`DEGRADED`), `acks` fără `reason`, `status` complet. La `scan` se păstrează doar `messageId` (UUID valid) și `slot`; codul nu este salvat, nu este hash-uit și nu apare în loguri, iar scanarea nu poate fi reluată (oaspetele reintroduce codul). Payload-urile ilizibile nu sunt salvate deloc.
+- Payload-ul salvat este o copie reconstruită numai din câmpurile citite de handler, cu valori scalare: `events` fără `detail` (în afară de `MODE_CHANGED` cu `ONLINE`/`DEGRADED`), `acks` fără `reason`, `status` complet (inclusiv `slots`, doar cu `slot` întreg și `doorOpen`/`keyPresent` booleene). La `scan` se păstrează doar `messageId` (UUID valid) și `slot`; codul nu este salvat, nu este hash-uit și nu apare în loguri, iar scanarea nu poate fi reluată (oaspetele reintroduce codul). Payload-urile ilizibile nu sunt salvate deloc.
 - Reprocesarea este manuală: copia salvată se trimite din nou prin router cu `messageId`-ul original, iar `processed_messages` împiedică aplicarea dublă. Nu există încă API de administrare sau replay automat.
 - Retenție: un job zilnic (03:45) șterge în loturi de câte 1000 rândurile cu `last_failed_at` mai vechi decât `smartkey.device.dead-letter-retention` (implicit `90d`, valoare provizorie până la decizia DEC-11). Un mesaj care continuă să eșueze își actualizează `last_failed_at`, deci nu este șters cât timp eșuează.
-- Simulatorul păstrează evenimentele cât timp procesul rulează fără legătură și le trimite la reconnect. Coada este în memorie: o terminare reală a procesului pierde evenimentele nepublicate; aceasta rămâne limitare până la simularea persistenței firmware-ului.
+- Simulatorul păstrează evenimentele cât timp procesul rulează fără legătură și le trimite la reconnect, înainte de status-ul cu snapshot-ul senzorilor. Comanda `set-slot <n> <door> <key>` schimbă senzorii fără eveniment, pentru a testa reconcilierea. Coada este în memorie: o terminare reală a procesului pierde evenimentele nepublicate; aceasta rămâne limitare până la simularea persistenței firmware-ului.
 - CI-ul rulează testele PostgreSQL 16 și Mosquitto prin Testcontainers; niciun test nu folosește brokerul sau baza PostgreSQL din Compose.

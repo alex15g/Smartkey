@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { intlLocale, type Locale, type MessageKey } from "../../lib/i18n";
+import { useLocale, useT } from "../../lib/i18n/context";
 
 type PhaseState = "NONE" | "ACTIVE" | "USED" | "EXPIRED";
 export type AccessCodeState = {
@@ -14,15 +16,15 @@ type IssuedCodes = {
 };
 type Request = <T,>(path: string, init?: RequestInit) => Promise<T>;
 
-const phaseLabels: Record<PhaseState, string> = {
-  NONE: "fără cod", ACTIVE: "activ", USED: "folosit", EXPIRED: "expirat",
-};
-
-function formatDate(value: string | null) {
-  return value ? new Date(value).toLocaleString("ro-RO") : "—";
+function formatDate(value: string | null, locale: Locale) {
+  return value ? new Date(value).toLocaleString(intlLocale(locale)) : "—";
 }
 
 export function AccessCodePanel({ reservationId, status, request }: { reservationId: string; status: string; request: Request }) {
+  const t = useT();
+  const locale = useLocale();
+  const phase = (value: PhaseState) => t(`owner.ac.ph.${value}` as MessageKey);
+  const date = (value: string | null) => formatDate(value, locale);
   const [state, setState] = useState<AccessCodeState | null>(null);
   const [issued, setIssued] = useState<IssuedCodes | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -34,9 +36,9 @@ export function AccessCodePanel({ reservationId, status, request }: { reservatio
   useEffect(() => {
     let active = true;
     request<AccessCodeState>(path).then((value) => { if (active) setState(value); })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : "Starea PIN-urilor nu s-a putut încărca."); });
+      .catch((e) => { if (active) setError(e instanceof Error ? e.message : t("owner.ac.loadFailed")); });
     return () => { active = false; };
-  }, [request, path]);
+  }, [request, path, t]);
 
   async function issue() {
     setBusy(true); setError(""); setConfirming(false);
@@ -44,34 +46,34 @@ export function AccessCodePanel({ reservationId, status, request }: { reservatio
       setIssued(await request<IssuedCodes>(path, { method: "POST" }));
       //refresh only this panel, a full reload could drop the one-time pins
       await loadState();
-    } catch (e) { setError(e instanceof Error ? e.message : "Emiterea PIN-urilor nu a reușit."); }
+    } catch (e) { setError(e instanceof Error ? e.message : t("owner.ac.issueFailed")); }
     finally { setBusy(false); }
   }
 
   const hasPair = state?.issued === true;
   const confirmedStay = status === "CONFIRMED";
-  return <div className="rounded-xl border border-stone-200 p-4 sm:col-span-2" aria-label="PIN-uri de acces">
-    <h3 className="font-bold">PIN-uri de acces</h3>
+  return <div className="rounded-xl border border-stone-200 p-4 sm:col-span-2" aria-label={t("owner.ac.title")}>
+    <h3 className="font-bold">{t("owner.ac.title")}</h3>
     {state && <p className="mt-1 text-sm" data-testid="access-code-state">
-      {state.validPair ? "Există o pereche de PIN-uri validă." : hasPair ? "PIN-urile emise nu mai sunt toate valabile." : "Nu există PIN-uri active."}
-      {hasPair && <> Sosire: {phaseLabels[state.arrival]} ({formatDate(state.arrivalFrom)} – {formatDate(state.arrivalUntil)}). Plecare: {phaseLabels[state.departure]} ({formatDate(state.departureFrom)} – {formatDate(state.departureUntil)}).</>}
+      {state.validPair ? t("owner.ac.valid") : hasPair ? t("owner.ac.partial") : t("owner.ac.none")}
+      {hasPair && t("owner.ac.window", { arrival: phase(state.arrival), from: date(state.arrivalFrom), until: date(state.arrivalUntil), departure: phase(state.departure), dFrom: date(state.departureFrom), dUntil: date(state.departureUntil) })}
     </p>}
     {error && <p className="mt-2 text-sm text-red-700" role="alert">{error}</p>}
     {!confirming && <button className="button button-secondary mt-3" disabled={busy || !state} onClick={() => hasPair ? setConfirming(true) : void issue()}>
-      {hasPair ? "Reemite PIN-uri" : "Emite PIN-uri"}
+      {hasPair ? t("owner.ac.reissue") : t("owner.ac.issue")}
     </button>}
-    {confirming && <div className="mt-3 rounded-lg bg-amber-50 p-3 text-sm" role="alertdialog" aria-label="Confirmă reemiterea">
-      <p>Reemiterea revocă PIN-urile active.{confirmedStay ? " Rezervarea este confirmată, deci noile PIN-uri sunt trimise și oaspetelui prin email." : ""}</p>
+    {confirming && <div className="mt-3 rounded-lg bg-amber-50 p-3 text-sm" role="alertdialog" aria-label={t("owner.ac.confirmAria")}>
+      <p>{t("owner.ac.revokes")}{confirmedStay ? t("owner.ac.emailed") : ""}</p>
       <div className="mt-2 flex gap-2">
-        <button className="button" disabled={busy} onClick={() => void issue()}>Confirmă reemiterea</button>
-        <button className="button button-secondary" onClick={() => setConfirming(false)}>Renunță</button>
+        <button className="button" disabled={busy} onClick={() => void issue()}>{t("owner.ac.confirmAria")}</button>
+        <button className="button button-secondary" onClick={() => setConfirming(false)}>{t("owner.rt.discard")}</button>
       </div>
     </div>}
     {issued && <div className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm" role="status">
-      <p className="font-bold">Se afișează o singură dată. Reemiterea revocă PIN-urile active anterioare.</p>
-      {issued.arrivalCode && <p>PIN sosire: <strong className="font-mono text-lg" data-testid="arrival-pin">{issued.arrivalCode}</strong> ({formatDate(issued.arrivalFrom)} – {formatDate(issued.arrivalUntil)})</p>}
-      <p>PIN plecare: <strong className="font-mono text-lg" data-testid="departure-pin">{issued.departureCode}</strong> ({formatDate(issued.departureFrom)} – {formatDate(issued.departureUntil)})</p>
-      <button className="mt-2 text-emerald-800 underline" onClick={() => setIssued(null)}>Ascunde PIN-urile</button>
+      <p className="font-bold">{t("owner.ac.once")}</p>
+      {issued.arrivalCode && <p>{t("owner.ac.arrivalPin")} <strong className="font-mono text-lg" data-testid="arrival-pin">{issued.arrivalCode}</strong> ({date(issued.arrivalFrom)} – {date(issued.arrivalUntil)})</p>}
+      <p>{t("owner.ac.departurePin")} <strong className="font-mono text-lg" data-testid="departure-pin">{issued.departureCode}</strong> ({date(issued.departureFrom)} – {date(issued.departureUntil)})</p>
+      <button className="mt-2 text-emerald-800 underline" onClick={() => setIssued(null)}>{t("owner.ac.hide")}</button>
     </div>}
   </div>;
 }

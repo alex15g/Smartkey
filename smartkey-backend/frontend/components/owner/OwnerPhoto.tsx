@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useAuth } from "../../lib/auth";
+import { useT } from "../../lib/i18n/context";
 
 export function OwnerPhoto({ src, alt }: { src: string; alt: string }) {
   const { accessToken, refresh } = useAuth();
+  const t = useT();
   const [imageUrl, setImageUrl] = useState("");
   const [error, setError] = useState(false);
 
@@ -41,12 +43,12 @@ export function OwnerPhoto({ src, alt }: { src: string; alt: string }) {
     };
   }, [accessToken, refresh, src]);
 
-  if (error) return <div role="img" aria-label={`${alt}: imaginea nu a putut fi încărcată`}
+  if (error) return <div role="img" aria-label={t("owner.op.failedAlt", { alt })}
     className="flex aspect-[4/3] items-center justify-center bg-stone-100 p-3 text-center text-sm text-stone-600">
-    Imaginea nu a putut fi încărcată.
+    {t("owner.op.failed")}
   </div>;
   if (!imageUrl) return <div role="status" className="flex aspect-[4/3] items-center justify-center bg-stone-100 text-sm text-stone-500">
-    Se încarcă fotografia…
+    {t("owner.op.loading")}
   </div>;
   return <Image src={imageUrl} alt={alt} width={800} height={600}
     className="aspect-[4/3] w-full object-cover" unoptimized />;

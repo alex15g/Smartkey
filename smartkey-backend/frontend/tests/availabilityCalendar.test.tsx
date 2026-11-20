@@ -43,6 +43,15 @@ describe("availability calendar range selection", () => {
     expect(screen.getByRole("button", { name: /^10 iunie: selectat/ })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("keeps the seven columns equal and the day cells square so a long month name or zoom cannot stretch them", async () => {
+    render(<Harness />);
+    const first = await screen.findByRole("button", { name: /^10 iunie:/ });
+    expect(first.className).toContain("aspect-square");
+    expect(first.className).toContain("min-w-0");
+    const grid = first.parentElement!;
+    expect(grid.className).toContain("grid-cols-[repeat(7,minmax(0,1fr))]");
+  });
+
   it("disables blocked days for arrival and past days", async () => {
     render(<Harness />);
     expect(await day("20 iunie")).toBeDisabled();

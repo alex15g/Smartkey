@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { DEFAULT_LOCALE, intlLocale, translate, type Locale } from "../../lib/i18n";
+import { useLocale, useT } from "../../lib/i18n/context";
 
 export type StayTimeRequest = {
   id: string; reservationId: string; kind: "EARLY_CHECK_IN" | "LATE_CHECK_OUT"; status: string;
@@ -9,23 +11,23 @@ export type StayTimeRequest = {
 };
 type Request = <T,>(path: string, init?: RequestInit) => Promise<T>;
 
-const kindLabels = { EARLY_CHECK_IN: "Check-in mai devreme", LATE_CHECK_OUT: "Check-out mai târziu" } as const;
-
-//backend messages for the decision rules, shown in romanian
-export function stayTimeDecisionError(message: string) {
-  if (message.includes("already booked")) return "Perioada cerută se suprapune cu o altă rezervare sau blocare.";
-  if (message.includes("already decided")) return "Cererea a fost deja tratată.";
-  if (message.includes("no longer")) return "Rezervarea nu mai acceptă această cerere.";
+//backend messages for the decision rules, shown in the chosen language
+export function stayTimeDecisionError(message: string, locale: Locale = DEFAULT_LOCALE) {
+  if (message.includes("already booked")) return translate(locale, "owner.sr.booked");
+  if (message.includes("already decided")) return translate(locale, "owner.sr.decided");
+  if (message.includes("no longer")) return translate(locale, "owner.sr.noLonger");
   return message;
 }
 
-function when(value: string) {
-  return new Date(value).toLocaleString("ro-RO", { dateStyle: "short", timeStyle: "short" });
+function when(value: string, locale: Locale) {
+  return new Date(value).toLocaleString(intlLocale(locale), { dateStyle: "short", timeStyle: "short" });
 }
 
 export function StayTimeRequestsPanel({ requests, request, onChanged, onError, empty }: {
   requests: StayTimeRequest[]; request: Request; onChanged: () => Promise<void>; onError?: (message: string) => void; empty?: string;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
 
@@ -37,7 +39,7 @@ export function StayTimeRequestsPanel({ requests, request, onChanged, onError, e
       });
       await onChanged();
     } catch (reason) {
-      const message = reason instanceof Error ? stayTimeDecisionError(reason.message) : "Operațiunea nu a reușit.";
+      const message = reason instanceof Error ? stayTimeDecisionError(reason.message, locale) : t("owner.failed");
       setError(message); onError?.(message);
     }
   }
@@ -48,16 +50,16 @@ export function StayTimeRequestsPanel({ requests, request, onChanged, onError, e
       const early = item.kind === "EARLY_CHECK_IN";
       const reason = reasons[item.id] ?? "";
       return <article key={item.id} className="rounded-xl border border-stone-200 p-4 text-sm">
-        <p className="font-bold">{kindLabels[item.kind]} · {item.guestName} · {item.cabinName}</p>
-        <p className="mt-1">{early ? "Check-in" : "Check-out"} actual: {when(early ? item.checkIn : item.checkOut)} → cerut: <strong>{when(item.requestedAt)}</strong></p>
-        {item.guestNote && <p className="mt-1 text-stone-600">Mențiune oaspete: {item.guestNote}</p>}
-        {item.neighbourAt && <p className="mt-1 text-stone-600">{early ? "Check-out-ul anterior pe cabană" : "Următoarea sosire pe cabană"}: {when(item.neighbourAt)}</p>}
-        {item.conflict && <p role="alert" className="error mt-2">Perioada cerută se suprapune cu o altă rezervare sau blocare. Aprobarea va fi refuzată.</p>}
+        <p className="font-bold">{t(`owner.sr.kind.${item.kind}`)} · {item.guestName} · {item.cabinName}</p>
+        <p className="mt-1">{t("owner.sr.current", { kind: early ? "Check-in" : "Check-out", at: when(early ? item.checkIn : item.checkOut, locale) })} <strong>{when(item.requestedAt, locale)}</strong></p>
+        {item.guestNote && <p className="mt-1 text-stone-600">{t("owner.sr.guestNote", { note: item.guestNote })}</p>}
+        {item.neighbourAt && <p className="mt-1 text-stone-600">{early ? t("owner.sr.prevCheckout") : t("owner.sr.nextArrival")}: {when(item.neighbourAt, locale)}</p>}
+        {item.conflict && <p role="alert" className="error mt-2">{t("owner.sr.conflict")}</p>}
         <div className="mt-3 flex flex-wrap items-end gap-2">
-          <button className="button" disabled={item.conflict} onClick={() => void decide(item, "approve")}>Aprobă</button>
-          <input aria-label={`Motiv refuz ${item.id}`} className="min-w-0 flex-1 rounded-lg border p-2" value={reason} placeholder="Motiv refuz"
+          <button className="button" disabled={item.conflict} onClick={() => void decide(item, "approve")}>{t("owner.sr.approve")}</button>
+          <input aria-label={t("owner.sr.reasonAria", { id: item.id })} className="min-w-0 flex-1 rounded-lg border p-2" value={reason} placeholder={t("owner.rc.rejectPh")}
             onChange={(event) => setReasons((current) => ({ ...current, [item.id]: event.target.value }))} />
-          <button className="button button-secondary" disabled={!reason.trim()} onClick={() => void decide(item, "reject")}>Refuză</button>
+          <button className="button button-secondary" disabled={!reason.trim()} onClick={() => void decide(item, "reject")}>{t("owner.rc.reject")}</button>
         </div>
       </article>;
     })}

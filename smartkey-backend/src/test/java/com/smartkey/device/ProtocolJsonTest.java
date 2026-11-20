@@ -23,6 +23,7 @@ import com.smartkey.device.protocol.AckStatus;
 import com.smartkey.device.protocol.CommandMessage;
 import com.smartkey.device.protocol.EventMessage;
 import com.smartkey.device.protocol.ScanMessage;
+import com.smartkey.device.protocol.SlotSnapshot;
 import com.smartkey.device.protocol.StatusMessage;
 
 //same settings as the mapper of spring boot
@@ -95,6 +96,23 @@ class ProtocolJsonTest {
         assertThat(status.online()).isTrue();
         assertThat(status.firmware()).isEqualTo("1.2.0");
         assertThat(status.mode()).isEqualTo(KeyBoxMode.DEGRADED);
+        assertThat(status.slots()).isNull();
+    }
+
+    @Test
+    void readsAConnectStatusWithASensorSnapshot() throws Exception {
+        StatusMessage status = mapper.readValue("{\"online\":true,\"firmware\":\"1.2.0\",\"mode\":\"ONLINE\","
+                + "\"at\":\"2026-11-12T10:00:00Z\",\"slots\":[{\"slot\":1,\"doorOpen\":false,\"keyPresent\":true,"
+                + "\"future\":1},{\"slot\":2,\"doorOpen\":null}]}", StatusMessage.class);
+
+        assertThat(status.at()).isEqualTo(Instant.parse("2026-11-12T10:00:00Z"));
+        assertThat(status.slots()).containsExactly(new SlotSnapshot(1, false, true), new SlotSnapshot(2, null, null));
+    }
+
+    @Test
+    void snapshotThatIsNotAListIsRefused() {
+        assertThatThrownBy(() -> mapper.readValue("{\"online\":true,\"slots\":5}", StatusMessage.class))
+                .isInstanceOf(Exception.class);
     }
 
     @Test

@@ -4,9 +4,11 @@ import { useMemo, useState, type FormEvent } from "react";
 import { createReservation, getQuote } from "@/lib/api/client";
 import type { PriceQuote, PublicCabin, PublicExtra, PublicProperty } from "@/lib/api/types";
 import { localDateTimeToIso, validSearchDates } from "@/lib/booking";
+import { addCalendarDays } from "@/lib/calendar-dates";
 import { intlLocale, type Locale } from "@/lib/i18n";
 import { useLocale, useT } from "@/lib/i18n/context";
-import type { StayRange } from "@/lib/stay-range";
+import { checkOutNotAfterCheckIn, type StayRange } from "@/lib/stay-range";
+import { hourOptions } from "@/lib/time-options";
 import { clearReservationIdempotencyKey, getReservationIdempotencyKey } from "@/lib/reservationIdempotency";
 
 function money(value: number, currency: string, locale: Locale) {
@@ -43,6 +45,7 @@ export function ReservationForm({ property, cabin, extras = [], initialCheckIn =
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const reversedDates = checkOutNotAfterCheckIn(checkIn, checkOut);
   const datesValid = useMemo(() => validSearchDates(checkIn, checkOut, Number(guests)), [checkIn, checkOut, guests]);
   //a quote is shown only while the dates and guests are the ones it was calculated for
   const quoteKey = `${checkIn}|${checkOut}|${guests}|${[...selectedExtras].sort().join(",")}|${coupon.trim()}`;
@@ -123,9 +126,17 @@ export function ReservationForm({ property, cabin, extras = [], initialCheckIn =
     <form onSubmit={submit} className="mt-6 grid gap-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="field"><label htmlFor="check-in">{t("search.checkIn")}</label><input id="check-in" type="date" value={checkIn} onChange={(event) => changeDates({ checkIn: event.target.value, checkOut })} required /></div>
-        <div className="field"><label htmlFor="check-out">{t("search.checkOut")}</label><input id="check-out" type="date" value={checkOut} onChange={(event) => changeDates({ checkIn, checkOut: event.target.value })} required /></div>
+        <div className="field"><label htmlFor="check-out">{t("search.checkOut")}</label>
+          <input id="check-out" type="date" value={checkOut} min={checkIn ? addCalendarDays(checkIn, 1) : undefined}
+            aria-invalid={reversedDates || undefined} aria-describedby={reversedDates ? "check-out-error" : undefined}
+            onChange={(event) => changeDates({ checkIn, checkOut: event.target.value })} required />
+          {reversedDates && <p className="error text-sm" id="check-out-error" role="alert">{t("search.checkOutAfter")}</p>}</div>
         <div className="field"><label htmlFor="guest-count">{t("form.guests")}</label><input id="guest-count" type="number" min="1" max={cabin.capacity} value={guests} onChange={(event) => setGuests(event.target.value)} required /></div>
-        <div className="field"><label htmlFor="arrival-time">{t("form.arrival")}</label><input id="arrival-time" type="time" value={arrivalTime} onChange={(event) => setArrivalTime(event.target.value)} /></div>
+        <div className="field"><label htmlFor="arrival-time">{t("form.arrival")}</label>
+          <select id="arrival-time" value={arrivalTime} onChange={(event) => setArrivalTime(event.target.value)}>
+            <option value="">—</option>
+            {hourOptions(arrivalTime).map((hour) => <option key={hour} value={hour}>{hour}</option>)}
+          </select></div>
       </div>
       {extras.length > 0 && <fieldset className="grid gap-2">
         <legend className="font-bold">{t("form.extras")}</legend>

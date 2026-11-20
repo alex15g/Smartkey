@@ -17,7 +17,7 @@ flowchart LR
 ```
 
 - One deployable backend; modules are Java packages under `com.smartkey`.
-- The frontend never talks to the database or the broker. It calls the backend through the Next.js `/api` rewrite, whose target `SMARTKEY_API_URL` is fixed at build time.
+- The frontend never talks to the database or the broker. Browser calls to `/api/*` go through the Next.js BFF route handler `frontend/app/api/[...path]/route.ts`, which forwards them to `SMARTKEY_API_URL` (read at runtime), keeps the refresh token in an `HttpOnly` cookie and refuses cross-origin state-changing requests. Server-rendered public pages call the backend directly with the same variable. There is no `/api` rewrite: a rewrite would run before the dynamic route and bypass the handler.
 - PostgreSQL is the coordination point for all instances: row locks, `FOR UPDATE SKIP LOCKED` job claims, rate-limit counters, idempotency keys. There is no Redis.
 
 ## Backend modules and boundaries
@@ -148,6 +148,13 @@ sequenceDiagram
 - **Revocation:** `disableClient` closes the open session and blocks reconnects.
 - **Bootstrap:** the admin and backend accounts are created by `mosquitto/dynsec-setup.sh`.
 - **Not covered:** the password reaching the physical box is outside the backend (BLOCKED until firmware exists).
+
+## Frontend language (RO/EN)
+
+- The language is a cookie (`lang`, default `ro`). Server components read it with `getTranslator()` (`lib/i18n/server.ts`), client components with `useT()`/`useLocale()` (`lib/i18n/context.tsx`, provided by the root layout). `LanguageSwitcher` stores the cookie and calls `router.refresh()`; there is no URL prefix, so there is no `hreflang`.
+- Dictionaries live in `frontend/lib/i18n/`: `ro.ts` is the source of the keys, `en.ts` has the type `Record<keyof typeof ro, string>` (a missing key does not compile), `owner-ro.ts`/`owner-en.ts` hold the owner portal texts and are spread into the main dictionaries. A test checks key and placeholder parity.
+- Dates and money use `intlLocale(locale)` (`ro-RO`/`en-GB`). Helpers that are not components (error mappers, label functions, `formatValue`, `formatCalendarDate`) take an optional `locale` that defaults to Romanian.
+- Text that comes from the backend (error `detail`, notification and email text, owner-written content) is shown as it arrives.
 
 ## Infrastructure
 

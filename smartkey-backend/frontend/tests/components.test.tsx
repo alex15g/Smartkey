@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 import { SearchForm } from "@/components/public/SearchForm";
@@ -46,6 +46,32 @@ describe("public guest components", () => {
     fireEvent.click(screen.getByRole("button", { name: "Caută disponibilitate" }));
     expect(screen.getByRole("alert")).toHaveTextContent("date valide");
     expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("shows an inline message when the check-out is not after the check-in and does not navigate", () => {
+    render(<SearchForm slug={property.slug} />);
+    fireEvent.change(screen.getByLabelText("Sosire"), { target: { value: "2027-06-10" } });
+    const checkOut = screen.getByLabelText("Plecare");
+    expect(checkOut).toHaveAttribute("min", "2027-06-11");
+    fireEvent.change(checkOut, { target: { value: "2027-06-10" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Data de plecare trebuie să fie după data de sosire.");
+    expect(checkOut).toHaveAttribute("aria-invalid", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Caută disponibilitate" }));
+    expect(mocks.push).not.toHaveBeenCalled();
+    fireEvent.change(checkOut, { target: { value: "2027-06-12" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("flags a reversed range in the booking form and offers the arrival time as whole hours", () => {
+    render(<ReservationForm property={property} cabin={cabin} initialCheckIn="2027-06-05" initialCheckOut="2027-06-03" />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Data de plecare trebuie să fie după data de sosire.");
+    expect(screen.getByLabelText("Plecare")).toHaveAttribute("min", "2027-06-06");
+    expect(screen.getByRole("button", { name: "Calculează prețul" })).toBeDisabled();
+    const arrival = screen.getByLabelText("Ora estimată de sosire");
+    expect(arrival.tagName).toBe("SELECT");
+    expect(within(arrival).getAllByRole("option")).toHaveLength(25);
+    fireEvent.change(screen.getByLabelText("Plecare"), { target: { value: "2027-06-07" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows the empty gallery state", () => {

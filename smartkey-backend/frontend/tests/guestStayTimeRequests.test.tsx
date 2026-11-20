@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GuestStayTimeRequests, stayTimeErrorMessage } from "@/components/public/GuestStayTimeRequests";
 
@@ -21,20 +21,29 @@ describe("guest stay time requests", () => {
 
   it("offers only the kinds the backend allows", () => {
     renderForm({ earlyAllowed: false });
-    const options = screen.getAllByRole("option").map((option) => option.textContent);
+    const options = within(screen.getByLabelText("Tip cerere")).getAllByRole("option").map((option) => option.textContent);
     expect(options).toEqual(["Check-out mai târziu"]);
+  });
+
+  it("offers the requested time as whole hours only", () => {
+    renderForm();
+    const time = screen.getByLabelText("Ora dorită");
+    expect(time.tagName).toBe("SELECT");
+    const labels = Array.from(time.querySelectorAll("option")).map((option) => option.textContent).filter((label) => label !== "—");
+    expect(labels).toHaveLength(24);
+    expect(labels.every((label) => /^\d\d:00$/.test(label ?? ""))).toBe(true);
   });
 
   it("sends the chosen kind, time and note and refreshes the page", async () => {
     mocks.requestGuestStayTime.mockResolvedValue({});
     renderForm();
     fireEvent.change(screen.getByLabelText("Tip cerere"), { target: { value: "LATE_CHECK_OUT" } });
-    fireEvent.change(screen.getByLabelText("Ora dorită"), { target: { value: "13:30" } });
+    fireEvent.change(screen.getByLabelText("Ora dorită"), { target: { value: "13:00" } });
     fireEvent.change(screen.getByLabelText("Mențiune (opțional)"), { target: { value: "  zbor târziu " } });
     fireEvent.click(screen.getByRole("button", { name: "Trimite cererea" }));
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Cererea a fost trimisă"));
-    expect(mocks.requestGuestStayTime).toHaveBeenCalledWith("tok-1", { kind: "LATE_CHECK_OUT", time: "13:30", note: "zbor târziu" });
+    expect(mocks.requestGuestStayTime).toHaveBeenCalledWith("tok-1", { kind: "LATE_CHECK_OUT", time: "13:00", note: "zbor târziu" });
     expect(mocks.refresh).toHaveBeenCalled();
   });
 

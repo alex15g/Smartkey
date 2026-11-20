@@ -6,6 +6,7 @@ import { requestGuestStayTime } from "@/lib/api/client";
 import type { GuestStayTimeRequest } from "@/lib/api/types";
 import { DEFAULT_LOCALE, intlLocale, translate, type Locale } from "@/lib/i18n";
 import { useLocale, useT } from "@/lib/i18n/context";
+import { hourOptions } from "@/lib/time-options";
 
 const kinds = ["EARLY_CHECK_IN", "LATE_CHECK_OUT"] as const;
 
@@ -65,7 +66,10 @@ export function GuestStayTimeRequests({ token, timezone, earlyAllowed, lateAllow
           {allowedKinds.map((item) => <option key={item} value={item}>{t(`stay.kind.${item}`)}</option>)}
         </select></label>
       <label className="field"><span>{t("stay.time")}</span>
-        <input type="time" value={time} onChange={(event) => setTime(event.target.value)} required /></label>
+        <select value={time} onChange={(event) => setTime(event.target.value)} required>
+          <option value="">—</option>
+          {hourOptions(time).map((hour) => <option key={hour} value={hour}>{hour}</option>)}
+        </select></label>
       <label className="field sm:col-span-2"><span>{t("stay.note")}</span>
         <textarea value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} /></label>
       <p className="text-xs text-stone-500 sm:col-span-2">{t("stay.help", { timezone })}</p>

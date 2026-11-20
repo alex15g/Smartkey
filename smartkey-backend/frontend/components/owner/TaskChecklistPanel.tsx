@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, useCallback, useEffect, useState } from "react";
+import { useT } from "../../lib/i18n/context";
 import { OwnerPhoto } from "./OwnerPhoto";
 
 type Request = <T,>(path: string, init?: RequestInit) => Promise<T>;
@@ -11,6 +12,7 @@ export type TaskPhoto = { id: string; url: string; contentType: string; size: nu
 export function TaskChecklistPanel({ taskId, base, request, canDeletePhotos = false, onError }: {
   taskId: string; base: "cleaning/tasks" | "staff/cleaning/tasks"; request: Request; canDeletePhotos?: boolean; onError?: (message: string) => void;
 }) {
+  const t = useT();
   const [items, setItems] = useState<ChecklistItem[]>([]);
   const [photos, setPhotos] = useState<TaskPhoto[]>([]);
   const [busy, setBusy] = useState(false);
@@ -27,8 +29,8 @@ export function TaskChecklistPanel({ taskId, base, request, canDeletePhotos = fa
         request<ChecklistItem[]>(`${base}/${taskId}/checklist`), request<TaskPhoto[]>(`${base}/${taskId}/photos`),
       ]);
       setItems(list); setPhotos(files); setError("");
-    } catch (reason) { fail(reason, "Lista nu a putut fi încărcată."); }
-  }, [base, fail, request, taskId]);
+    } catch (reason) { fail(reason, t("owner.ck.loadFailed")); }
+  }, [base, fail, request, t, taskId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
@@ -41,7 +43,7 @@ export function TaskChecklistPanel({ taskId, base, request, canDeletePhotos = fa
         method: "PATCH", body: JSON.stringify({ done: !item.done }),
       }));
       setError("");
-    } catch (reason) { fail(reason, "Punctul nu a putut fi salvat."); }
+    } catch (reason) { fail(reason, t("owner.ck.itemFailed")); }
   }
 
   async function upload(event: ChangeEvent<HTMLInputElement>) {
@@ -53,20 +55,20 @@ export function TaskChecklistPanel({ taskId, base, request, canDeletePhotos = fa
       const body = new FormData(); body.set("file", file);
       await request(`${base}/${taskId}/photos`, { method: "POST", body });
       await load();
-    } catch (reason) { fail(reason, "Fotografia nu a putut fi încărcată."); }
+    } catch (reason) { fail(reason, t("owner.ck.photoUploadFailed")); }
     finally { setBusy(false); input.value = ""; }
   }
 
   async function remove(photo: TaskPhoto) {
     try { await request(`${base}/${taskId}/photos/${photo.id}`, { method: "DELETE" }); await load(); }
-    catch (reason) { fail(reason, "Fotografia nu a putut fi ștearsă."); }
+    catch (reason) { fail(reason, t("owner.ck.photoDeleteFailed")); }
   }
 
   return <div className="grid gap-4 text-sm">
     {error && <p role="alert" className="error">{error}</p>}
     <div>
-      <h3 className="font-bold">Listă de verificare</h3>
-      {items.length === 0 && <p className="notice mt-2">Această sarcină nu are listă de verificare.</p>}
+      <h3 className="font-bold">{t("owner.ck.title")}</h3>
+      {items.length === 0 && <p className="notice mt-2">{t("owner.ck.none")}</p>}
       <ul className="mt-2 grid gap-1">
         {items.map((item) => <li key={item.id}>
           <label className="flex items-center gap-2">
@@ -77,15 +79,15 @@ export function TaskChecklistPanel({ taskId, base, request, canDeletePhotos = fa
       </ul>
     </div>
     <div>
-      <h3 className="font-bold">Fotografii</h3>
-      {photos.length === 0 && <p className="notice mt-2">Nu există fotografii.</p>}
+      <h3 className="font-bold">{t("owner.ck.photos")}</h3>
+      {photos.length === 0 && <p className="notice mt-2">{t("owner.ck.noPhotos")}</p>}
       <div className="mt-2 grid gap-3 sm:grid-cols-3">
         {photos.map((photo) => <figure key={photo.id}>
-          <OwnerPhoto src={photo.url} alt="Fotografie din timpul curățeniei" />
-          {canDeletePhotos && <button type="button" className="mt-1 text-sm text-red-700 underline" onClick={() => void remove(photo)}>Șterge fotografia</button>}
+          <OwnerPhoto src={photo.url} alt={t("owner.ck.photoAlt")} />
+          {canDeletePhotos && <button type="button" className="mt-1 text-sm text-red-700 underline" onClick={() => void remove(photo)}>{t("owner.ck.deletePhoto")}</button>}
         </figure>)}
       </div>
-      <label className="field mt-3"><span>Adaugă fotografie (JPEG sau PNG, maximum 5 MB)</span>
+      <label className="field mt-3"><span>{t("owner.ck.addPhoto")}</span>
         <input type="file" accept="image/jpeg,image/png" disabled={busy || photos.length >= 10} onChange={(event) => void upload(event)} />
       </label>
     </div>

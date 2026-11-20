@@ -134,6 +134,17 @@ describe("ical events panel", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
+  it("refuses a claim whose check-out is not after the check-in", () => {
+    const { request } = setup([event()]);
+    fireEvent.click(within(card()).getByRole("button", { name: "Creează rezervare din eveniment" }));
+    fireEvent.change(screen.getByLabelText("Nume oaspete"), { target: { value: "Maria" } });
+    fireEvent.change(screen.getByLabelText("Email oaspete"), { target: { value: "maria@example.com" } });
+    fireEvent.change(screen.getByLabelText("Check-out"), { target: { value: "2027-04-10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Creează rezervarea" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Data de check-out trebuie să fie după data de check-in.");
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("validates the claim form without a request", () => {
     const { request } = setup([event()]);
     fireEvent.click(within(card()).getByRole("button", { name: "Creează rezervare din eveniment" }));

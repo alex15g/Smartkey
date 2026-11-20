@@ -21,6 +21,7 @@ import javax.crypto.spec.PBEKeySpec;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.smartkey.device.protocol.Channel;
 import com.smartkey.device.protocol.Topics;
@@ -51,8 +52,13 @@ public class SimulatedKeyBox {
     private final Map<String, LocalCode> localCodes = new ConcurrentHashMap<>();
     private final Set<String> consumedCodes = ConcurrentHashMap.newKeySet();
     private volatile long codesVersion;
+    //what the door and key sensors of each slot read now, reported in the status at connect
+    private final Map<Integer, Sensors> sensors = new ConcurrentHashMap<>();
 
     private record Outgoing(String topic, String payload) {
+    }
+
+    private record Sensors(boolean doorOpen, boolean keyPresent) {
     }
 
     private record LocalCode(String codeRef, int slot, int iterations, byte[] salt, byte[] hash,
@@ -70,19 +76,24 @@ public class SimulatedKeyBox {
         this.config = config;
         this.transport = transport;
         this.clock = clock;
+        //a new box starts with closed doors and every key inside
+        for (int slot = 1; slot <= config.slots(); slot++) {
+            sensors.put(slot, new Sensors(false, true));
+        }
         this.transport.onCommand(this::onCommand);
     }
 
     public void start() throws Exception {
         connect();
-        heartbeat.scheduleAtFixedRate(this::sendStatusQuietly, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
+        heartbeat.scheduleAtFixedRate(this::sendHeartbeat, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
     }
 
     public synchronized void connect() throws Exception {
         transport.connect();
         connected = true;
-        sendStatus();
+        //the kept events go first, the snapshot then describes the state after them
         flushOfflineEvents();
+        sendStatus(true);
         say("connected as " + config.deviceId());
     }
 
@@ -118,21 +129,38 @@ public class SimulatedKeyBox {
     //a door opened without an unlock is a forced door, the server must notice it
     public void doorOpened(int slot) {
         say(unlocked.contains(slot) ? "door " + slot + " opened" : "door " + slot + " FORCED open");
+        updateSensors(slot, true, null);
         event("DOOR_OPENED", slot, null);
     }
 
     public void doorClosed(int slot) {
         unlocked.remove(slot);
         say("door " + slot + " closed and locked");
+        updateSensors(slot, false, null);
         event("DOOR_CLOSED", slot, null);
     }
 
     public void keyRemoved(int slot) {
+        updateSensors(slot, null, false);
         event("KEY_REMOVED", slot, null);
     }
 
     public void keyReturned(int slot) {
+        updateSensors(slot, null, true);
         event("KEY_RETURNED", slot, null);
+    }
+
+    //changes the sensors without any event, like a box that lost its event queue in a reboot
+    //the backend only hears about it from the snapshot at the next connect
+    public boolean setSensors(int slot, boolean doorOpen, boolean keyPresent) {
+        if (!sensors.containsKey(slot)) {
+            say("unknown slot " + slot);
+            return false;
+        }
+        sensors.put(slot, new Sensors(doorOpen, keyPresent));
+        say("sensors of slot " + slot + " set to door " + (doorOpen ? "open" : "closed")
+                + ", key " + (keyPresent ? "in" : "out") + " without an event");
+        return true;
     }
 
     public void boxEvent(String type, String detail) {
@@ -191,7 +219,28 @@ public class SimulatedKeyBox {
     public String describe() {
         return "device=" + config.deviceId() + " connected=" + connected + " mode=" + mode
                 + " unlockedSlots=" + unlocked + " dropAcks=" + dropAcks
-                + " codes=" + localCodes.size() + " codesVersion=" + codesVersion;
+                + " codes=" + localCodes.size() + " codesVersion=" + codesVersion
+                + " sensors=" + describeSensors();
+    }
+
+    private String describeSensors() {
+        StringBuilder text = new StringBuilder("[");
+        sensors.keySet().stream().sorted().forEach(slot -> {
+            Sensors state = sensors.get(slot);
+            if (text.length() > 1) {
+                text.append(", ");
+            }
+            text.append(slot).append(":door=").append(state.doorOpen() ? "open" : "closed")
+                    .append(",key=").append(state.keyPresent() ? "in" : "out");
+        });
+        return text.append(']').toString();
+    }
+
+    //an event for a slot this box does not have changes no sensor
+    private void updateSensors(int slot, Boolean doorOpen, Boolean keyPresent) {
+        sensors.computeIfPresent(slot, (number, current) -> new Sensors(
+                doorOpen == null ? current.doorOpen() : doorOpen,
+                keyPresent == null ? current.keyPresent() : keyPresent));
     }
 
     private boolean matches(int slot, String code, LocalCode entry) {
@@ -369,19 +418,31 @@ public class SimulatedKeyBox {
         }
     }
 
-    private void sendStatusQuietly() {
+    //called by the timer, package visible for the tests
+    void sendHeartbeat() {
         if (!connected) {
             return;
         }
-        sendStatus();
+        sendStatus(false);
     }
 
-    private void sendStatus() {
+    //the snapshot goes only with the status at connect, the periodic heartbeat replaces the retained one
+    private void sendStatus(boolean withSnapshot) {
         ObjectNode status = mapper.createObjectNode();
         status.put("online", true);
         status.put("firmware", FIRMWARE);
         status.put("mode", mode);
         status.put("at", clock.instant().toString());
+        if (withSnapshot) {
+            ArrayNode slots = status.putArray("slots");
+            sensors.keySet().stream().sorted().forEach(slot -> {
+                Sensors state = sensors.get(slot);
+                ObjectNode entry = slots.addObject();
+                entry.put("slot", slot);
+                entry.put("doorOpen", state.doorOpen());
+                entry.put("keyPresent", state.keyPresent());
+            });
+        }
         publish(Topics.of(config.deviceId(), Channel.STATUS), status.toString(), true);
     }
 
