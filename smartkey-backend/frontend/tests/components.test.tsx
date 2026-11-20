@@ -99,7 +99,7 @@ describe("public guest components", () => {
       cancellationPolicyVersion: "cancel-3", paymentMethod: "CASH", termsAccepted: true,
       cancellationPolicyAccepted: true, privacyAccepted: true,
     });
-    expect(await screen.findByRole("status")).toHaveTextContent("PENDING");
+    expect(await screen.findByRole("status")).toHaveTextContent("În așteptarea confirmării");
     expect(screen.getByRole("link", { name: "Vezi cererea de rezervare" })).toHaveAttribute("href", "http://localhost:3000/reservations/opaque-token");
     expect(mocks.createReservation.mock.calls[0][1]).toBe("reservation-key-1");
     expect(sessionStorage.length).toBe(0);

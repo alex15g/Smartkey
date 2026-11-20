@@ -42,11 +42,41 @@ test.describe("owner portal on a phone", () => {
     await expect.poll(async () => (await toggle.boundingBox())?.y ?? 999).toBeLessThan(20);
   });
 
+  test("the drawer takes the focus, gives it back, and a chosen section starts at the top", async ({ page }) => {
+    await signInAsOwner(page);
+    const toggle = page.getByRole("button", { name: "Meniu" });
+    const nav = page.getByRole("navigation", { name: "Meniu proprietar" });
+    await toggle.click();
+    await expect(nav.getByRole("button").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(toggle).toBeFocused();
+
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await toggle.click();
+    await nav.getByRole("button", { name: "Plăți" }).click();
+    await expect(page.locator("#owner-content")).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
   test("wide tables scroll inside their own container", async ({ page }) => {
     await signInAsOwner(page);
     await openSection(page, "Plăți");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe("skip link", () => {
+  test("is the first tab stop and moves the focus to the page content", async ({ page }) => {
+    await page.goto("/login");
+    await page.waitForLoadState("networkidle");
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Sari la conținut" });
+    await expect(skip).toBeFocused();
+    await expect(skip).toBeInViewport();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#main-content")).toBeFocused();
   });
 });
 

@@ -5,6 +5,7 @@ import { SearchForm } from "@/components/public/SearchForm";
 import type { Metadata } from "next";
 import { getPublicCabins, getPublicProperty } from "@/lib/api/public-data";
 import type { PublicCabin, PublicProperty } from "@/lib/api/types";
+import { hasMessage } from "@/lib/i18n";
 import { getTranslator } from "@/lib/i18n/server";
 import { metaDescription } from "@/lib/seo";
 
@@ -65,10 +66,10 @@ export default async function PropertyPage({ params }: { params: Promise<{ slug:
           </Link>
           <div className="p-5"><h3 className="font-display text-xl font-semibold text-emerald-950">{cabin.name}</h3><p className="mt-2 line-clamp-2 text-sm leading-6 text-stone-600">{cabin.description}</p><p className="mt-3 text-sm">{t("cabin.upTo", { count: cabin.capacity })}</p></div>
         </article>;
-      })}</div> : <div className="notice mt-8">{t("property.noFeatured")}</div>}
+      })}</div> : <div className="notice notice-empty mt-8">{t("property.noFeatured")}</div>}
     </section>
     <section className="container pb-16"><div className="rounded-2xl border border-stone-200 bg-white p-6 md:p-10"><h2 className="font-display text-2xl font-semibold text-emerald-950">{t("property.bookingInfo")}</h2><div className="mt-5 grid gap-8 md:grid-cols-2"><div><h3 className="font-bold">{t("property.terms", { version: property.termsVersion })}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{property.termsText}</p></div><div><h3 className="font-bold">{t("property.cancellation", { version: property.cancellationPolicyVersion })}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{property.cancellationPolicy}</p></div></div>
-        {property.paymentMethods.length > 0 && <div className="mt-7"><h3 className="font-bold">{t("property.paymentMethods")}</h3><ul className="mt-2 grid gap-3 sm:grid-cols-2">{property.paymentMethods.map((method) => <li key={method.method} className="rounded-xl bg-stone-50 p-4 text-sm"><strong>{method.method}</strong><p className="mt-1 whitespace-pre-wrap text-stone-600">{method.instructions}</p></li>)}</ul><p className="mt-3 text-xs text-stone-500">{t("property.paymentNote")}</p></div>}
+        {property.paymentMethods.length > 0 && <div className="mt-7"><h3 className="font-bold">{t("property.paymentMethods")}</h3><ul className="mt-2 grid gap-3 sm:grid-cols-2">{property.paymentMethods.map((method) => { const key = `pay.${method.method}`; return <li key={method.method} className="rounded-xl bg-stone-50 p-4 text-sm"><strong>{hasMessage(key) ? t(key) : method.method}</strong><p className="mt-1 whitespace-pre-wrap text-stone-600">{method.instructions}</p></li>; })}</ul><p className="mt-3 text-xs text-stone-500">{t("property.paymentNote")}</p></div>}
       </div></section>
   </main>;
 }

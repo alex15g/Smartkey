@@ -30,7 +30,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const response = await fetch("/api/auth/login", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }),
     });
-    if (!response.ok) throw new Error(await message(response));
+    //the status lets the sign-in page answer in the chosen language
+    if (!response.ok) throw Object.assign(new Error(await message(response)), { status: response.status });
     const session = await response.json() as { accessToken: string };
     setAccessToken(session.accessToken);
     const userRole = tokenRole(session.accessToken);

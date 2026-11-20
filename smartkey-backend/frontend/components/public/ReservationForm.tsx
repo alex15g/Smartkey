@@ -5,7 +5,7 @@ import { createReservation, getQuote } from "@/lib/api/client";
 import type { PriceQuote, PublicCabin, PublicExtra, PublicProperty } from "@/lib/api/types";
 import { localDateTimeToIso, validSearchDates } from "@/lib/booking";
 import { addCalendarDays } from "@/lib/calendar-dates";
-import { intlLocale, type Locale } from "@/lib/i18n";
+import { hasMessage, intlLocale, type Locale } from "@/lib/i18n";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { checkOutNotAfterCheckIn, type StayRange } from "@/lib/stay-range";
 import { hourOptions } from "@/lib/time-options";
@@ -45,7 +45,14 @@ export function ReservationForm({ property, cabin, extras = [], initialCheckIn =
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  //the api status code is shown with the same words as on the guest page
+  function guestStatusText(status: string) {
+    const key = `guest.status.${status}`;
+    return hasMessage(key) ? t(key) : status;
+  }
+
   const reversedDates = checkOutNotAfterCheckIn(checkIn, checkOut);
+  const tooManyGuests = Number(guests) > cabin.capacity;
   const datesValid = useMemo(() => validSearchDates(checkIn, checkOut, Number(guests)), [checkIn, checkOut, guests]);
   //a quote is shown only while the dates and guests are the ones it was calculated for
   const quoteKey = `${checkIn}|${checkOut}|${guests}|${[...selectedExtras].sort().join(",")}|${coupon.trim()}`;
@@ -110,7 +117,7 @@ export function ReservationForm({ property, cabin, extras = [], initialCheckIn =
       const idempotencyKey = await getReservationIdempotencyKey(cabin.id, payload);
       const response = await createReservation(payload, idempotencyKey);
       clearReservationIdempotencyKey(cabin.id, idempotencyKey);
-      setResult(response.status === "CONFIRMED" ? t("form.sentInstant") : t("form.sent", { status: response.status }));
+      setResult(response.status === "CONFIRMED" ? t("form.sentInstant") : t("form.sent", { status: guestStatusText(response.status) }));
       //the link is also sent by email, only http links are shown
       if (response.guestReservationUrl && /^https?:\/\//.test(response.guestReservationUrl)) setGuestUrl(response.guestReservationUrl);
     } catch (caught) {
@@ -121,7 +128,7 @@ export function ReservationForm({ property, cabin, extras = [], initialCheckIn =
   }
 
   return <section id="rezervare" className="card p-6 md:p-8">
-    <p className="eyebrow">{t("form.eyebrow")}</p><h2 className="mt-2 text-2xl font-bold text-emerald-950">{t("form.title")}</h2>
+    <h2 className="font-display text-2xl font-semibold text-emerald-950">{t("form.title")}</h2>
     {instant && <p className="notice mt-3 text-sm font-semibold">{t("form.instantBadge")}</p>}
     <form onSubmit={submit} className="mt-6 grid gap-5">
       <div className="grid gap-4 sm:grid-cols-2">
@@ -131,7 +138,10 @@ export function ReservationForm({ property, cabin, extras = [], initialCheckIn =
             aria-invalid={reversedDates || undefined} aria-describedby={reversedDates ? "check-out-error" : undefined}
             onChange={(event) => changeDates({ checkIn, checkOut: event.target.value })} required />
           {reversedDates && <p className="error text-sm" id="check-out-error" role="alert">{t("search.checkOutAfter")}</p>}</div>
-        <div className="field"><label htmlFor="guest-count">{t("form.guests")}</label><input id="guest-count" type="number" min="1" max={cabin.capacity} value={guests} onChange={(event) => setGuests(event.target.value)} required /></div>
+        <div className="field"><label htmlFor="guest-count">{t("form.guests")}</label><input id="guest-count" type="number" min="1" max={cabin.capacity} value={guests}
+          aria-invalid={tooManyGuests || undefined} aria-describedby={tooManyGuests ? "guest-count-error" : undefined}
+          onChange={(event) => setGuests(event.target.value)} required />
+          {tooManyGuests && <p className="error text-sm" id="guest-count-error" role="alert">{t("form.guestsTooMany", { max: cabin.capacity })}</p>}</div>
         <div className="field"><label htmlFor="arrival-time">{t("form.arrival")}</label>
           <select id="arrival-time" value={arrivalTime} onChange={(event) => setArrivalTime(event.target.value)}>
             <option value="">—</option>

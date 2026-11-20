@@ -79,7 +79,7 @@ export function AccountPage({ mode }: { mode: Mode }) {
         setNotice(t("auth.notice.resetDone"));
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t("auth.err.generic"));
+      setError(errorText(reason, t));
     } finally {
       setBusy(false);
     }
@@ -114,10 +114,10 @@ export function AccountPage({ mode }: { mode: Mode }) {
 
   const resetComplete = mode === "reset" && notice !== "";
 
-  return <main className="container mx-auto max-w-xl px-5 py-14">
-    <Link href="/" className="eyebrow">SmartKey Stays</Link>
+  return <main className="container mx-auto max-w-xl py-14">
+    <Link href="/" className="brand">SmartKey Stays</Link>
     <section className="card mt-5 p-7 sm:p-9">
-      <h1 className="text-3xl font-bold text-emerald-950">{t(`auth.title.${mode}`)}</h1>
+      <h1 className="font-display text-3xl font-semibold text-emerald-950">{t(`auth.title.${mode}`)}</h1>
       <p className="mt-2 text-sm text-stone-600">{t("auth.subtitle")}</p>
 
       {mode === "verify" && <>
@@ -176,7 +176,18 @@ function passwordIssue(password: string, t: Translate) {
   return "";
 }
 
+//known statuses get a translated answer, any other text from the api is shown as it arrives
+function errorText(reason: unknown, t: Translate) {
+  if (!(reason instanceof Error)) return t("auth.err.generic");
+  const status = (reason as Error & { status?: number }).status;
+  if (status === 401) return t("auth.err.credentials");
+  if (status === 429) return t("auth.err.tooMany");
+  if (status === 403 && reason.message.includes("Verify your email")) return t("auth.err.unverified");
+  return reason.message;
+}
+
 async function responseError(response: Response, t: Translate) {
+  if (response.status === 429) return t("auth.err.tooMany");
   const body = await response.json().catch(() => ({})) as { detail?: string; message?: string };
   return body.detail ?? body.message ?? t("auth.err.failed", { status: response.status });
 }

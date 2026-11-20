@@ -154,6 +154,12 @@ export default function OwnerPage() {
     setProperty(saved);
   }
 
+  //after the mobile drawer picks a section the page starts at the top of the new content
+  function showContent() {
+    window.scrollTo({ top: 0 });
+    document.getElementById("owner-content")?.focus({ preventScroll: true });
+  }
+
   if (!auth.ready || !auth.accessToken) return <main className="container py-16"><SkeletonGroup rows={4} className="max-w-2xl" /></main>;
   const ctx: OwnerContext = {
     accessToken: auth.accessToken, request, cabins, property, selectedCabin, from, to, setFrom, setTo, setError, setNotice,
@@ -163,11 +169,11 @@ export default function OwnerPage() {
   return <main className="owner-shell">
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div><h1 className="font-display text-3xl font-semibold text-emerald-950">{property?.name ?? t("owner.title.fallback")}</h1><p className="mt-1 text-sm text-stone-600">{t("owner.subtitle")}</p></div>
-      <div className="flex items-center gap-3"><a className="button button-secondary" href={property?.slug ? `/p/${property.slug}` : "/"} target="_blank" rel="noreferrer">{t("owner.preview")}</a><button className="button button-secondary" onClick={async () => { await auth.signOut(); router.replace("/login"); }}>{t("owner.signOut")}</button></div>
+      <div className="flex items-center gap-3"><a className="button button-secondary" href={property?.slug ? `/p/${property.slug}` : "/"} target="_blank" rel="noreferrer">{t("owner.preview")} <span className="sr-only">{t("owner.newTab")}</span></a><button type="button" className="button button-secondary" onClick={async () => { await auth.signOut(); router.replace("/login"); }}>{t("owner.signOut")}</button></div>
     </div>
     <div className="owner-layout mt-6">
-      <OwnerSidebar active={section} onSelect={setSection} />
-      <div className="min-w-0" aria-busy={loading}>
+      <OwnerSidebar active={section} onSelect={setSection} onNavigated={showContent} />
+      <div id="owner-content" tabIndex={-1} className="min-w-0 outline-none" aria-busy={loading}>
         {loading && !property && <SkeletonGroup rows={5} className="mt-6" />}
         {section === "overview" && <OverviewSection dashboard={dashboard} property={property} cabins={cabins} pricing={pricing} setSection={setSection} />}
         {section === "reservations" && <ReservationsSection ctx={ctx} reservations={reservations} calendarIcalEvents={calendarIcalEvents} boxes={boxes} messages={messages} stayRequests={stayRequests} loadStayRequests={loadStayRequests} />}

@@ -81,6 +81,9 @@ table, dd, .tabular { font-variant-numeric: tabular-nums; }
 .button-secondary { background: white; color: var(--forest); border-color: var(--line); }
 .button-secondary:hover:not(:disabled) { background: var(--cream); border-color: #a9a291; }
 
+.button-danger { background: white; color: var(--danger-fg); border-color: #e4aaa5; }
+.button-danger:hover:not(:disabled) { background: var(--danger-bg); border-color: var(--danger); }
+
 .eyebrow { color: #57524a; text-transform: uppercase; letter-spacing: .1em; font-size: .76rem; font-weight: 700; }
 .card { background: white; border: 1px solid var(--sand); border-radius: 16px; overflow: hidden; }
 .card-link { transition: border-color .2s var(--ease-out); }
@@ -94,7 +97,13 @@ table, dd, .tabular { font-variant-numeric: tabular-nums; }
 .field input:focus, .field select:focus, .field textarea:focus { outline: 3px solid #c7ddd1; border-color: #557b69; }
 .field input:disabled, .field select:disabled, .field textarea:disabled { background: #f3efe5; color: #6f6a5c; }
 .notice { border-radius: 12px; background: #eef4ef; padding: 14px 16px; }
+.notice-empty { background: var(--neutral-bg); color: var(--neutral-fg); }
 .error { color: var(--danger); }
+
+/* skip link: hidden until the keyboard focuses it */
+.skip-link { position: absolute; left: 12px; top: 8px; z-index: 70; padding: 10px 16px; border-radius: 999px; background: var(--forest); color: white; font-weight: 700; transform: translateY(-200%); }
+.skip-link:focus-visible { transform: none; outline-color: #bad6c4; }
+#main-content:focus { outline: none; }
 
 /* status badge: the dot and the text label carry the meaning, colour is only reinforcement */
 .badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 11px; font-size: .8rem; font-weight: 700; line-height: 1.4; white-space: nowrap; }

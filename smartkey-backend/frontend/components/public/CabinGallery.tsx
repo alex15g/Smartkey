@@ -14,7 +14,7 @@ export function CabinGallery({ name, photos }: { name: string; photos: { id: str
       <Image src={ordered[selected].url} alt={t("gallery.alt", { name, n: selected + 1 })} fill unoptimized priority className="object-cover" />
     </div>
     {ordered.length > 1 && <div className="mt-3 flex gap-3 overflow-x-auto" aria-label={t("gallery.label")}>
-      {ordered.map((photo, index) => <button key={photo.id} onClick={() => setSelected(index)} className={`relative h-20 w-28 shrink-0 overflow-hidden rounded-lg ${selected === index ? "ring-2 ring-emerald-800" : "opacity-70"}`} aria-label={t("gallery.photo", { n: index + 1 })} aria-pressed={selected === index}>
+      {ordered.map((photo, index) => <button key={photo.id} type="button" onClick={() => setSelected(index)} className={`relative h-20 w-28 shrink-0 overflow-hidden rounded-lg transition-opacity ${selected === index ? "ring-2 ring-emerald-800" : "opacity-70 hover:opacity-100"}`} aria-label={t("gallery.photo", { n: index + 1 })} aria-pressed={selected === index}>
         <Image src={photo.url} alt="" fill unoptimized className="object-cover" />
       </button>)}
     </div>}

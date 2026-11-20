@@ -28,14 +28,38 @@ describe("Toast", () => {
     expect(screen.queryByTestId("toast")).not.toBeInTheDocument();
   });
 
-  it("announces an error with the alert role and keeps it longer", () => {
+  it("announces an error with the alert role and keeps it until it is closed by hand", () => {
     render(<ToastProvider><Trigger message="boom" tone="danger" /></ToastProvider>);
     fireEvent.click(screen.getByText("show boom"));
     expect(screen.getByRole("alert")).toHaveTextContent("boom");
-    act(() => { vi.advanceTimersByTime(6000); });
+    act(() => { vi.advanceTimersByTime(60_000); });
     expect(screen.getByRole("alert")).toBeInTheDocument();
-    act(() => { vi.advanceTimersByTime(4000); });
+    fireEvent.click(screen.getByRole("button", { name: "Închide notificarea" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("pauses the countdown while the pointer is over the toast and restarts it afterwards", () => {
+    render(<ToastProvider><Trigger message="saved" /></ToastProvider>);
+    fireEvent.click(screen.getByText("show saved"));
+    const toast = screen.getByTestId("toast");
+    fireEvent.mouseEnter(toast);
+    act(() => { vi.advanceTimersByTime(20_000); });
+    expect(screen.getByTestId("toast")).toBeInTheDocument();
+    fireEvent.mouseLeave(toast);
+    act(() => { vi.advanceTimersByTime(5100); });
+    expect(screen.queryByTestId("toast")).not.toBeInTheDocument();
+  });
+
+  it("pauses the countdown while the keyboard focus is inside the toast", () => {
+    render(<ToastProvider><Trigger message="saved" tone="info" /></ToastProvider>);
+    fireEvent.click(screen.getByText("show saved"));
+    const close = screen.getByRole("button", { name: "Închide notificarea" });
+    fireEvent.focus(close);
+    act(() => { vi.advanceTimersByTime(20_000); });
+    expect(screen.getByTestId("toast")).toBeInTheDocument();
+    fireEvent.blur(close);
+    act(() => { vi.advanceTimersByTime(5100); });
+    expect(screen.queryByTestId("toast")).not.toBeInTheDocument();
   });
 
   it("can be dismissed by hand", () => {

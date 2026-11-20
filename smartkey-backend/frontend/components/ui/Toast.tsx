@@ -7,7 +7,8 @@ export type ToastTone = "ok" | "danger" | "info";
 type ToastItem = { id: number; message: string; tone: ToastTone };
 type ToastApi = { notify: (message: string, tone?: ToastTone) => void };
 
-const AUTO_DISMISS_MS: Record<ToastTone, number> = { ok: 5000, info: 5000, danger: 9000 };
+//an error stays until the user closes it, so it cannot vanish before it is read
+const AUTO_DISMISS_MS: Record<ToastTone, number | null> = { ok: 5000, info: 5000, danger: null };
 const MAX_VISIBLE = 4;
 
 //without a provider (tests, isolated components) notifications are ignored
@@ -42,11 +43,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) => void }) {
   const t = useT();
+  const [paused, setPaused] = useState(false);
+  //the timer only runs while the pointer and the keyboard focus are away from the toast
   useEffect(() => {
-    const timer = window.setTimeout(() => onDismiss(item.id), AUTO_DISMISS_MS[item.tone]);
+    const delay = AUTO_DISMISS_MS[item.tone];
+    if (paused || delay === null) return;
+    const timer = window.setTimeout(() => onDismiss(item.id), delay);
     return () => window.clearTimeout(timer);
-  }, [item.id, item.tone, onDismiss]);
-  return <div className={`toast toast-${item.tone}`} role={item.tone === "danger" ? "alert" : undefined} data-testid="toast">
+  }, [item.id, item.tone, onDismiss, paused]);
+  return <div className={`toast toast-${item.tone}`} role={item.tone === "danger" ? "alert" : undefined} data-testid="toast"
+    onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
+    onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
     <span className="toast-message">{item.message}</span>
     <button type="button" className="toast-close" aria-label={t("toast.dismiss")} onClick={() => onDismiss(item.id)}>
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 2l10 10M12 2L2 12" /></svg>

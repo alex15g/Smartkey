@@ -61,4 +61,27 @@ describe("owner sidebar", () => {
     expect(onSelect).toHaveBeenCalledWith("reservations");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
+
+  it("moves the focus into the drawer and back to the menu button", () => {
+    render(<OwnerSidebar active="overview" onSelect={() => undefined} />);
+    const toggle = screen.getByRole("button", { name: "Meniu" });
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Panou de control" })).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(toggle).toHaveFocus();
+  });
+
+  it("tells the page to show the new content only when the drawer picked the section", () => {
+    const onNavigated = vi.fn();
+    render(<OwnerSidebar active="overview" onSelect={() => undefined} onNavigated={onNavigated} />);
+    //the desktop sidebar is always in the dom, a click there must not move the page
+    fireEvent.click(screen.getByRole("button", { name: "Notificări" }));
+    expect(onNavigated).not.toHaveBeenCalled();
+
+    const toggle = screen.getByRole("button", { name: "Meniu" });
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Calendar & rezervări" }));
+    expect(onNavigated).toHaveBeenCalledTimes(1);
+    expect(toggle).not.toHaveFocus();
+  });
 });

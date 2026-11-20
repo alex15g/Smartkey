@@ -84,6 +84,29 @@ describe("account forms", () => {
     expect(screen.queryByText(/nu există un cont/i)).not.toBeInTheDocument();
   });
 
+  it.each([
+    [401, "Invalid email or password", "Email sau parolă incorecte."],
+    [403, "Verify your email before signing in", "Confirmă adresa de email înainte de autentificare."],
+    [429, "Too many attempts", "Ai trimis prea multe solicitări. Așteaptă puțin și încearcă din nou."],
+  ])("answers a %i sign-in failure in the chosen language", async (status, apiText, expected) => {
+    mocks.signIn.mockRejectedValueOnce(Object.assign(new Error(apiText), { status }));
+    render(<AccountPage mode="login" />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "owner@example.com" } });
+    fireEvent.change(screen.getByLabelText("Parola"), { target: { value: "a-strong-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Autentificare" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(expected);
+    expect(screen.queryByText(apiText)).not.toBeInTheDocument();
+  });
+
+  it("shows the api text for a 403 that is not about the email and for other statuses", async () => {
+    mocks.signIn.mockRejectedValueOnce(Object.assign(new Error("Origin not allowed"), { status: 403 }));
+    render(<AccountPage mode="login" />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "owner@example.com" } });
+    fireEvent.change(screen.getByLabelText("Parola"), { target: { value: "a-strong-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Autentificare" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Origin not allowed");
+  });
+
   it("logs in, handles unverified-account errors, and routes by role", async () => {
     mocks.signIn.mockRejectedValueOnce(new Error("Verify your email before signing in"));
     render(<AccountPage mode="login" />);

@@ -26,6 +26,19 @@ describe("statusTone", () => {
     expect(statusTone("maintenance", "RESOLVED")).toBe("ok");
   });
 
+  it("maps the cabin states of the dashboard and the message states of the outbox", () => {
+    expect(statusTone("cabin", "FREE")).toBe("ok");
+    expect(statusTone("cabin", "OCCUPIED")).toBe("info");
+    expect(statusTone("cabin", "TO_CLEAN")).toBe("warn");
+    expect(statusTone("cabin", "ALERT")).toBe("danger");
+    expect(statusTone("message", "SENT")).toBe("ok");
+    expect(statusTone("message", "FAILED")).toBe("danger");
+    expect(statusTone("message", "RETRYING")).toBe("warn");
+    expect(statusTone("message", "CANCELLED")).toBe("neutral");
+    expect(statusLabel("OCCUPIED", "ro")).toBe("Ocupată");
+    expect(statusLabel("FAILED", "en")).toBe("Failed");
+  });
+
   it("uses the kind to pick the tone for a shared code", () => {
     expect(statusTone("payment", "PENDING")).toBe("warn");
     expect(statusTone("maintenance", "IN_PROGRESS")).toBe("info");
@@ -41,7 +54,7 @@ describe("statusLabel", () => {
   it("has a label in both languages for every known code", () => {
     const codes = ["PENDING", "CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "CANCELLED", "REJECTED", "OVERDUE", "UNPAID", "NOT_RECORDED", "PARTIAL",
       "DEPOSIT_PAID", "PAID", "ONLINE", "OFFLINE", "DEGRADED", "ALERT", "TAMPER", "COLLECTED", "RETURNED", "WITHHELD", "PARTIALLY_WITHHELD",
-      "TO_CLEAN", "IN_PROGRESS", "CLEAN", "OPEN", "RESOLVED"];
+      "TO_CLEAN", "IN_PROGRESS", "CLEAN", "OPEN", "RESOLVED", "FREE", "OCCUPIED", "SCHEDULED", "PROCESSING", "SENT", "RETRYING", "FAILED"];
     for (const code of codes) {
       expect(statusLabel(code, "ro"), code).not.toBe(code);
       expect(statusLabel(code, "en"), code).not.toBe(code);
@@ -77,7 +90,7 @@ describe("StatusBadge", () => {
   });
 
   it("never adds a live region role, so form messages stay the only status in the page", () => {
-    const kinds: StatusKind[] = ["reservation", "payment", "device", "deposit", "cleaning", "maintenance"];
+    const kinds: StatusKind[] = ["reservation", "payment", "device", "deposit", "cleaning", "maintenance", "cabin", "message"];
     render(<div>{kinds.map((kind) => <StatusBadge key={kind} kind={kind} status="PENDING" />)}</div>);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

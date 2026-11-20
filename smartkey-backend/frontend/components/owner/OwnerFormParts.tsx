@@ -20,7 +20,7 @@ export function SelectField({ name, label, options, value, onChange }: { name: s
 //badges turns the listed columns into status badges, the value is the kind of status
 export function Rows({ rows, empty, fields, badges = {} }: { rows: Row[]; empty: string; fields: string[]; badges?: Record<string, StatusKind> }) {
   const locale = useLocale();
-  if (!rows.length) return <p className="notice mt-3 text-sm">{empty}</p>;
+  if (!rows.length) return <p className="notice notice-empty mt-3 text-sm">{empty}</p>;
   return <div className="mt-4 overflow-x-auto rounded-lg border border-stone-200"><table className="w-full min-w-[600px] text-left text-sm"><thead><tr>{fields.map((field) => <th key={field} className="border-b border-stone-200 px-3 py-2 font-semibold whitespace-nowrap">{columnLabel(field, locale)}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id ?? index)}>{fields.map((field) => <td key={field} className="border-b border-stone-100 px-3 py-2">{badges[field] && row[field] ? <StatusBadge kind={badges[field]} status={String(row[field])} /> : formatValue(row[field], locale)}</td>)}</tr>)}</tbody></table></div>;
 }
 

@@ -32,7 +32,7 @@ test("public visitor searches, quotes, requests a reservation, and views the gue
   await page.getByLabel("Accept politica de anulare.").check();
   await page.getByLabel("Accept notificarea de confidențialitate.").check();
   await page.getByRole("button", { name: "Trimite cererea de rezervare" }).click();
-  await expect(page.getByRole("status")).toContainText("PENDING");
+  await expect(page.getByRole("status")).toContainText("În așteptarea confirmării");
   await page.getByRole("link", { name: "Vezi cererea de rezervare" }).click();
   await expect(page).toHaveURL(/\/reservations\/e2e-token$/);
   await expect(page.getByRole("heading", { name: "Bun venit, Guest E2E" })).toBeVisible();
@@ -103,7 +103,7 @@ test("reservation retry after an uncertain response reuses the key across reload
   await page.getByLabel("Accept politica de anulare.").check();
   await page.getByLabel("Accept notificarea de confidențialitate.").check();
   await page.getByRole("button", { name: "Trimite cererea de rezervare" }).click();
-  await expect(page.getByRole("status")).toContainText("PENDING");
+  await expect(page.getByRole("status")).toContainText("În așteptarea confirmării");
 
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBeTruthy();
