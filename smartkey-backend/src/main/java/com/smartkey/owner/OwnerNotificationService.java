@@ -60,6 +60,8 @@ public class OwnerNotificationService {
                     + "păstrat pentru investigare; verifică firmware-ul și conexiunea cutiei.";
             case KEY_STATE_CONFLICT -> where + " a raportat scoaterea cheii cu ușa închisă. Starea cheii nu a fost "
                     + "schimbată; verifică fizic cutia.";
+            case BACKUP_CODE_USED -> where + ": un cod de rezervă a deschis cutia în modul degradat. Verifică în "
+                    + "portal dacă folosirea a fost legitimă și confirmă-o; codul nu mai poate fi folosit.";
             default -> where + " a raportat evenimentul " + event.type() + ". Verifică starea cutiei în portal.";
         };
     }

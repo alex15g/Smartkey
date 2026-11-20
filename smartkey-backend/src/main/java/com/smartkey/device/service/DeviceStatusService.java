@@ -21,8 +21,11 @@ public class DeviceStatusService {
     private final KeyBoxRepository boxes;
     private final DeviceEventRecorder recorder;
     private final Clock clock;
+    private final CodeSyncService codeSync;
 
-    public DeviceStatusService(KeyBoxRepository boxes, DeviceEventRecorder recorder, Clock clock) {
+    public DeviceStatusService(KeyBoxRepository boxes, DeviceEventRecorder recorder, Clock clock,
+                               CodeSyncService codeSync) {
+        this.codeSync = codeSync;
         this.boxes = boxes;
         this.recorder = recorder;
         this.clock = clock;
@@ -37,6 +40,8 @@ public class DeviceStatusService {
                 if (cameBack) {
                     recorder.record(box, null, EventType.DEVICE_ONLINE, now, "box is online");
                 }
+                //a box that is alive gets the live code list until it confirms the current version
+                codeSync.syncIfNeeded(box);
             } else if (box.markOffline()) {
                 recorder.record(box, null, EventType.DEVICE_OFFLINE, now, "last will received");
             }

@@ -12,6 +12,7 @@ public class KeyBoxSimulator {
               scan <slot> <code>        type a code at a slot
               arrival <slot> <code>     scan, wait for unlock, open door, take key, close
               departure <slot> <code>   scan, wait for unlock, open door, put key back, close
+              offline-scan <slot> <code> check a code against the stored offline list (link down or degraded)
               door-open <slot>          open the door (without unlock = forced)
               door-close <slot>
               key-removed <slot>
@@ -50,6 +51,7 @@ public class KeyBoxSimulator {
         try {
             switch (words[0]) {
                 case "scan" -> box.scan(Integer.parseInt(words[1]), words[2]);
+                case "offline-scan" -> box.offlineScan(Integer.parseInt(words[1]), words[2]);
                 case "arrival" -> box.arrival(Integer.parseInt(words[1]), words[2]);
                 case "departure" -> box.departure(Integer.parseInt(words[1]), words[2]);
                 case "door-open" -> box.doorOpened(Integer.parseInt(words[1]));

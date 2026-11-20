@@ -44,6 +44,18 @@ The access-code issue endpoint deliberately does not replay the returned PINs. R
 
 `GET /api/key-boxes/{keyBoxId}/events?limit=50` returns the latest events. To continue, pass both `beforeAt` and `beforeId` from the last item returned. `GET /api/key-boxes/{keyBoxId}/alerts` uses the same cursor and returns only alert event types. Both endpoints require the owning user's JWT. Scan history stores the result but never the scanned PIN.
 
+## Backup codes for the degraded mode (H-3a, I12, C12)
+
+All endpoints need the owner JWT. A box or code of another owner returns 404. A backup code is an 8-digit one-time PIN, not tied to a reservation, that the box can check without the backend. Only a PBKDF2 verifier and an HMAC are stored; the PIN is returned once.
+
+- `POST /api/key-boxes/{keyBoxId}/slots/{slotNumber}/backup-codes` with optional body `{ "label": "...", "validDays": 90 }` (`label` up to 60 characters, `validDays` 1 to 365, default 90). Returns `201` with `id`, `slotNumber`, `label`, `code` (the PIN, shown only here, `Cache-Control: no-store`), `validFrom`, `validUntil`. At most 3 live codes per slot (409 after that). Audit `BACKUP_CODE_CREATED`. When the box is online a `SYNC_CODES` command is queued.
+- `GET /api/key-boxes/{keyBoxId}/backup-codes` lists `id`, `slotNumber`, `kind`, `label`, `status` (`ACTIVE`, `USED`, `REVOKED`, `EXPIRED`), `needsReview`, `synced` (the box confirmed a list that contains the code), `validFrom`, `validUntil`, `usedAt`, `createdAt`. It never returns a PIN, hash or salt.
+- `DELETE /api/key-boxes/{keyBoxId}/backup-codes/{codeId}` revokes a live code (`204`, repeating it is a no-op, 409 for a used code). Audit `BACKUP_CODE_REVOKED`. The box learns about it with the next sync.
+- `POST /api/key-boxes/{keyBoxId}/backup-codes/{codeId}/review` confirms that an offline use was legitimate (`204`, 409 if the code was not used). Audit `BACKUP_CODE_REVIEWED`.
+- `POST /api/key-boxes/{keyBoxId}/sync-codes` queues a `SYNC_CODES` command with the current list and returns `202` with the command (same shape as remote unlock). 409 when the box is offline, 429 after 5 requests in 5 minutes. An equal version already in flight is reused. Audit `CODES_SYNC_REQUESTED`.
+
+When the box reports a use (`OFFLINE_CODE_USED`), the audit action `BACKUP_CODE_USED` is written and the owner gets the notification `DEVICE_BACKUP_CODE_USED`; the code shows `USED` with `needsReview: true` until reviewed. Configuration: `smartkey.offline.pbkdf2-iterations` (120000), `max-backup-codes-per-slot` (3), `backup-validity` (90d), `clock-tolerance` (5m).
+
 ## Remote unlock (FN-18, C10)
 
 `POST /api/key-boxes/{keyBoxId}/slots/{slotNumber}/unlock` with body `{ "reason": "..." }` (owner JWT; the reason is mandatory, 5 to 200 characters after trimming) queues an `UNLOCK` command with `source` `OWNER` and returns `202` with the command (`id`, `type`, `slotNumber`, `status` `PENDING`, `expiresAt`). The outcome (`ACKED`, `REJECTED`, `FAILED`, `EXPIRED`) is read from `GET /api/key-boxes/{keyBoxId}/commands`. The request writes the audit action `REMOTE_UNLOCK_REQUESTED` (slot, command id and reason, never a PIN) in the same transaction as the command.

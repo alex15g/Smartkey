@@ -53,6 +53,10 @@ public interface DeviceCommandRepository extends JpaRepository<DeviceCommand, UU
     boolean existsByKeyBoxIdAndSlotNumberAndTypeAndStatusIn(UUID keyBoxId, Integer slotNumber, CommandType type,
                                                             Collection<CommandStatus> statuses);
 
+    //code syncs that are still waiting to be sent or acknowledged
+    List<DeviceCommand> findByKeyBoxIdAndTypeAndStatusIn(UUID keyBoxId, CommandType type,
+                                                         Collection<CommandStatus> statuses);
+
     List<DeviceCommand> findByKeyBoxIdOrderByCreatedAtDesc(UUID keyBoxId, Pageable pageable);
 
     @Modifying

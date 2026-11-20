@@ -7,12 +7,15 @@ import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.smartkey.device.service.Pbkdf2Verifier;
 
 class SimulatedKeyBoxTest {
 
@@ -101,6 +104,163 @@ class SimulatedKeyBoxTest {
         assertThat(transport.messages).anySatisfy(message ->
                 assertThat(message).contains("/events").contains("MODE_CHANGED").contains("DEGRADED"));
         box.stop();
+    }
+
+    @Test
+    void storedCodeListLetsAnOfflineCodeOpenTheSlotOnceAndIsReportedAfterReconnect() throws Exception {
+        RecordingTransport transport = new RecordingTransport();
+        SimulatedKeyBox box = new SimulatedKeyBox(config(), transport);
+        UUID codeRef = UUID.randomUUID();
+
+        box.onCommand(sync("sync-1", 1, entry(codeRef, 1, "12345678", Instant.now().plusSeconds(3600))));
+
+        assertThat(lastAck(transport).get("status").asText()).isEqualTo("OK");
+        assertThat(box.describe()).contains("codes=1").contains("codesVersion=1");
+        assertThat(box.offlineScan(1, "12345678")).isTrue();
+        assertThat(box.describe()).contains("unlockedSlots=[1]");
+        assertThat(box.offlineScan(1, "12345678")).isFalse();
+        assertThat(transport.messages).noneMatch(message -> message.contains("/events"));
+
+        box.connect();
+
+        String report = transport.messages.stream().filter(message -> message.contains("/events")).findFirst()
+                .orElseThrow();
+        JsonNode event = mapper.readTree(report.substring(report.indexOf(' ') + 1));
+        assertThat(event.get("type").asText()).isEqualTo("OFFLINE_CODE_USED");
+        assertThat(event.get("codeRef").asText()).isEqualTo(codeRef.toString());
+        assertThat(event.get("slot").asInt()).isEqualTo(1);
+        assertThat(event.get("outcome").asText()).isEqualTo("GRANTED");
+        assertThat(event.get("syncVersion").asLong()).isEqualTo(1);
+        assertThat(event.has("code")).isFalse();
+        assertThat(report).doesNotContain("12345678");
+        box.stop();
+    }
+
+    @Test
+    void wrongPinWrongSlotAndExpiredCodeStayLocked() throws Exception {
+        SimulatedKeyBox box = new SimulatedKeyBox(config(), new RecordingTransport());
+        box.onCommand(sync("sync-1", 1, entry(UUID.randomUUID(), 1, "12345678", Instant.now().plusSeconds(3600))));
+
+        assertThat(box.offlineScan(1, "12345679")).isFalse();
+        assertThat(box.offlineScan(2, "12345678")).isFalse();
+        assertThat(box.describe()).contains("unlockedSlots=[]");
+
+        SimulatedKeyBox expired = new SimulatedKeyBox(config(), new RecordingTransport(),
+                Clock.fixed(Instant.now().plusSeconds(7200), ZoneOffset.UTC));
+        expired.onCommand(sync("sync-2", 1, entry(UUID.randomUUID(), 1, "12345678", Instant.now().plusSeconds(3600))));
+        assertThat(expired.offlineScan(1, "12345678")).isFalse();
+        box.stop();
+        expired.stop();
+    }
+
+    @Test
+    void olderListIsAcknowledgedButIgnoredAndNewerListReplacesTheStoredOne() throws Exception {
+        RecordingTransport transport = new RecordingTransport();
+        SimulatedKeyBox box = new SimulatedKeyBox(config(), transport);
+        Instant until = Instant.now().plusSeconds(3600);
+        box.onCommand(sync("sync-2", 2, entry(UUID.randomUUID(), 1, "11111111", until)));
+
+        box.onCommand(sync("sync-1", 1, entry(UUID.randomUUID(), 1, "22222222", until)));
+
+        assertThat(lastAck(transport).get("status").asText()).isEqualTo("OK");
+        assertThat(box.describe()).contains("codesVersion=2");
+        assertThat(box.offlineScan(1, "22222222")).isFalse();
+
+        box.onCommand(sync("sync-3", 3, entry(UUID.randomUUID(), 1, "33333333", until)));
+
+        assertThat(box.describe()).contains("codes=1").contains("codesVersion=3");
+        assertThat(box.offlineScan(1, "11111111")).isFalse();
+        assertThat(box.offlineScan(1, "33333333")).isTrue();
+        box.stop();
+    }
+
+    @Test
+    void consumedCodeStaysConsumedWhileListedAndIsForgottenWhenDropped() throws Exception {
+        SimulatedKeyBox box = new SimulatedKeyBox(config(), new RecordingTransport());
+        Instant until = Instant.now().plusSeconds(3600);
+        UUID codeRef = UUID.randomUUID();
+        ObjectNode same = entry(codeRef, 1, "12345678", until);
+        box.onCommand(sync("sync-1", 1, same));
+        assertThat(box.offlineScan(1, "12345678")).isTrue();
+
+        //the backend did not hear about the use yet and still lists the code
+        box.onCommand(sync("sync-2", 2, same));
+        assertThat(box.offlineScan(1, "12345678")).isFalse();
+
+        box.onCommand(sync("sync-3", 3));
+        assertThat(box.describe()).contains("codes=0");
+        box.onCommand(sync("sync-4", 4, same));
+        assertThat(box.offlineScan(1, "12345678")).isTrue();
+        box.stop();
+    }
+
+    @Test
+    void invalidListIsRefusedAndTheStoredListIsKept() throws Exception {
+        RecordingTransport transport = new RecordingTransport();
+        SimulatedKeyBox box = new SimulatedKeyBox(config(), transport);
+        Instant until = Instant.now().plusSeconds(3600);
+        box.onCommand(sync("sync-1", 1, entry(UUID.randomUUID(), 1, "12345678", until)));
+        ObjectNode broken = entry(UUID.randomUUID(), 1, "87654321", until);
+        broken.put("algorithm", "MD5");
+
+        box.onCommand(sync("sync-2", 2, broken));
+
+        assertThat(lastAck(transport).get("status").asText()).isEqualTo("REJECTED");
+        assertThat(box.describe()).contains("codes=1").contains("codesVersion=1");
+        assertThat(box.offlineScan(1, "12345678")).isTrue();
+        box.stop();
+    }
+
+    @Test
+    void onlineBoxLeavesTheDecisionToTheBackendUnlessItIsDegraded() throws Exception {
+        SimulatedKeyBox box = new SimulatedKeyBox(config(), new RecordingTransport());
+        box.onCommand(sync("sync-1", 1, entry(UUID.randomUUID(), 1, "12345678", Instant.now().plusSeconds(3600))));
+        box.connect();
+
+        assertThat(box.offlineScan(1, "12345678")).isFalse();
+
+        box.changeMode("DEGRADED");
+        assertThat(box.offlineScan(1, "12345678")).isTrue();
+        box.stop();
+    }
+
+    private SimulatorConfig config() {
+        return new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null, null, null);
+    }
+
+    //the verifier is made like the backend makes it, the box only checks it
+    private ObjectNode entry(UUID codeRef, int slot, String pin, Instant validUntil) {
+        Pbkdf2Verifier.Verifier verifier = Pbkdf2Verifier.create("box-1", slot, pin, 1000);
+        ObjectNode node = mapper.createObjectNode();
+        node.put("codeRef", codeRef.toString());
+        node.put("slot", slot);
+        node.put("kind", "BACKUP");
+        node.put("algorithm", "PBKDF2-HMAC-SHA256");
+        node.put("iterations", verifier.iterations());
+        node.put("salt", verifier.salt());
+        node.put("hash", verifier.hash());
+        node.put("validFrom", Instant.now().minusSeconds(60).toString());
+        node.put("validUntil", validUntil.toString());
+        return node;
+    }
+
+    private String sync(String id, long version, ObjectNode... entries) {
+        ObjectNode node = mapper.createObjectNode();
+        node.put("commandId", id);
+        node.put("type", "SYNC_CODES");
+        node.put("version", version);
+        node.put("expiresAt", Instant.now().plusSeconds(10_000).toString());
+        var codes = node.putArray("codes");
+        for (ObjectNode entry : entries) {
+            codes.add(entry);
+        }
+        return node.toString();
+    }
+
+    private JsonNode lastAck(RecordingTransport transport) throws Exception {
+        String ack = transport.messages.stream().filter(message -> message.contains("/acks"))
+                .reduce((first, second) -> second).orElseThrow();
+        return mapper.readTree(ack.substring(ack.indexOf(' ') + 1));
     }
 
     private SimulatorTransport transport(List<String> acknowledgements) {

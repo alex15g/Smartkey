@@ -34,8 +34,22 @@ public class AccessAttempt {
     @Column(name = "attempted_at", nullable = false, updatable = false)
     private Instant attemptedAt;
 
+    //offline attempts come from the box log after a reconnect, they never feed the online lockout
+    @Column(nullable = false, updatable = false, length = 10)
+    private String source = "ONLINE";
+
+    @Column(name = "offline_code_id", updatable = false)
+    private UUID offlineCodeId;
+
     protected AccessAttempt() {
         //for jpa
+    }
+
+    public static AccessAttempt offlineGranted(UUID cabinId, UUID offlineCodeId, Instant attemptedAt) {
+        AccessAttempt attempt = new AccessAttempt(cabinId, AccessDecision.granted(null, null), attemptedAt);
+        attempt.source = "OFFLINE";
+        attempt.offlineCodeId = offlineCodeId;
+        return attempt;
     }
 
     public AccessAttempt(UUID cabinId, AccessDecision decision, Instant attemptedAt) {

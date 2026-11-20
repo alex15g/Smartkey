@@ -13,6 +13,7 @@ public enum EventType {
     POWER_RESTORED,
     BATTERY_LOW,
     MODE_CHANGED,
+    OFFLINE_CODE_USED,
 
     UNAUTHORIZED_DOOR_OPEN,
     DEVICE_ONLINE,
@@ -22,14 +23,15 @@ public enum EventType {
     KEY_NOT_RETURNED,
     KEY_STATE_CONFLICT,
     UNLOCK_UNCONFIRMED,
-    DEVICE_MESSAGE_REJECTED;
+    DEVICE_MESSAGE_REJECTED,
+    BACKUP_CODE_USED;
 
     //events that the owner must hear about
     public boolean isAlert() {
         return switch (this) {
             case TAMPER, POWER_LOST, BATTERY_LOW, UNAUTHORIZED_DOOR_OPEN, DEVICE_OFFLINE, COMMAND_FAILED,
                     ACCESS_LOCKED_OUT, KEY_NOT_RETURNED, KEY_STATE_CONFLICT,
-                    UNLOCK_UNCONFIRMED, DEVICE_MESSAGE_REJECTED -> true;
+                    UNLOCK_UNCONFIRMED, DEVICE_MESSAGE_REJECTED, BACKUP_CODE_USED -> true;
             default -> false;
         };
     }

@@ -35,8 +35,12 @@ public class DeviceCommand {
     private CommandType type;
 
     //the exact json that goes on the wire, a retry sends the same bytes
-    @Column(nullable = false, updatable = false, columnDefinition = "text")
+    //a code sync payload is rewritten without its verification data once the command is over
+    @Column(nullable = false, columnDefinition = "text")
     private String payload;
+
+    @Column(name = "sync_version", updatable = false)
+    private Long syncVersion;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -93,6 +97,18 @@ public class DeviceCommand {
         this.accessPhase = phase;
     }
 
+    //the code set version this sync carries
+    public void linkSyncVersion(long version) {
+        this.syncVersion = version;
+    }
+
+    //verification data must not stay in the outbox after the command ended
+    private void redactSensitivePayload() {
+        if (type == CommandType.SYNC_CODES) {
+            this.payload = "{\"commandId\":\"" + id + "\",\"type\":\"SYNC_CODES\",\"redacted\":true}";
+        }
+    }
+
     public boolean isExpiredAt(Instant now) {
         return !expiresAt.isAfter(now);
     }
@@ -115,24 +131,31 @@ public class DeviceCommand {
     //no ack in time, try again or give up
     public void requeue(int maxAttempts) {
         this.status = attempts >= maxAttempts ? CommandStatus.FAILED : CommandStatus.PENDING;
+        if (isTerminal()) {
+            redactSensitivePayload();
+        }
     }
 
     public void fail() {
         this.status = CommandStatus.FAILED;
+        redactSensitivePayload();
     }
 
     public void acknowledge(Instant now) {
         this.status = CommandStatus.ACKED;
         this.ackedAt = now;
+        redactSensitivePayload();
     }
 
     public void reject(Instant now) {
         this.status = CommandStatus.REJECTED;
         this.ackedAt = now;
+        redactSensitivePayload();
     }
 
     public void expire() {
         this.status = CommandStatus.EXPIRED;
+        redactSensitivePayload();
     }
 
     public boolean isTerminal() {
@@ -161,6 +184,10 @@ public class DeviceCommand {
 
     public String getPayload() {
         return payload;
+    }
+
+    public Long getSyncVersion() {
+        return syncVersion;
     }
 
     public CommandStatus getStatus() {

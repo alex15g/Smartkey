@@ -45,6 +45,16 @@ public class KeyBox {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    //grows with every change of the offline code set, the synced one is the last version the box confirmed
+    @Column(name = "codes_version", nullable = false)
+    private long codesVersion;
+
+    @Column(name = "synced_codes_version", nullable = false)
+    private long syncedCodesVersion;
+
+    @Column(name = "codes_synced_at")
+    private Instant codesSyncedAt;
+
     protected KeyBox() {
         //for jpa
     }
@@ -86,6 +96,36 @@ public class KeyBox {
 
     public void changeMode(KeyBoxMode newMode) {
         this.mode = newMode;
+    }
+
+    //the caller holds the row lock, so two changes never get the same version
+    public long bumpCodesVersion() {
+        this.codesVersion++;
+        return codesVersion;
+    }
+
+    //an old confirmation never moves the synced version back
+    public void markCodesSynced(long version, Instant now) {
+        if (version > syncedCodesVersion) {
+            this.syncedCodesVersion = version;
+        }
+        this.codesSyncedAt = now;
+    }
+
+    public boolean hasUnsyncedCodes() {
+        return codesVersion > syncedCodesVersion;
+    }
+
+    public long getCodesVersion() {
+        return codesVersion;
+    }
+
+    public long getSyncedCodesVersion() {
+        return syncedCodesVersion;
+    }
+
+    public Instant getCodesSyncedAt() {
+        return codesSyncedAt;
     }
 
     public UUID getId() {

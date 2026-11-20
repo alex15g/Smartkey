@@ -43,12 +43,15 @@ public class DeviceEventService {
     private final DeviceEventRecorder recorder;
     private final DeviceProperties properties;
     private final Clock clock;
+    private final OfflineCodeService offlineCodes;
 
     public DeviceEventService(MessageDeduplicator deduplicator, KeyBoxRepository boxes, SlotRepository slots,
                               DeviceCommandRepository commands, DeviceEventRepository events,
                               ReservationGateway reservations,
                               CabinGateway cabins,
-                              DeviceEventRecorder recorder, DeviceProperties properties, Clock clock) {
+                              DeviceEventRecorder recorder, DeviceProperties properties, Clock clock,
+                              OfflineCodeService offlineCodes) {
+        this.offlineCodes = offlineCodes;
         this.deduplicator = deduplicator;
         this.boxes = boxes;
         this.slots = slots;
@@ -76,6 +79,10 @@ public class DeviceEventService {
         Instant now = clock.instant();
         Instant occurredAt = event.occurredAt() == null ? now : event.occurredAt();
         box.touch(now);
+        if (event.type() == EventType.OFFLINE_CODE_USED) {
+            offlineCodes.onOfflineCodeUsed(box, event, occurredAt);
+            return;
+        }
         if (event.type() == EventType.MODE_CHANGED) {
             recorder.record(box, event.slot(), event.type(), occurredAt, event.detail());
             changeMode(box, event.detail());

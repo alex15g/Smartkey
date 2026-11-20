@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,8 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.smartkey.access.domain.AccessPhase;
 import com.smartkey.device.domain.EventType;
 import com.smartkey.device.domain.KeyBoxMode;
+import com.smartkey.device.domain.OfflineCodeKind;
+import com.smartkey.device.protocol.SyncCodeEntry;
 import com.smartkey.device.protocol.AckMessage;
 import com.smartkey.device.protocol.AckStatus;
 import com.smartkey.device.protocol.CommandMessage;
@@ -105,6 +108,67 @@ class ProtocolJsonTest {
         assertThat(json.get("phase").asText()).isEqualTo("ARRIVAL");
         assertThat(json.get("expiresAt").asText()).isEqualTo("2026-11-12T10:00:30Z");
         assertThat(json.has("reason")).isFalse();
+    }
+
+    @Test
+    void syncCodesCommandCarriesTheListAndNoPin() throws Exception {
+        Instant now = Instant.parse("2026-11-20T10:00:00Z");
+        UUID codeRef = UUID.randomUUID();
+        var entry = new SyncCodeEntry(codeRef, 1, OfflineCodeKind.BACKUP, SyncCodeEntry.ALGORITHM, 120000,
+                "c2FsdA==", "aGFzaA==", now, now.plusSeconds(3600));
+        CommandMessage sync = CommandMessage.syncCodes(UUID.randomUUID(), 7, List.of(entry), now, now.plusSeconds(90));
+
+        JsonNode json = mapper.readTree(mapper.writeValueAsString(sync));
+
+        assertThat(json.get("type").asText()).isEqualTo("SYNC_CODES");
+        assertThat(json.get("version").asLong()).isEqualTo(7);
+        assertThat(json.has("slot")).isFalse();
+        JsonNode code = json.get("codes").get(0);
+        assertThat(code.get("codeRef").asText()).isEqualTo(codeRef.toString());
+        assertThat(code.get("slot").asInt()).isEqualTo(1);
+        assertThat(code.get("kind").asText()).isEqualTo("BACKUP");
+        assertThat(code.get("algorithm").asText()).isEqualTo("PBKDF2-HMAC-SHA256");
+        assertThat(code.get("iterations").asInt()).isEqualTo(120000);
+        assertThat(code.get("salt").asText()).isEqualTo("c2FsdA==");
+        assertThat(code.get("hash").asText()).isEqualTo("aGFzaA==");
+        assertThat(code.get("validUntil").asText()).isEqualTo("2026-11-20T11:00:00Z");
+        assertThat(code.has("pin")).isFalse();
+        assertThat(code.has("code")).isFalse();
+    }
+
+    @Test
+    void unlockCommandHasNoSyncFields() throws Exception {
+        Instant now = Instant.parse("2026-11-12T10:00:00Z");
+        JsonNode json = mapper.readTree(mapper.writeValueAsString(
+                CommandMessage.unlock(UUID.randomUUID(), 1, AccessPhase.ARRIVAL, now, now.plusSeconds(30))));
+
+        assertThat(json.has("version")).isFalse();
+        assertThat(json.has("codes")).isFalse();
+    }
+
+    @Test
+    void readsAnOfflineCodeUsedEvent() throws Exception {
+        UUID codeRef = UUID.randomUUID();
+        EventMessage event = mapper.readValue("{\"messageId\":\"" + UUID.randomUUID()
+                + "\",\"type\":\"OFFLINE_CODE_USED\",\"slot\":2,\"occurredAt\":\"2026-11-20T10:00:00Z\","
+                + "\"codeRef\":\"" + codeRef + "\",\"outcome\":\"GRANTED\",\"syncVersion\":7,\"future\":1}",
+                EventMessage.class);
+
+        assertThat(event.type()).isEqualTo(EventType.OFFLINE_CODE_USED);
+        assertThat(event.slot()).isEqualTo(2);
+        assertThat(event.codeRef()).isEqualTo(codeRef);
+        assertThat(event.outcome()).isEqualTo("GRANTED");
+        assertThat(event.syncVersion()).isEqualTo(7L);
+    }
+
+    @Test
+    void oldEventsWithoutTheNewFieldsStillParse() throws Exception {
+        EventMessage event = mapper.readValue("{\"messageId\":\"" + UUID.randomUUID()
+                + "\",\"type\":\"DOOR_OPENED\",\"slot\":1}", EventMessage.class);
+
+        assertThat(event.codeRef()).isNull();
+        assertThat(event.outcome()).isNull();
+        assertThat(event.syncVersion()).isNull();
     }
 
     @Test

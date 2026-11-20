@@ -2,6 +2,7 @@ package com.smartkey.device.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -18,9 +19,11 @@ import com.smartkey.device.domain.CommandType;
 import com.smartkey.device.domain.DeviceCommand;
 import com.smartkey.device.domain.DeviceCommandRepository;
 import com.smartkey.device.domain.KeyBox;
+import com.smartkey.device.domain.KeyBoxRepository;
 import com.smartkey.device.protocol.AckMessage;
 import com.smartkey.device.protocol.AckStatus;
 import com.smartkey.device.protocol.CommandMessage;
+import com.smartkey.device.protocol.SyncCodeEntry;
 
 //the outbox: enqueue only works inside a business transaction, so the command and the change commit together
 @Service
@@ -34,9 +37,12 @@ public class CommandService {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final UnlockOutcomes unlockOutcomes;
+    private final KeyBoxRepository boxes;
 
     public CommandService(DeviceCommandRepository commands, DeviceProperties properties, ObjectMapper mapper,
-                          ApplicationEventPublisher events, Clock clock, UnlockOutcomes unlockOutcomes) {
+                          ApplicationEventPublisher events, Clock clock, UnlockOutcomes unlockOutcomes,
+                          KeyBoxRepository boxes) {
+        this.boxes = boxes;
         this.commands = commands;
         this.properties = properties;
         this.mapper = mapper;
@@ -73,6 +79,18 @@ public class CommandService {
         return save(box, slot, CommandType.DENY, CommandMessage.deny(id, slot, reason, now, expiresAt), now, expiresAt);
     }
 
+    //the whole live code list of the box, it has the same ttl as an unlock because a late sync is simply sent again
+    @Transactional(propagation = Propagation.MANDATORY)
+    public DeviceCommand enqueueSyncCodes(KeyBox box, long version, List<SyncCodeEntry> entries) {
+        Instant now = clock.instant();
+        UUID id = UUID.randomUUID();
+        Instant expiresAt = now.plus(properties.unlockTtl());
+        DeviceCommand command = new DeviceCommand(id, box, null, CommandType.SYNC_CODES,
+                toJson(CommandMessage.syncCodes(id, version, entries, now, expiresAt)), now, expiresAt);
+        command.linkSyncVersion(version);
+        return save(command);
+    }
+
     //the ack is idempotent, an old or repeated ack changes nothing
     @Transactional
     public void onAck(String deviceId, AckMessage ack) {
@@ -95,6 +113,10 @@ public class CommandService {
             }
             if (ack.status() == AckStatus.OK) {
                 command.acknowledge(now);
+                if (command.getType() == CommandType.SYNC_CODES && command.getSyncVersion() != null) {
+                    boxes.findByIdForUpdate(command.getKeyBoxId())
+                            .ifPresent(box -> box.markCodesSynced(command.getSyncVersion(), now));
+                }
             } else {
                 command.reject(now);
                 unlockOutcomes.rejected(command);

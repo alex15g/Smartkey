@@ -6,14 +6,26 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+
+import jakarta.persistence.LockModeType;
 
 public interface KeyBoxRepository extends JpaRepository<KeyBox, UUID> {
 
     Optional<KeyBox> findByDeviceId(String deviceId);
 
     Optional<KeyBox> findByIdAndOwnerId(UUID id, UUID ownerId);
+
+    //serializes the changes of the offline code set of one box
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from KeyBox b where b.id = :id")
+    Optional<KeyBox> findByIdForUpdate(@Param("id") UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from KeyBox b where b.id = :id and b.ownerId = :ownerId")
+    Optional<KeyBox> findByIdAndOwnerIdForUpdate(@Param("id") UUID id, @Param("ownerId") UUID ownerId);
 
     List<KeyBox> findByOwnerIdOrderByCreatedAtDesc(UUID ownerId);
 

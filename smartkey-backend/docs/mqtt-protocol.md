@@ -56,6 +56,7 @@ codul de scanare este unul dintre cele doua coduri numerice de 6 cifre emise sep
 | `POWER_RESTORED` | nu | istoric |
 | `BATTERY_LOW` | nu | istoric + alerta |
 | `MODE_CHANGED` | nu | `detail` = `ONLINE` sau `DEGRADED`, schimba modul cutiei |
+| `OFFLINE_CODE_USED` | da | cutia raporteaza ca un cod offline a deschis compartimentul cat timp era fara legatura (vezi sectiunea de mai jos) |
 
 `detail` este păstrat numai pentru `MODE_CHANGED` când valoarea este exact `ONLINE` sau `DEGRADED`. Pentru orice alt tip de eveniment sau valoare, istoricul păstrează tipul și identificatorii evenimentului, iar `detail` este `null`. Valorile istorice arbitrare sunt eliminate de migrarea V12. Detaliul nu este inclus în loguri.
 
@@ -85,7 +86,7 @@ daca nu vine nimic 90 de secunde, backend-ul marcheaza cutia offline singur (o c
 |:--|:--|:--|
 | `UNLOCK` | `slot`, `phase` (`ARRIVAL` sau `DEPARTURE`) sau `source` (`OWNER`) | deblocheaza compartimentul |
 | `DENY` | `slot`, `reason` (`DENIED` sau `LOCKED_OUT`) | ramane blocat, afiseaza motivul |
-| `SYNC_CODES` | rezervat | modul degradat (pas viitor) |
+| `SYNC_CODES` | `version`, `codes` | inlocuieste lista de coduri offline a cutiei (vezi sectiunea de mai jos) |
 | `CAPTURE` | rezervat | camera (pas viitor) |
 
 ### unlock initiat de proprietar (FN-18, C10)
@@ -97,6 +98,39 @@ daca nu vine nimic 90 de secunde, backend-ul marcheaza cutia offline singur (o c
 - cutia il trateaza ca orice `UNLOCK`: verifica `expiresAt`, retine `commandId`, raspunde cu ack; un firmware care ignora `source` ramane compatibil
 - regulile de siguranta (DEC-16) sunt aplicate de backend inainte de a crea comanda: cutia online cu heartbeat proaspat (`heartbeat-timeout`), mod `ONLINE` (nu `DEGRADED`), usa slotului nu este `OPEN`, nu exista alt `UNLOCK` `PENDING`/`SENT` pe acelasi slot, maximum 5 cereri la 5 minute pentru proprietar; `UNLOCK`-ul pornit de proprietar foloseste acelasi `unlockTtl` (90 s) si aceleasi reincercari
 - comanda este in `device_commands` fara `access_code_id`; un esec nu reda nicio faza de cod. Starea rezervarii nu se schimba: doar `KEY_REMOVED`, `KEY_RETURNED` si `DOOR_CLOSED` de la cutie muta rezervarea in `CHECKED_IN`/`CHECKED_OUT`
+
+## modul degradat: coduri offline (H-3a, I4, I5, I12, C12)
+
+### SYNC_CODES (backend spre cutie)
+```json
+{ "commandId": "uuid", "type": "SYNC_CODES", "version": 7,
+  "codes": [ { "codeRef": "uuid", "slot": 1, "kind": "BACKUP",
+               "algorithm": "PBKDF2-HMAC-SHA256", "iterations": 120000,
+               "salt": "<base64>", "hash": "<base64>",
+               "validFrom": "2026-11-20T10:00:00Z", "validUntil": "2027-02-18T10:00:00Z" } ],
+  "issuedAt": "2026-11-20T10:00:00Z", "expiresAt": "2026-11-20T10:01:30Z" }
+```
+- `codes` este lista completa a codurilor vii ale cutiei (neutilizate, nerevocate, neexpirate); cutia isi inlocuieste lista cu ea, totul sau nimic (o lista invalida primeste `REJECTED` si lista veche ramane)
+- `version` creste monoton; o lista cu `version` mai mica sau egala cu cea stocata nu schimba nimic, dar primeste `OK`. Ack `OK` se trimite numai dupa ce lista a fost salvata durabil
+- `kind`: `BACKUP` acum; `ARRIVAL` si `DEPARTURE` sunt rezervate pentru preincarcarea codurilor de rezervare (pas viitor)
+- verificare: `PBKDF2-HMAC-SHA256(parola = deviceId + ":" + slot + ":" + pin, salt, iterations)`, 32 de octeti, comparati in timp constant cu `hash`. Parola include `deviceId` si `slot`, deci un verificator nu se poate refolosi pe alta cutie sau alt compartiment. `iterations` vine in fiecare intrare, deci costul se poate regla fara schimbare de protocol
+- un cod este valabil intre `validFrom` (inclusiv) si `validUntil` (exclusiv), dupa ceasul cutiei
+- PIN-ul nu se trimite niciodata; datele de verificare sunt tratate ca secrete (un PIN scurt poate fi aflat prin forta bruta dintr-un verificator): nu apar in loguri, nu se expun prin API, iar `device_commands.payload` este rescris fara lista (`{"commandId":"...","type":"SYNC_CODES","redacted":true}`) imediat ce comanda se incheie (`ACKED`, `REJECTED`, `EXPIRED`, `FAILED`)
+- backend-ul o trimite cand `codes_version` difera de ultima versiune confirmata: dupa fiecare schimbare facuta de proprietar (daca cutia e online), la fiecare heartbeat al unei cutii cu lista nesincronizata si la cererea proprietarului. O sincronizare in zbor pentru aceeasi versiune se refoloseste, una mai veche este inlocuita (`EXPIRED`)
+
+### OFFLINE_CODE_USED (cutie spre backend)
+```json
+{ "messageId": "uuid", "type": "OFFLINE_CODE_USED", "slot": 1,
+  "occurredAt": "2026-11-20T10:05:00Z", "codeRef": "uuid", "outcome": "GRANTED", "syncVersion": 7 }
+```
+- raportul nu contine PIN-ul, doar `codeRef` din lista primita; `occurredAt` este ceasul cutiei, iar `syncVersion` versiunea listei folosite
+- doar `outcome` = `GRANTED` este acceptat acum; incercarile gresite si limitarea locala raman in firmware (H-3b)
+- cutia trimite raportul la reconectare (la fel ca restul evenimentelor tinute offline), cu `messageId` nou la fiecare mesaj
+- un cod folosit local ramane consumat pe cutie chiar daca o lista noua il mai contine ca activ; cutia uita marcajul doar cand o lista ulterioara nu mai contine `codeRef`. Backend-ul scoate codul din lista numai dupa ce a procesat raportul, deci bucla se inchide fara un ack suplimentar
+- efect in backend (aceeasi tranzactie): eveniment `OFFLINE_CODE_USED` in istoric (`detail` ramane `null`), rand in `access_attempts` cu `source = OFFLINE` (nu intra in blocarea online), codul devine `USED` cu `needs_review`, versiunea listei creste, audit `BACKUP_CODE_USED`, alerta `BACKUP_CODE_USED` si notificare pentru proprietar
+- idempotent: acelasi `messageId` se ignora; acelasi `codeRef` raportat din nou cu alt `messageId` nu schimba nimic (prima raportare castiga)
+- un raport fara `codeRef` valid al acestei cutii, cu alt `outcome` sau cu alt `slot` decat codul este respins: nu schimba nimic si apare alerta `DEVICE_MESSAGE_REJECTED`
+- o folosire dupa revocare sau in afara ferestrei (cu o toleranta de 5 minute pentru ceasul cutiei) se pastreaza si ramane marcata pentru verificare (`afterRevocation`, `inWindow` in audit)
 
 ## livrare si fiabilitate
 1. scanarea si comanda se salveaza in aceeasi tranzactie (outbox, tabela `device_commands`). daca ceva pica, codul ramane valid si nu exista comanda
@@ -128,6 +162,7 @@ daca nu vine nimic 90 de secunde, backend-ul marcheaza cutia offline singur (o c
 - fara ACL, oricine poate publica pe topicul altei cutii, iar scanarea nu are alta autentificare pe cale mqtt
 
 ## limitari cunoscute
+- modul degradat: o revocare se aplica pe cutie abia dupa urmatoarea sincronizare, deci un cod revocat poate functiona offline pana atunci; ceasul cutiei este necrezut (fereastra se verifica cu o toleranta); o cutie resetata la fabrica isi pierde lista si backend-ul nu o stie pana la o sincronizare manuala; codurile de rezervare (`ARRIVAL`/`DEPARTURE`) nu sunt preincarcate inca
 - evenimentele pentru slot sosite cu `occurredAt` mai vechi decat ultimul eveniment al slotului sunt pastrate in istoric, dar nu schimba starea
 - scanarea pentru o cabana dezactivata nu primeste raspuns (se logheaza eroarea), cutia afiseaza "fara raspuns" dupa timeout
 

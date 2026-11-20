@@ -1,9 +1,13 @@
 package com.smartkey.simulator;
 
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.Clock;
 import java.util.ArrayDeque;
+import java.util.Base64;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -11,6 +15,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -40,8 +47,16 @@ public class SimulatedKeyBox {
     private volatile boolean connected;
     private volatile boolean dropAcks;
     private volatile String mode = "ONLINE";
+    //offline codes, kept like the nvs of the real box: verification data only, never a pin
+    private final Map<String, LocalCode> localCodes = new ConcurrentHashMap<>();
+    private final Set<String> consumedCodes = ConcurrentHashMap.newKeySet();
+    private volatile long codesVersion;
 
     private record Outgoing(String topic, String payload) {
+    }
+
+    private record LocalCode(String codeRef, int slot, int iterations, byte[] salt, byte[] hash,
+                             Instant validFrom, Instant validUntil) {
     }
 
     private record AckResult(String status, String reason) {
@@ -150,9 +165,57 @@ public class SimulatedKeyBox {
         }
     }
 
+    //a code typed while the link is down (or in degraded mode) is checked against the stored list
+    //a code that was consumed here stays consumed until a later list no longer contains it
+    public synchronized boolean offlineScan(int slot, String code) {
+        if (connected && !"DEGRADED".equals(mode)) {
+            say("online: use scan, the backend decides");
+            return false;
+        }
+        Instant now = clock.instant();
+        for (LocalCode entry : localCodes.values()) {
+            boolean usable = entry.slot() == slot && !consumedCodes.contains(entry.codeRef())
+                    && !now.isBefore(entry.validFrom()) && now.isBefore(entry.validUntil());
+            if (usable && matches(slot, code, entry)) {
+                consumedCodes.add(entry.codeRef());
+                unlocked.add(slot);
+                say("slot " + slot + " unlocked by an offline code");
+                reportOfflineUse(entry);
+                return true;
+            }
+        }
+        say("slot " + slot + " stays locked: code not accepted");
+        return false;
+    }
+
     public String describe() {
         return "device=" + config.deviceId() + " connected=" + connected + " mode=" + mode
-                + " unlockedSlots=" + unlocked + " dropAcks=" + dropAcks;
+                + " unlockedSlots=" + unlocked + " dropAcks=" + dropAcks
+                + " codes=" + localCodes.size() + " codesVersion=" + codesVersion;
+    }
+
+    private boolean matches(int slot, String code, LocalCode entry) {
+        String password = config.deviceId() + ":" + slot + ":" + code;
+        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), entry.salt(), entry.iterations(), entry.hash().length * 8);
+        try {
+            byte[] actual = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+            return MessageDigest.isEqual(entry.hash(), actual);
+        } catch (GeneralSecurityException ex) {
+            throw new IllegalStateException("pbkdf2 is not available", ex);
+        } finally {
+            spec.clearPassword();
+        }
+    }
+
+    private void reportOfflineUse(LocalCode entry) {
+        ObjectNode message = base();
+        message.put("type", "OFFLINE_CODE_USED");
+        message.put("slot", entry.slot());
+        message.put("occurredAt", clock.instant().toString());
+        message.put("codeRef", entry.codeRef());
+        message.put("outcome", "GRANTED");
+        message.put("syncVersion", codesVersion);
+        deliver(message);
     }
 
     private boolean scanAndWait(int slot, String code) throws InterruptedException {
@@ -209,8 +272,46 @@ public class SimulatedKeyBox {
                 say("slot " + slot + " stays locked: " + command.path("reason").asText("?"));
                 rememberAndAck(id, new AckResult("OK", null));
             }
+            case "SYNC_CODES" -> syncCodes(id, command);
             default -> rememberAndAck(id, new AckResult("REJECTED", "unsupported command " + type));
         }
+    }
+
+    //the list replaces the stored one all or nothing, an older version changes nothing
+    private void syncCodes(String id, JsonNode command) {
+        long version = command.path("version").asLong(-1);
+        if (version < 0 || !command.path("codes").isArray()) {
+            rememberAndAck(id, new AckResult("REJECTED", "invalid_code_list"));
+            return;
+        }
+        if (version <= codesVersion) {
+            say("older code list ignored");
+            rememberAndAck(id, new AckResult("OK", null));
+            return;
+        }
+        Map<String, LocalCode> next = new HashMap<>();
+        try {
+            for (JsonNode node : command.get("codes")) {
+                if (!"PBKDF2-HMAC-SHA256".equals(node.path("algorithm").asText())) {
+                    throw new IllegalArgumentException("unsupported algorithm");
+                }
+                LocalCode entry = new LocalCode(node.get("codeRef").asText(), node.get("slot").asInt(),
+                        node.get("iterations").asInt(), Base64.getDecoder().decode(node.get("salt").asText()),
+                        Base64.getDecoder().decode(node.get("hash").asText()),
+                        Instant.parse(node.get("validFrom").asText()), Instant.parse(node.get("validUntil").asText()));
+                next.put(entry.codeRef(), entry);
+            }
+        } catch (RuntimeException ex) {
+            say("code list refused");
+            rememberAndAck(id, new AckResult("REJECTED", "invalid_code_list"));
+            return;
+        }
+        localCodes.clear();
+        localCodes.putAll(next);
+        consumedCodes.retainAll(next.keySet());
+        codesVersion = version;
+        say("code list version " + version + " stored with " + next.size() + " codes");
+        rememberAndAck(id, new AckResult("OK", null));
     }
 
     private void rememberAndAck(String commandId, AckResult result) {
@@ -243,6 +344,11 @@ public class SimulatedKeyBox {
         if (detail != null) {
             message.put("detail", detail);
         }
+        deliver(message);
+    }
+
+    //sent now when the link is up, kept until the link is back otherwise
+    private void deliver(ObjectNode message) {
         String topic = Topics.of(config.deviceId(), Channel.EVENTS);
         if (connected) {
             send(topic, message, false);
@@ -250,7 +356,7 @@ public class SimulatedKeyBox {
             synchronized (offlineEvents) {
                 offlineEvents.add(new Outgoing(topic, message.toString()));
             }
-            say("event " + type + " kept, link is down");
+            say("event " + message.path("type").asText() + " kept, link is down");
         }
     }
 
