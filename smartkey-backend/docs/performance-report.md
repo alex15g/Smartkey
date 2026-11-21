@@ -17,7 +17,7 @@ nimic nu este estimat. Reproducerea este descrisă în `perf/README.md`.
 | 7 | Rezervări publice concurente: niciun conflict nedetectat. După 1 295 de rezervări create și 10 947 de refuzuri 409, în baza de date nu există nicio pereche de rezervări active suprapuse, iar slotul "fierbinte" a fost creat o singură dată. | §4.3 |
 
 Concluzia 2 contrazice formularea din `SMARTKEY_MASTER_PLAN.md` (liniile 72 și 197) și din `FEATURE_AUDIT.md` (C5), care descriu
-paginarea keyset ca fiind validată prin `EXPLAIN ANALYZE`. Decizia de a schimba cele două interogări aparține utilizatorului (§6).
+paginarea keyset ca fiind validată prin `EXPLAIN ANALYZE`. **Corectată prin P-1 (aprobat de utilizator): cele două interogări folosesc acum comparația pe tuplu; cifrele "înainte" și "după" sunt în §7.** Constatările 2–5 de mai sus descriu starea *dinainte* de P-1.
 
 ## 2. Mediu și metodologie
 
@@ -70,8 +70,8 @@ Timpii de planificare sunt sub 0,2 ms în toate cazurile.
 | 10 000 | 19,044 ms, 11 205 buffere (`Bitmap Heap Scan` + `top-N heapsort`) | 83,816 ms, 199 715 buffere (`Index Scan` + `Incremental Sort`) |
 | 25 000 | 22,019 ms, 11 205 buffere (sortare pe disc: `external merge`, 2 520 kB) | 199,233 ms, 499 075 buffere |
 
-La alerte, planificatorul alege alt plan pentru OFFSET (bitmap + sortare), care la adâncime este mai rapid decât forma OR a keyset-ului. Forma row value nu a fost
-măsurată pe alerte (benchmark-ul nu o conține); planul ei nu poate fi dedus din tabelul A, deoarece filtrul `type in (...)` schimbă indexul folosit.
+La alerte, planificatorul alege alt plan pentru OFFSET (bitmap + sortare), care la adâncime este mai rapid decât forma OR a keyset-ului. Forma row value nu era în prima rulare a
+benchmark-ului; a fost adăugată pentru P-1 și măsurată în §7.
 
 ### Utilizarea indexurilor după benchmark
 
@@ -142,7 +142,7 @@ Prima pagină durează 2 ms singură, dar 105 ms mediană sub 30 VU: cererile a�
 La adâncimea 990 000, `/events`: 4 502,4 / 6 196,0 / 7 298,2 ms; la adâncimea 0: 1 311,0 / 2 903,0 / 3 759,4 ms. **Pragul nu a fost atins.**
 Throughput-ul scade de 10 ori față de rularea B, pentru că interogările adânci ocupă cele 2 CPU ale bazei de date și cele 10 conexiuni ale pool-ului.
 
-Rulările k6 nu izolează singure cauza: legătura cu predicatul OR rezultă din tabelul A (aceeași interogare, același plan, același cost la aceeași adâncime). Codul nu a fost modificat, deci o rulare k6 "după" nu există.
+Rulările k6 nu izolează singure cauza: legătura cu predicatul OR rezultă din tabelul A (aceeași interogare, același plan, același cost la aceeași adâncime). Rulările de mai sus sunt cele *dinainte* de P-1; rulările "după" sunt în §7.
 
 ### 4.3 Rezervări concurente – `03-booking-stress.js` (40 VU, 1 min)
 
@@ -177,10 +177,77 @@ Observații:
 - pool-ul Hikari (10 conexiuni) și limita de 2 CPU pentru baza de date influențează pragul de saturare; nu s-au variat;
 - un singur set de rulări pe scenariu, fără repetări și fără intervale de încredere; diferențele de câteva procente nu sunt semnificative;
 - latența de la cod la deschidere (firmware) și rularea a două instanțe de backend nu fac parte din CT15 (rămân în T-4/H-2);
-- tabelul B nu include forma row value; rularea k6 a istoricului nu are o variantă "după" fiindcă codul nu a fost modificat.
+- tabelul B nu include forma row value (măsurată doar în §7); rulările §4.2 sunt cele dinainte de P-1;
+- în §7 stack-ul a fost reconstruit și reîncărcat cu date (aceleași scripturi și volum, dar o instanță nouă, cu alte identificatoare și alte valori aleatorii), iar portul gazdei a fost 18080 în loc de 8080 (8080 nu era disponibil pe gazdă); k6 rulează tot în rețeaua stack-ului, deci portul nu influențează cifrele.
 
 ## 6. Decizii deschise pentru utilizator
 
-1. **Interogările keyset din `DeviceEventRepository`** (`findPageBefore`, `findAlertsBefore`): schimbarea predicatului în comparație pe tuplu `(e.occurredAt, e.id) < (:beforeAt, :beforeId)` (HQL 6) ar aduce costul constant la paginile adânci, fără nicio schimbare a contractului REST. Pentru alerte trebuie măsurat separat, deoarece filtrul pe `type` schimbă planul. Nu a fost făcută nicio modificare în `src/main`; după aprobare, schimbarea cere teste (inclusiv același cursor cu `occurred_at` egal) și o nouă rulare a CT15 pentru cifrele "după".
+1. **Interogările keyset din `DeviceEventRepository`** (`findPageBefore`, `findAlertsBefore`): **rezolvat prin P-1** (comparație pe tuplu, HQL 6, fără schimbarea contractului REST); vezi §7.
 2. **Denumirea `access_events`** din Master Plan nu există în schemă: istoricul de acces este `device_events` (V8). `access_attempts` (V6) are doar indexul `(cabin_id, attempted_at)` și nicio paginare.
-3. **Pragurile D8** au fost lăsate neschimbate; pentru istoric, 200 ms nu se atinge la 30 VU nici cu pagini superficiale. Rămâne de decis dacă pragul se păstrează (și interogarea se corectează) sau dacă se reformulează după corectarea interogării.
+3. **Pragurile D8** au fost lăsate neschimbate; decizia utilizatorului: pragul de 200 ms pentru istoric rămâne. După P-1 este atins în toate rulările (§7).
+
+## 7. Înainte vs. După optimizarea P-1
+
+**Modificarea** ([`DeviceEventRepository`](../src/main/java/com/smartkey/device/domain/DeviceEventRepository.java)): în `findPageBefore` și `findAlertsBefore`, predicatul
+`e.occurredAt < :beforeAt or (e.occurredAt = :beforeAt and e.id < :beforeId)` a devenit `(e.occurredAt, e.id) < (:beforeAt, :beforeId)`. Rămâne HQL (Hibernate 6.6 traduce comparația pe tuplu în `ROW(occurred_at, id) < ROW(...)` pentru PostgreSQL); nu a fost nevoie de `nativeQuery`, care ar fi cerut legarea manuală a enum-ului `EventType`.
+Semnăturile metodelor, `KeyBoxService`, controllerul și contractul REST sunt neschimbate. Ordinea (`order by occurred_at desc, id desc`) este aceeași.
+
+**Teste** (**TESTED LOCALLY**): `mvn test -Dtest=KeyBoxControllerIntegrationTest,SimulatedKeyBoxTest` — 11 + 14 teste, 0 eșecuri. Am adăugat testul
+`alertCursorWalksEveryAlertOnceEvenWhenTimestampsAreEqual` (3 alerte cu același `occurred_at` + una mai veche, parcurse pagină cu pagină, `limit=1`, prin cursor): fiecare alertă apare exact o dată, în total 4. Testul existent acoperea doar o pagină pe `/events`.
+Suita completă nu a fost rulată în această etapă.
+
+### 7.1 EXPLAIN (ANALYZE) – aceeași rulare de benchmark, 1 000 000 de rânduri
+
+Execution Time, a treia rulare (cache cald). "OR" = forma dinainte de P-1; "tuplu" = forma de acum.
+
+| Interogare | Poziție | OR (înainte) | Tuplu (după) |
+|---|---|---|---|
+| Toate evenimentele | 1 000 | 0,443 ms | 0,072 ms |
+| Toate evenimentele | 50 000 | 23,868 ms | 0,067 ms |
+| Toate evenimentele | 300 000 | 134,818 ms | 0,097 ms |
+| Toate evenimentele | 590 000 | 251,860 ms | 0,084 ms |
+| Doar alertele | 1 000 | 9,388 ms | 0,402 ms |
+| Doar alertele | 10 000 | 83,411 ms | 0,393 ms |
+| Doar alertele | 25 000 | 204,711 ms | 0,546 ms |
+
+- evenimente: forma tuplu are `Index Cond: (key_box_id = ... AND ROW(occurred_at, id) < ROW(...))` pe `device_events_box_cursor_idx`, fără `Rows Removed by Filter`;
+- alerte: forma tuplu folosește `device_events_box_cursor_idx` cu aceeași `Index Cond` pe tuplu (la poziția 1 000, `idx_device_events_box_time` cu `occurred_at <= ...`), iar `type in (...)` rămâne `Filter` care respinge între 920 și 1 100 de rânduri, față de 20 519–495 856 în forma OR (buffere: 982–1 161, față de aproximativ 20 000–499 000);
+- alerte: forma tuplu a fost măsurată pentru prima dată aici (nu exista în CT15); la alerte filtrul pe tip rămâne, dar nu mai crește cu adâncimea;
+- valorile OR diferă cu câteva procente de cele din §3 (de exemplu 251,9 ms față de 244,7 ms la 590 000): variație între rulări (două rulări ale benchmark-ului).
+
+### 7.2 k6 – `02-event-history.js` prin API (1 000 000 de evenimente, aceeași configurație, pragul p95 < 200 ms)
+
+**1 VU, toate adâncimile (2 min)** – 57 291 de cereri, 0 erori, toate pragurile OK. Mediană / p95 ms:
+
+| Adâncime | `/events` înainte | `/events` după | `/alerts` înainte | `/alerts` după |
+|---|---|---|---|---|
+| 0 | 2,1 / 2,9 | 1,8 / 3,6 | 2,8 / 3,6 | 2,7 / 4,5 |
+| 1 000 | 2,8 / 3,7 | 1,9 / 3,6 | 11,6 / 15,4 | 3,0 / 4,7 |
+| 10 000 | 6,6 / 7,9 | 1,9 / 3,5 | 83,3 / 105,4 | 2,9 / 4,9 |
+| 25 000 | – | – | 205,5 / 241,7 | 2,9 / 4,6 |
+| 50 000 | 22,0 / 28,9 | 1,9 / 3,5 | – | – |
+| 250 000 | 99,2 / 114,7 | 1,9 / 3,6 | – | – |
+| 500 000 | 196,4 / 236,8 | 1,9 / 3,6 | – | – |
+| 990 000 | 388,6 / 435,1 | 1,9 / 3,5 | – | – |
+
+Înainte: 1 470 de cereri în 2 min (10,1 req/s, latența creștea cu adâncimea, deci iterațiile erau mai lente); după: 394,5 req/s. Latența nu mai depinde de adâncime.
+
+**30 VU**, `limit=50`, 75 % `/events` și 25 % `/alerts`:
+
+| Rulare | Cereri | Throughput | Erori | Mediană / p95 / p99 (total) | Prag 200 ms |
+|---|---|---|---|---|---|
+| înainte – toate adâncimile, 2 min | 1 942 | 13,3 req/s | 0 % | 1 817,9 / 4 707,7 / 5 812,1 ms | **nu a fost atins** |
+| după – toate adâncimile, 2 min | 170 837 | 1 176,5 req/s | 0 % | 13,2 / 66,5 / 79,5 ms | **atins** (toate adâncimile; `/events` 12,7 / 65,8 / 78,7; `/alerts` 14,9 / 68,3 / 81,4 ms) |
+| înainte – adâncime maximă 10 000, 1 min | 11 612 | 136,2 req/s | 0 % | 118,8 / 617,7 / 897,4 ms | **nu a fost atins** |
+| după – adâncime maximă 10 000, 1 min | 104 546 | 1 227,0 req/s | 0 % | 11,9 / 63,7 / 74,9 ms | **atins** (`/events` 11,4 / 63,0 / 73,8; `/alerts` 13,4 / 65,7 / 77,0 ms) |
+
+La 30 VU, la adâncimea 990 000, `/events` durează acum 12,6 / 65,6 / 78,2 ms (mediană / p95 / p99), față de 4 502,4 / 6 196,0 / 7 298,2 ms înainte; la alerte, adâncimea 25 000: 15,3 / 68,2 / 80,3 ms, față de mediana de 205,5 ms cu 1 VU.
+Latența de aproximativ 65 ms p95 la 30 VU este acum cea a cozii de cereri pe un backend cu 2 CPU (k6 pe aceeași gazdă), identică la toate adâncimile; nu mai este legată de paginare.
+
+### 7.3 Ce nu s-a verificat
+
+- o singură rulare pe scenariu, fără repetări sau intervale de încredere; stack-ul "după" este o instanță nouă, cu date generate din aceleași scripturi, deci cursoarele nu sunt aceleași rânduri ca "înainte";
+- scenariile 01 și 03 nu au fost rulate din nou (interogările lor nu au fost modificate);
+- `idx_device_events_box_time`: neschimbat (D6); planificatorul îl mai alege la alerte pentru poziții mici;
+- nu s-a rulat suita completă de teste, doar `KeyBoxControllerIntegrationTest` și `SimulatedKeyBoxTest`;
+- nu s-a testat pe un server real și nu s-a variat pool-ul Hikari.

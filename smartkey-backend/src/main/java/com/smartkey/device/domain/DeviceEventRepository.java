@@ -24,7 +24,7 @@ public interface DeviceEventRepository extends JpaRepository<DeviceEvent, UUID> 
 
     @Query("""
             select e from DeviceEvent e where e.keyBoxId = :keyBoxId
-              and (e.occurredAt < :beforeAt or (e.occurredAt = :beforeAt and e.id < :beforeId))
+              and (e.occurredAt, e.id) < (:beforeAt, :beforeId)
             order by e.occurredAt desc, e.id desc
             """)
     List<DeviceEvent> findPageBefore(@Param("keyBoxId") UUID keyBoxId,
@@ -42,7 +42,7 @@ public interface DeviceEventRepository extends JpaRepository<DeviceEvent, UUID> 
 
     @Query("""
             select e from DeviceEvent e where e.keyBoxId = :keyBoxId and e.type in :types
-              and (e.occurredAt < :beforeAt or (e.occurredAt = :beforeAt and e.id < :beforeId))
+              and (e.occurredAt, e.id) < (:beforeAt, :beforeId)
             order by e.occurredAt desc, e.id desc
             """)
     List<DeviceEvent> findAlertsBefore(@Param("keyBoxId") UUID keyBoxId,

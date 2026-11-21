@@ -164,6 +164,37 @@ class KeyBoxControllerIntegrationTest extends DeviceTestSupport {
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].type").value("TAMPER"));
     }
 
+    @Test
+    void alertCursorWalksEveryAlertOnceEvenWhenTimestampsAreEqual() throws Exception {
+        Setup setup = setupAroundNow();
+        Instant same = Instant.now().minus(10, ChronoUnit.SECONDS);
+        for (int i = 0; i < 3; i++) {
+            sendEvent(setup, com.smartkey.device.domain.EventType.TAMPER, 1, same);
+        }
+        sendEvent(setup, com.smartkey.device.domain.EventType.TAMPER, 1, same.minusSeconds(5));
+
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String beforeAt = null;
+        String beforeId = null;
+        for (int page = 0; page < 10; page++) {
+            var request = get("/api/key-boxes/" + setup.keyBoxId() + "/alerts")
+                    .header("Authorization", "Bearer " + setup.token()).param("limit", "1");
+            if (beforeAt != null) {
+                request = request.param("beforeAt", beforeAt).param("beforeId", beforeId);
+            }
+            JsonNode rows = objectMapper.readTree(mvc.perform(request).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+            if (rows.isEmpty()) {
+                break;
+            }
+            JsonNode row = rows.get(0);
+            org.junit.jupiter.api.Assertions.assertTrue(seen.add(row.get("eventId").asText()), "alert returned twice");
+            beforeAt = row.get("occurredAt").asText();
+            beforeId = row.get("eventId").asText();
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(4, seen.size());
+    }
+
     private ResultActions postBox(String token, String deviceId) throws Exception {
         return mvc.perform(post("/api/key-boxes").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
