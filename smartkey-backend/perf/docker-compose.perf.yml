@@ -1,0 +1,59 @@
+#disposable stack for the CT15 load tests: its own postgres and backend, nothing shared with the development stack
+#start and stop it only through perf/stack.ps1, which generates the one-time secrets and passes them as PERF_* variables
+#no mqtt broker: the load tests do not use the key box protocol, only the rest api
+name: smartkey-perf
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: smartkey-perf-db
+    environment:
+      POSTGRES_DB: smartkey
+      POSTGRES_USER: smartkey
+      POSTGRES_PASSWORD: ${PERF_DB_PASSWORD:?run perf/stack.ps1}
+    #data lives in memory and disappears with the container
+    tmpfs:
+      - /var/lib/postgresql/data:rw,size=3g
+    cpus: "2"
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smartkey -d smartkey"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: ..
+    image: smartkey-perf-backend:local
+    container_name: smartkey-perf-backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      SMARTKEY_DEMO_ENABLED: "true"
+      SMARTKEY_DEMO_PASSWORD: ${PERF_OWNER_PASSWORD:?run perf/stack.ps1}
+      SMARTKEY_DB_URL: jdbc:postgresql://db:5432/smartkey
+      SMARTKEY_DB_USER: smartkey
+      SMARTKEY_DB_PASSWORD: ${PERF_DB_PASSWORD:?run perf/stack.ps1}
+      SMARTKEY_JWT_SECRET: ${PERF_JWT_SECRET:?run perf/stack.ps1}
+      SMARTKEY_ACCESS_PEPPER: ${PERF_ACCESS_PEPPER:?run perf/stack.ps1}
+      SMARTKEY_MESSAGE_ENCRYPTION_KEY: ${PERF_MESSAGE_KEY:?run perf/stack.ps1}
+      SMARTKEY_ICAL_ENCRYPTION_KEY: ${PERF_ICAL_KEY:?run perf/stack.ps1}
+      #the test runs longer than the default 15 minutes of an access token only in the history scenario setup
+      SMARTKEY_ACCESS_TOKEN_TTL: PT2H
+      #public booking limits: the defaults prove the protection, a raised value measures the database
+      SMARTKEY_RATE_LIMIT_BOOKING_IP: ${PERF_BOOKING_IP_LIMIT:-10}
+      SMARTKEY_RATE_LIMIT_BOOKING_CABIN: ${PERF_BOOKING_CABIN_LIMIT:-5}
+      SMARTKEY_MQTT_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${PERF_BACKEND_PORT:-8080}:8080"
+    cpus: "2"
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 30s

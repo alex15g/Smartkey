@@ -38,6 +38,9 @@ secrets/
 /frontend/playwright-report/
 /frontend/test-results/
 
+#raw load test and benchmark output, the numbers that matter are copied into docs/performance-report.md
+/perf/results/
+
 #logs
 *.log
 
