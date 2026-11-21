@@ -1,5 +1,6 @@
 package com.smartkey.pricing.service;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -25,4 +26,10 @@ public interface PricingGateway {
     void recordExtras(UUID reservationId, PriceQuote quote);
 
     boolean hasExtras(UUID reservationId);
+
+    //lowest nightly price the cabin can have now (base, weekend and seasons that are not over), no discounts
+    //empty when the cabin has no pricing configured yet
+    Optional<StartingPrice> startingPrice(UUID cabinId);
+
+    record StartingPrice(BigDecimal nightPrice, String currency) { }
 }

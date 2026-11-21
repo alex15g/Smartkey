@@ -1,5 +1,6 @@
 package com.smartkey.messaging.domain;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.List;
@@ -15,5 +16,6 @@ public record GuestReservationView(String guestName, String status, String prope
         boolean cancellationAllowed, LocalTime standardCheckInTime, String timezone, String arrivalInstructions,
         boolean earlyCheckInRequestAllowed, boolean lateCheckOutRequestAllowed, List<StayTimeRequest> stayTimeRequests,
         String houseRules, List<HouseGuideService.GuestSection> houseGuide, boolean checkInAllowed,
-        GuestCheckInService.GuestCheckIn onlineCheckIn) {
+        GuestCheckInService.GuestCheckIn onlineCheckIn, BigDecimal totalPrice, BigDecimal amountPaid,
+        BigDecimal amountDue, String priceCurrency) {
 }

@@ -1,5 +1,6 @@
 package com.smartkey.messaging.service;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -121,7 +122,17 @@ public class GuestReservationLinkService implements GuestLinkGateway {
                 canRequestStayTime(StayTimeKind.EARLY_CHECK_IN, status, data, stayRequests),
                 canRequestStayTime(StayTimeKind.LATE_CHECK_OUT, status, data, stayRequests), stayRequests,
                 data.houseRules(), guideFor(link.reservationId(), status), canCheckIn(data),
-                checkIns.find(link.reservationId()));
+                checkIns.find(link.reservationId()), data.totalPrice(), amountPaid(data), amountDue(data),
+                data.priceCurrency());
+    }
+
+    //no amounts while the owner has not set a price
+    private static BigDecimal amountPaid(com.smartkey.messaging.domain.PublicGuestReservationData data) {
+        return data.totalPrice() == null ? null : data.paidAmount().max(BigDecimal.ZERO);
+    }
+
+    private static BigDecimal amountDue(com.smartkey.messaging.domain.PublicGuestReservationData data) {
+        return data.totalPrice() == null ? null : data.totalPrice().subtract(data.paidAmount()).max(BigDecimal.ZERO);
     }
 
     //the house guide is only for guests with a confirmed stay, never for a request that waits for the owner

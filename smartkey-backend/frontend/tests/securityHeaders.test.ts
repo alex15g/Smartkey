@@ -19,11 +19,11 @@ describe("security headers", () => {
     expect(headers["Cross-Origin-Opener-Policy"]).toBe("same-origin");
   });
 
-  it("starts the content security policy in report-only mode", async () => {
+  it("enforces the content security policy", async () => {
     const headers = await headersFor("/:path*");
 
-    expect(headers).not.toHaveProperty("Content-Security-Policy");
-    const policy = headers["Content-Security-Policy-Report-Only"];
+    expect(headers).not.toHaveProperty("Content-Security-Policy-Report-Only");
+    const policy = headers["Content-Security-Policy"];
     expect(policy).toContain("default-src 'self'");
     expect(policy).toContain("frame-ancestors 'none'");
     expect(policy).toContain("object-src 'none'");

@@ -50,10 +50,10 @@ sequenceDiagram
     participant BE as Backend
     participant DB as PostgreSQL
     Guest->>FE: search, quote, booking form
-    FE->>BE: POST /api/reservations (Idempotency-Key, terms accepted)
+    FE->>BE: POST /api/public/properties/{slug}/reservations (Idempotency-Key, terms accepted)
     BE->>DB: lock cabin, check blocks/holds/iCal, insert PENDING (exclusion constraint)
     BE-->>BE: ReservationCreatedEvent -> owner notification + email outbox
-    BE-->>FE: 201 PENDING, opaque guest link
+    BE-->>FE: 201 PENDING + guestReservationUrl (D2A email carries the same link, never a PIN)
     Note over BE: owner confirms in the portal
     BE->>DB: status CONFIRMED
     BE-->>BE: ReservationConfirmedEvent -> guest messages scheduled

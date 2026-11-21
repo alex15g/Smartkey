@@ -6,7 +6,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { GuestReservationActions } from "@/components/public/GuestReservationActions";
 import { GuestStayTimeRequests } from "@/components/public/GuestStayTimeRequests";
 import { serverGet } from "@/lib/api/client";
-import { formatStayDate } from "@/lib/booking";
+import { formatStayDate, money } from "@/lib/booking";
 import type { GuestReservation } from "@/lib/api/types";
 import { hasMessage, type MessageKey } from "@/lib/i18n";
 import { getTranslator } from "@/lib/i18n/server";
@@ -51,6 +51,9 @@ export default async function GuestReservationPage({ params }: { params: Promise
   const showStayRequests = reservation.earlyCheckInRequestAllowed || reservation.lateCheckOutRequestAllowed || stayRequests.length > 0;
   const showArrival = Boolean(reservation.arrivalInstructions) && reservation.status === "CONFIRMED";
   const showCancel = reservation.cancellationAllowed || Boolean(reservation.cancellationPolicy);
+  //amounts only exist after the price is set, older api answers do not have the fields at all
+  const currency = reservation.priceCurrency ?? "";
+  const showAmounts = typeof reservation.totalPrice === "number" && currency !== "";
 
   return <main className="container max-w-3xl py-10 md:py-16">
     <h1 className="font-display text-3xl font-semibold text-emerald-950">{t("guest.welcome", { name: reservation.guestName })}</h1>
@@ -78,6 +81,16 @@ export default async function GuestReservationPage({ params }: { params: Promise
         </li>)}
       </ol>
     </section>
+
+    {showAmounts && <section className="card mt-5 p-6 md:p-8" aria-labelledby="guest-amounts-title">
+      <h2 id="guest-amounts-title" className="font-display text-xl font-semibold text-emerald-950">{t("guest.amounts.title")}</h2>
+      <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+        <div><dt className="text-stone-500">{t("guest.amounts.total")}</dt><dd className="mt-1 font-bold" data-testid="guest-amount-total">{money(reservation.totalPrice ?? 0, currency, locale)}</dd></div>
+        <div><dt className="text-stone-500">{t("guest.amounts.paid")}</dt><dd className="mt-1 font-bold" data-testid="guest-amount-paid">{money(reservation.amountPaid ?? 0, currency, locale)}</dd></div>
+        <div><dt className="text-stone-500">{t("guest.amounts.due")}</dt><dd className="mt-1 text-lg font-bold text-emerald-950" data-testid="guest-amount-due">{money(reservation.amountDue ?? 0, currency, locale)}</dd></div>
+      </dl>
+      {(reservation.amountDue ?? 0) <= 0 && <p className="mt-3 text-sm text-stone-600">{t("guest.amounts.settled")}</p>}
+    </section>}
 
     {reservation.paymentInstructions && <section className="card mt-5 p-6 md:p-8">
       <h2 className="font-display text-xl font-semibold text-emerald-950">{t("guest.payInstructions")}</h2>

@@ -1,11 +1,13 @@
 package com.smartkey.auth.web;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import jakarta.servlet.http.HttpServletRequest;
 import com.smartkey.security.ratelimit.ClientAddressResolver;
 import com.smartkey.security.ratelimit.RateLimitProperties;
@@ -24,8 +26,12 @@ public class AuthController {
     private final RateLimitProperties rateLimitProperties;
     private final ClientAddressResolver clientAddresses;
 
+    private final boolean registrationEnabled;
+
     public AuthController(AuthService authService, RateLimitService rateLimits,
-                          RateLimitProperties rateLimitProperties, ClientAddressResolver clientAddresses) {
+                          RateLimitProperties rateLimitProperties, ClientAddressResolver clientAddresses,
+                          @Value("${smartkey.auth.registration-enabled:true}") boolean registrationEnabled) {
+        this.registrationEnabled = registrationEnabled;
         this.authService = authService;
         this.rateLimits = rateLimits;
         this.rateLimitProperties = rateLimitProperties;
@@ -35,6 +41,9 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<RegistrationResponse> register(@Valid @RequestBody RegisterRequest request,
                                                          HttpServletRequest servletRequest) {
+        if (!registrationEnabled) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Registration is disabled on this server");
+        }
         rateLimits.check("auth-register-ip", clientAddresses.resolve(servletRequest),
                 rateLimitProperties.registerPerIp(), rateLimitProperties.window());
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(authService.register(request));

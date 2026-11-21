@@ -1,6 +1,6 @@
 # Guest messaging operations
 
-The messaging module implements owner-managed D1 templates, automated D2–D6 emails, reservation-relative D8 scheduling, and the D9 message log and retry path. D10 supplies an SMTP adapter. No frontend or SMS/WhatsApp channel is included. `docs/api.md` documents the HTTP contract.
+The messaging module implements owner-managed D1 templates, automated D2–D6 emails, reservation-relative D8 scheduling, and the D9 message log and retry path. D10 supplies an SMTP adapter. The frontend uses it too: the guest page `/reservations/[token]` and the owner template editor and message log; no SMS/WhatsApp channel is included. `docs/api.md` documents the HTTP contract.
 
 ## Transactional message outbox
 

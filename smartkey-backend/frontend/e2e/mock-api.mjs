@@ -11,7 +11,7 @@ const property = { slug: "pensiunea-codru", name: "Pensiunea Codru", description
 const cabin = { id: cabinId, propertySlug: property.slug, propertyName: property.name, location: property.location,
   name: "Cabana Test", description: "Cabana E2E cu date izolate.", capacity: 4, facilities: ["Wi-Fi", "Saună"],
   houseRules: "Fără fumat.", timezone: property.timezone, currency: "EUR", checkInTime: "15:00:00",
-  checkOutTime: "11:00:00", photos: [] };
+  checkOutTime: "11:00:00", photos: [], startingPricePerNight: 180, startingPriceCurrency: "RON" };
 const guestStayRequests = [];
 const send = (response, status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); };
 //test-only owner account of the mock backend
@@ -144,6 +144,7 @@ createServer(async (request, response) => {
     arrivalInstructions: "Detaliile de acces sunt trimise separat.",
     earlyCheckInRequestAllowed: true, lateCheckOutRequestAllowed: !guestStayRequests.some((item) => item.kind === "LATE_CHECK_OUT"),
     stayTimeRequests: guestStayRequests,
+    totalPrice: 600, amountPaid: 200, amountDue: 400, priceCurrency: "RON",
   });
   if (url.pathname === "/api/public/reservations/e2e-token/cancel" && request.method === "POST") return send(response, 204, {});
   return send(response, 404, { detail: "not found" });

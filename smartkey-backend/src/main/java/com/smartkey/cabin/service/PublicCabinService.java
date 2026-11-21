@@ -13,6 +13,7 @@ import com.smartkey.cabin.domain.CabinPhotoRepository;
 import com.smartkey.cabin.domain.CabinRepository;
 import com.smartkey.calendar.AvailabilityPeriod;
 import com.smartkey.calendar.CalendarBlockGateway;
+import com.smartkey.pricing.service.PricingGateway;
 import com.smartkey.property.domain.Property;
 import com.smartkey.property.domain.PropertyRepository;
 import com.smartkey.shared.error.BusinessRuleException;
@@ -25,9 +26,11 @@ public class PublicCabinService {
     private final CabinPhotoRepository photos;
     private final PropertyRepository properties;
     private final CalendarBlockGateway availability;
+    private final PricingGateway pricing;
 
     public PublicCabinService(CabinRepository cabins, CabinPhotoRepository photos, PropertyRepository properties,
-                              CalendarBlockGateway availability) {
+                              CalendarBlockGateway availability, PricingGateway pricing) {
+        this.pricing = pricing;
         this.cabins = cabins;
         this.photos = photos;
         this.properties = properties;
@@ -92,10 +95,13 @@ public class PublicCabinService {
                 .map(photo -> new PublicCabinView.Photo(photo.getId(),
                         "/api/public/cabin-images/" + photo.getId(), photo.getSortOrder()))
                 .toList();
+        var starting = pricing.startingPrice(cabin.getId());
         return new PublicCabinView(cabin.getId(), property.getSlug(), property.getName(), property.getLocation(),
                 cabin.getName(), cabin.getDescription(), cabin.getCapacity(), cabin.getFacilities(),
                 cabin.getHouseRules(), property.getTimezone(), property.getCurrency(), property.getCheckInTime(),
-                property.getCheckOutTime(), cabinPhotos, cabin.isInstantBooking());
+                property.getCheckOutTime(), cabinPhotos, cabin.isInstantBooking(),
+                starting.map(PricingGateway.StartingPrice::nightPrice).orElse(null),
+                starting.map(PricingGateway.StartingPrice::currency).orElse(null));
     }
 
     private void validateRange(LocalDate from, LocalDate to) {

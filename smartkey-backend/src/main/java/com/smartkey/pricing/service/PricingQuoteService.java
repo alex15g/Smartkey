@@ -1,10 +1,13 @@
 package com.smartkey.pricing.service;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -94,6 +97,26 @@ public class PricingQuoteService implements PricingGateway {
                     selectedExtras(property, cabinId, extraIds), selectedCoupon(property, cabinId, couponCode, today));
             return calculator.calculate(policy, rules, localDate(checkIn, propertyZone),
                     localDate(checkOut, propertyZone), guests, context);
+        });
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<StartingPrice> startingPrice(UUID cabinId) {
+        return pricings.findById(cabinId).map(pricing -> {
+            ZoneId propertyZone = cabins.findById(cabinId).map(Cabin::getProperty)
+                    .map(property -> ZoneId.of(property.getTimezone())).orElse(zone);
+            LocalDate today = clock.instant().atZone(propertyZone).toLocalDate();
+            List<BigDecimal> prices = new ArrayList<>();
+            prices.add(pricing.toPolicy().baseNightPrice());
+            if (pricing.toPolicy().weekendNightPrice() != null) prices.add(pricing.toPolicy().weekendNightPrice());
+            for (Season season : seasons.findByCabinIdOrderByStartDateAsc(cabinId)) {
+                SeasonRule rule = season.toRule();
+                if (rule.endDate().isBefore(today)) continue;
+                prices.add(rule.nightPrice());
+                if (rule.weekendNightPrice() != null) prices.add(rule.weekendNightPrice());
+            }
+            return new StartingPrice(Collections.min(prices), pricing.toPolicy().currency());
         });
     }
 

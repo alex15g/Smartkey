@@ -1,5 +1,6 @@
 package com.smartkey.messaging.web;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.List;
@@ -16,7 +17,8 @@ public record GuestReservationResponse(String guestName, String status, String p
         boolean earlyCheckInRequestAllowed, boolean lateCheckOutRequestAllowed,
         List<GuestStayTimeRequestResponse> stayTimeRequests,
         String houseRules, List<HouseGuideService.GuestSection> houseGuide, boolean checkInAllowed,
-        GuestCheckInService.GuestCheckIn onlineCheckIn) {
+        GuestCheckInService.GuestCheckIn onlineCheckIn, BigDecimal totalPrice, BigDecimal amountPaid,
+        BigDecimal amountDue, String priceCurrency) {
     public static GuestReservationResponse from(GuestReservationView view) {
         return new GuestReservationResponse(view.guestName(), view.status(), view.propertyName(), view.location(),
                 view.cabinName(),
@@ -25,6 +27,7 @@ public record GuestReservationResponse(String guestName, String status, String p
                 view.cancellationAllowed(), view.standardCheckInTime(), view.timezone(), view.arrivalInstructions(),
                 view.earlyCheckInRequestAllowed(), view.lateCheckOutRequestAllowed(),
                 view.stayTimeRequests().stream().map(GuestStayTimeRequestResponse::from).toList(),
-                view.houseRules(), view.houseGuide(), view.checkInAllowed(), view.onlineCheckIn());
+                view.houseRules(), view.houseGuide(), view.checkInAllowed(), view.onlineCheckIn(), view.totalPrice(), view.amountPaid(),
+                view.amountDue(), view.priceCurrency());
     }
 }

@@ -128,6 +128,7 @@ services:
       #only the frontend container may supply the client address
       SMARTKEY_TRUSTED_PROXIES: ${SMARTKEY_FRONTEND_IP:-172.29.0.10}/32
       SMARTKEY_MEDIA_STORAGE_PATH: /app/data/uploads
+      SMARTKEY_REGISTRATION_ENABLED: ${SMARTKEY_REGISTRATION_ENABLED:-true}
     volumes:
       - smartkey-prod-media:/app/data
       - ./deploy/certs/truststore.p12:/certs/truststore.p12:ro

@@ -88,7 +88,12 @@ public class GuestMessageRepository {
                        r.check_in_at, r.check_out_at, r.guest_count, r.payment_method,
                        r.payment_instructions_snapshot, r.payment_status, r.accepted_cancellation_version,
                        r.accepted_cancellation_snapshot, r.accepted_guest_cancellation_enabled,
-                       r.accepted_cancellation_deadline_hours, p.check_in_time, p.timezone, c.house_rules
+                       r.accepted_cancellation_deadline_hours, p.check_in_time, p.timezone, c.house_rules,
+                       r.total_price, r.price_currency,
+                       coalesce((select sum(pay.amount) from reservation_payments pay
+                                 where pay.reservation_id = r.id), 0)
+                         - coalesce((select sum(rf.amount) from reservation_refunds rf
+                                     where rf.reservation_id = r.id), 0) as paid_amount
                 from reservations r
                 join cabins c on c.id = r.cabin_id
                 join properties p on p.id = c.property_id
@@ -104,7 +109,8 @@ public class GuestMessageRepository {
                 (Boolean) rs.getObject("accepted_guest_cancellation_enabled"),
                 (Integer) rs.getObject("accepted_cancellation_deadline_hours"),
                 rs.getTime("check_in_time").toLocalTime(), rs.getString("timezone"),
-                rs.getString("house_rules")), reservationId);
+                rs.getString("house_rules"), rs.getBigDecimal("total_price"), rs.getBigDecimal("paid_amount"),
+                rs.getString("price_currency")), reservationId);
         return rows.stream().findFirst();
     }
 

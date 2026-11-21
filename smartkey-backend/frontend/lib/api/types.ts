@@ -38,6 +38,8 @@ export interface PublicCabin {
   checkOutTime: string;
   photos: { id: string; url: string; order: number }[];
   instantBooking?: boolean;
+  startingPricePerNight?: number | null;
+  startingPriceCurrency?: string | null;
 }
 
 export type ExtraMode = "PER_STAY" | "PER_NIGHT";
@@ -108,6 +110,10 @@ export interface GuestReservation {
   houseGuide: { title: string; body: string }[];
   checkInAllowed: boolean;
   onlineCheckIn: GuestCheckIn | null;
+  totalPrice?: number | null;
+  amountPaid?: number | null;
+  amountDue?: number | null;
+  priceCurrency?: string | null;
 }
 
 export interface GuestCheckIn {

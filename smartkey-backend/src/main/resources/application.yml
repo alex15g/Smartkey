@@ -54,6 +54,9 @@ smartkey:
     access-per-ip: ${SMARTKEY_RATE_LIMIT_ACCESS_IP:30}
     access-per-cabin: ${SMARTKEY_RATE_LIMIT_ACCESS_CABIN:10}
     trusted-proxies: ${SMARTKEY_TRUSTED_PROXIES:}
+  auth:
+    #false closes POST /api/auth/register (403), owners are then created by the operator
+    registration-enabled: ${SMARTKEY_REGISTRATION_ENABLED:true}
   security:
     jwt:
       #base64-encoded secret with at least 256 bits (32 bytes). Do not commit production secrets.
