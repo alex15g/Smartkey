@@ -89,6 +89,7 @@ createServer(async (request, response) => {
   if (url.pathname === "/api/properties/me/public-profile") return send(response, 200, { ...property, publicVisible: true,
     publicEmail: property.publicEmail, publicPhone: "", featuredCabins: undefined });
   if (url.pathname === "/api/key-boxes") return send(response, 200, []);
+  if (url.pathname === "/api/staff-cards") return send(response, 200, []);
   if (url.pathname === "/api/message-templates" || url.pathname === "/api/messages") return send(response, 200, []);
   if (url.pathname === "/api/owner/dashboard") return send(response, 200, { counts: {}, upcoming: [], activeCabins: 1, cabinStates: [], alerts: [] });
   if (url.pathname === "/api/reports/summary") return send(response, 200, { byCurrency: [], statuses: [], bySource: [], byCabin: [], monthly: [] });

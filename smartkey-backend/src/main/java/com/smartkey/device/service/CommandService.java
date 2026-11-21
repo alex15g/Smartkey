@@ -71,6 +71,15 @@ public class CommandService {
         return save(box, slot, CommandType.UNLOCK, CommandMessage.ownerUnlock(id, slot, now, expiresAt), now, expiresAt);
     }
 
+    //caused by an accepted staff card, like the owner unlock it is not linked to any guest code
+    @Transactional(propagation = Propagation.MANDATORY)
+    public DeviceCommand enqueueStaffUnlock(KeyBox box, int slot) {
+        Instant now = clock.instant();
+        UUID id = UUID.randomUUID();
+        Instant expiresAt = now.plus(properties.unlockTtl());
+        return save(box, slot, CommandType.UNLOCK, CommandMessage.staffUnlock(id, slot, now, expiresAt), now, expiresAt);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public DeviceCommand enqueueDeny(KeyBox box, int slot, String reason) {
         Instant now = clock.instant();

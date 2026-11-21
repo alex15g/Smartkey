@@ -56,6 +56,59 @@ class SimulatedKeyBoxTest {
     }
 
     @Test
+    void cardTapIsSentAsAnRfidScanWithoutTheUidInTheConsoleText() throws Exception {
+        RecordingTransport transport = new RecordingTransport();
+        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null, null, null), transport);
+        box.connect();
+        java.io.ByteArrayOutputStream console = new java.io.ByteArrayOutputStream();
+        java.io.PrintStream original = System.out;
+        System.setOut(new java.io.PrintStream(console));
+        try {
+            box.rfidScan(2, "04A1B2C3");
+        } finally {
+            System.setOut(original);
+        }
+
+        JsonNode scan = lastOn(transport, "/scan");
+        assertThat(scan.get("type").asText()).isEqualTo("RFID");
+        assertThat(scan.get("slot").asInt()).isEqualTo(2);
+        assertThat(scan.get("uid").asText()).isEqualTo("04A1B2C3");
+        assertThat(scan.has("code")).isFalse();
+        assertThat(scan.get("messageId").asText()).isNotBlank();
+        assertThat(console.toString()).contains("card scan sent").doesNotContain("04A1B2C3");
+        box.stop();
+    }
+
+    @Test
+    void cardTapWhileTheLinkIsDownSendsNothingBecauseCardsAreNotCheckedLocally() throws Exception {
+        RecordingTransport transport = new RecordingTransport();
+        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null, null, null), transport);
+        box.connect();
+        box.crash();
+
+        box.rfidScan(1, "04A1B2C3");
+
+        assertThat(transport.messages).noneMatch(message -> message.contains("/scan"));
+        assertThat(box.describe()).contains("unlockedSlots=[]");
+        box.stop();
+    }
+
+    @Test
+    void staffUnlockWithoutPhaseUnlocksTheSlotAndIsAcknowledged() throws Exception {
+        List<String> acknowledgements = new ArrayList<>();
+        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null, null, null),
+                transport(acknowledgements));
+
+        box.onCommand("""
+                {"commandId":"command-staff","type":"UNLOCK","slot":1,"source":"STAFF","expiresAt":"%s"}
+                """.formatted(Instant.now().plusSeconds(30)));
+
+        assertThat(field(acknowledgements.get(0), "status")).isEqualTo("OK");
+        assertThat(box.describe()).contains("unlockedSlots=[1]");
+        box.stop();
+    }
+
+    @Test
     void expiredCommandIsRejectedAndNeverExecuted() throws Exception {
         List<String> acknowledgements = new ArrayList<>();
         Instant now = Instant.parse("2026-11-12T10:00:00Z");

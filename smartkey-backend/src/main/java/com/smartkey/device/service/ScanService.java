@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.access.domain.AccessDecision;
 import com.smartkey.access.domain.AccessOutcome;
+import com.smartkey.access.domain.StaffCardDecision;
 import com.smartkey.access.service.AccessGateway;
 import com.smartkey.device.domain.EventType;
 import com.smartkey.device.domain.KeyBox;
@@ -17,6 +18,7 @@ import com.smartkey.device.domain.KeyBoxRepository;
 import com.smartkey.device.domain.Slot;
 import com.smartkey.device.domain.SlotRepository;
 import com.smartkey.device.protocol.ScanMessage;
+import com.smartkey.owner.OwnerAuditService;
 import com.smartkey.security.ratelimit.RateLimitProperties;
 import com.smartkey.security.ratelimit.RateLimitService;
 import com.smartkey.security.ratelimit.TooManyRequestsException;
@@ -37,10 +39,11 @@ public class ScanService {
     private final Clock clock;
     private final RateLimitService rateLimits;
     private final RateLimitProperties rateLimitProperties;
+    private final OwnerAuditService audit;
 
     public ScanService(MessageDeduplicator deduplicator, KeyBoxRepository boxes, SlotRepository slots,
                        AccessGateway access, CommandService commands, DeviceEventRecorder recorder, Clock clock,
-                       RateLimitService rateLimits, RateLimitProperties rateLimitProperties) {
+                       RateLimitService rateLimits, RateLimitProperties rateLimitProperties, OwnerAuditService audit) {
         this.deduplicator = deduplicator;
         this.boxes = boxes;
         this.slots = slots;
@@ -50,6 +53,7 @@ public class ScanService {
         this.clock = clock;
         this.rateLimits = rateLimits;
         this.rateLimitProperties = rateLimitProperties;
+        this.audit = audit;
     }
 
     @Transactional
@@ -86,7 +90,25 @@ public class ScanService {
         decide(box, slot.get(), scan);
     }
 
+    //a card tap is decided by the card list, a refused tap is an alert and never counts against the guests
+    private void decideCard(KeyBox box, Slot slot, ScanMessage scan) {
+        StaffCardDecision decision = access.verifyCard(slot.getCabinId(), scan.uid());
+        if (decision.outcome() == AccessOutcome.GRANTED) {
+            recorder.record(box, slot.getSlotNumber(), EventType.STAFF_CARD_USED, scan.scannedAt(), null);
+            audit.record(box.getOwnerId(), "STAFF_CARD_USED", "STAFF_CARD", decision.cardId(),
+                    "box=" + box.getId() + " slot=" + slot.getSlotNumber());
+            commands.enqueueStaffUnlock(box, slot.getSlotNumber());
+            return;
+        }
+        recorder.record(box, slot.getSlotNumber(), EventType.STAFF_CARD_REJECTED, scan.scannedAt(), null);
+        commands.enqueueDeny(box, slot.getSlotNumber(), AccessOutcome.DENIED.name());
+    }
+
     private void decide(KeyBox box, Slot slot, ScanMessage scan) {
+        if (scan.isCard()) {
+            decideCard(box, slot, scan);
+            return;
+        }
         AccessDecision decision = access.verify(slot.getCabinId(), scan.code());
         if (decision.outcome() == AccessOutcome.GRANTED) {
             recorder.record(box, slot.getSlotNumber(), EventType.SCAN_ACCEPTED, scan.scannedAt(), null);

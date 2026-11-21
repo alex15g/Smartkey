@@ -30,7 +30,18 @@ ambele parti folosesc sesiune persistenta (`cleanSession=false`) cu `clientId` s
 { "messageId": "6f1c...", "slot": 1, "code": "123456", "scannedAt": "2026-11-12T10:00:00Z" }
 ```
 cutia nu stie cabana, doar compartimentul. backend-ul gaseste cabana din compartiment.
+
 codul de scanare este unul dintre cele doua coduri numerice de 6 cifre emise separat pentru sosire si plecare; fiecare este one-time si legat criptografic de cabana si device-ul asociat.
+
+#### scan cu card rfid de personal (CF28, C9)
+```json
+{ "messageId": "6f1c...", "type": "RFID", "slot": 1, "uid": "04A1B2C3", "scannedAt": "2026-11-12T10:00:00Z" }
+```
+- `type` este optional: lipsa lui sau `CODE` inseamna scanarea unui cod, exact ca inainte (compatibil cu un firmware care nu il trimite). `RFID` cere `uid` si nu foloseste `code`; o valoare necunoscuta face mesajul ilizibil
+- `uid` este uid-ul cardului in hexazecimal, 8 pana la 20 de caractere (4 pana la 10 octeti), litere mari sau mici
+- cardul se verifica numai cand cutia este conectata; un card nu se verifica local si nu face parte din lista `SYNC_CODES`, deci in modul degradat deschiderea se face cu coduri de rezerva
+- uid-ul este tratat ca un secret: backend-ul il compara numai prin HMAC cu o cheie secreta, nu il stocheaza, nu il logheaza si nu il pastreaza in `device_dead_letters`
+
 
 ### ack: raspuns la o comanda
 ```json
@@ -104,7 +115,7 @@ status-ul trimis la conectare si la reconectare poate contine starea curenta a s
 ```
 | type | campuri | actiune |
 |:--|:--|:--|
-| `UNLOCK` | `slot`, `phase` (`ARRIVAL` sau `DEPARTURE`) sau `source` (`OWNER`) | deblocheaza compartimentul |
+| `UNLOCK` | `slot`, `phase` (`ARRIVAL` sau `DEPARTURE`) sau `source` (`OWNER` sau `STAFF`) | deblocheaza compartimentul |
 | `DENY` | `slot`, `reason` (`DENIED` sau `LOCKED_OUT`) | ramane blocat, afiseaza motivul |
 | `SYNC_CODES` | `version`, `codes` | inlocuieste lista de coduri offline a cutiei (vezi sectiunea de mai jos) |
 | `CAPTURE` | rezervat | camera (pas viitor) |
@@ -118,6 +129,17 @@ status-ul trimis la conectare si la reconectare poate contine starea curenta a s
 - cutia il trateaza ca orice `UNLOCK`: verifica `expiresAt`, retine `commandId`, raspunde cu ack; un firmware care ignora `source` ramane compatibil
 - regulile de siguranta (DEC-16) sunt aplicate de backend inainte de a crea comanda: cutia online cu heartbeat proaspat (`heartbeat-timeout`), mod `ONLINE` (nu `DEGRADED`), usa slotului nu este `OPEN`, nu exista alt `UNLOCK` `PENDING`/`SENT` pe acelasi slot, maximum 5 cereri la 5 minute pentru proprietar; `UNLOCK`-ul pornit de proprietar foloseste acelasi `unlockTtl` (90 s) si aceleasi reincercari
 - comanda este in `device_commands` fara `access_code_id`; un esec nu reda nicio faza de cod. Starea rezervarii nu se schimba: doar `KEY_REMOVED`, `KEY_RETURNED` si `DOOR_CLOSED` de la cutie muta rezervarea in `CHECKED_IN`/`CHECKED_OUT`
+
+### unlock cu card de personal (CF28, C9)
+```json
+{ "commandId": "5be1...", "type": "UNLOCK", "slot": 1, "source": "STAFF",
+  "issuedAt": "2026-11-21T10:00:00Z", "expiresAt": "2026-11-21T10:01:30Z" }
+```
+- `source` = `STAFF` apare numai la un `UNLOCK` cauzat de un card rfid acceptat; nu are `phase`, deci nu consuma niciun cod al oaspetelui. Un firmware care ignora `source` ramane compatibil
+- backend-ul accepta cardul numai daca el este inregistrat de proprietar, nu este revocat si cabana slotului este in lista cabanelor lui. Altfel raspunde cu `DENY` (`reason` = `DENIED`)
+- evenimente create de server: `STAFF_CARD_USED` (doar istoric, plus audit `STAFF_CARD_USED`) si `STAFF_CARD_REJECTED` (istoric + alerta si notificare pentru proprietar). Niciunul nu contine uid-ul sau eticheta cardului
+- un card nu schimba starea rezervarii: doar `KEY_REMOVED`, `KEY_RETURNED` si `DOOR_CLOSED` de la cutie o muta
+- incercarile cu card se supun acelorasi limite ca scanarea unui cod (per cutie si per cabana). O incercare respinsa cu card nu intra in `access_attempts`, deci nu poate bloca oaspetii; o deschidere reusita se scrie acolo cu `source = RFID`
 
 ## modul degradat: coduri offline (H-3a, I4, I5, I12, C12)
 
@@ -182,6 +204,7 @@ status-ul trimis la conectare si la reconectare poate contine starea curenta a s
 - fara ACL, oricine poate publica pe topicul altei cutii, iar scanarea nu are alta autentificare pe cale mqtt
 
 ## limitari cunoscute
+- cardurile rfid de personal nu functioneaza fara legatura cu serverul (nu exista verificare locala a cardurilor)
 - modul degradat: o revocare se aplica pe cutie abia dupa urmatoarea sincronizare, deci un cod revocat poate functiona offline pana atunci; ceasul cutiei este necrezut (fereastra se verifica cu o toleranta); o cutie resetata la fabrica isi pierde lista si backend-ul nu o stie pana la o sincronizare manuala; codurile de rezervare (`ARRIVAL`/`DEPARTURE`) nu sunt preincarcate inca
 - evenimentele pentru slot sosite cu `occurredAt` mai vechi decat ultimul eveniment al slotului sunt pastrate in istoric, dar nu schimba starea
 - scanarea pentru o cabana dezactivata nu primeste raspuns (se logheaza eroarea), cutia afiseaza "fara raspuns" dupa timeout

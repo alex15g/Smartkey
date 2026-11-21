@@ -10,6 +10,7 @@ public class KeyBoxSimulator {
     private static final String HELP = """
             commands:
               scan <slot> <code>        type a code at a slot
+              rfid <slot> <uid>         tap a staff card (hex uid), the backend decides
               arrival <slot> <code>     scan, wait for unlock, open door, take key, close
               departure <slot> <code>   scan, wait for unlock, open door, put key back, close
               offline-scan <slot> <code> check a code against the stored offline list (link down or degraded)
@@ -52,6 +53,7 @@ public class KeyBoxSimulator {
         try {
             switch (words[0]) {
                 case "scan" -> box.scan(Integer.parseInt(words[1]), words[2]);
+                case "rfid" -> box.rfidScan(Integer.parseInt(words[1]), words[2]);
                 case "offline-scan" -> box.offlineScan(Integer.parseInt(words[1]), words[2]);
                 case "arrival" -> box.arrival(Integer.parseInt(words[1]), words[2]);
                 case "departure" -> box.departure(Integer.parseInt(words[1]), words[2]);

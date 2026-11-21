@@ -41,6 +41,9 @@ public class AccessAttempt {
     @Column(name = "offline_code_id", updatable = false)
     private UUID offlineCodeId;
 
+    @Column(name = "staff_card_id", updatable = false)
+    private UUID staffCardId;
+
     protected AccessAttempt() {
         //for jpa
     }
@@ -49,6 +52,14 @@ public class AccessAttempt {
         AccessAttempt attempt = new AccessAttempt(cabinId, AccessDecision.granted(null, null), attemptedAt);
         attempt.source = "OFFLINE";
         attempt.offlineCodeId = offlineCodeId;
+        return attempt;
+    }
+
+    //only accepted taps are written: a refused tap must never feed the lockout of the guests
+    public static AccessAttempt staffCardGranted(UUID cabinId, UUID staffCardId, Instant attemptedAt) {
+        AccessAttempt attempt = new AccessAttempt(cabinId, AccessDecision.granted(null, null), attemptedAt);
+        attempt.source = "RFID";
+        attempt.staffCardId = staffCardId;
         return attempt;
     }
 

@@ -62,7 +62,9 @@ describe("sections that load their own data on mount", () => {
     const { ctx, request } = context({ "owner/team": { grants: [], invitations: [] } });
     render(<TeamSection ctx={ctx} />);
     expect(await screen.findByText("Nu există conturi de personal active.")).toBeInTheDocument();
-    expect(paths(request)).toEqual(["owner/team"]);
+    //the staff card panel of the same section loads its own list
+    expect([...paths(request)].sort()).toEqual(["owner/team", "staff-cards"]);
+    expect(await screen.findByText("Nu există carduri RFID înregistrate.")).toBeInTheDocument();
   });
 
   it("audit loads the selected range", async () => {

@@ -126,6 +126,21 @@ public class SimulatedKeyBox {
         say("scan sent for slot " + slot);
     }
 
+    //a staff card tap: the backend decides, there is no local check of cards, the uid is never printed
+    public void rfidScan(int slot, String uid) {
+        if (!connected) {
+            say("offline: a card can not be checked now, use a backup code");
+            return;
+        }
+        ObjectNode message = base();
+        message.put("type", "RFID");
+        message.put("slot", slot);
+        message.put("uid", uid);
+        message.put("scannedAt", clock.instant().toString());
+        send(Topics.of(config.deviceId(), Channel.SCAN), message, false);
+        say("card scan sent for slot " + slot);
+    }
+
     //a door opened without an unlock is a forced door, the server must notice it
     public void doorOpened(int slot) {
         say(unlocked.contains(slot) ? "door " + slot + " opened" : "door " + slot + " FORCED open");

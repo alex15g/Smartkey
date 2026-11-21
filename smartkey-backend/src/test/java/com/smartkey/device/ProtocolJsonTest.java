@@ -23,6 +23,7 @@ import com.smartkey.device.protocol.AckStatus;
 import com.smartkey.device.protocol.CommandMessage;
 import com.smartkey.device.protocol.EventMessage;
 import com.smartkey.device.protocol.ScanMessage;
+import com.smartkey.device.protocol.ScanType;
 import com.smartkey.device.protocol.SlotSnapshot;
 import com.smartkey.device.protocol.StatusMessage;
 
@@ -51,6 +52,61 @@ class ProtocolJsonTest {
     void scanWithoutMessageIdIsRefused() {
         assertThatThrownBy(() -> mapper.readValue("{\"slot\":1,\"code\":\"123456\"}", ScanMessage.class))
                 .hasMessageContaining("messageId");
+    }
+
+    @Test
+    void scanWithoutATypeIsACodeScanAndAnUnknownFieldIsIgnored() throws Exception {
+        ScanMessage scan = mapper.readValue("{\"messageId\":\"" + UUID.randomUUID()
+                + "\",\"slot\":1,\"code\":\"123456\",\"uid\":\"04A1B2C3\",\"future\":true}", ScanMessage.class);
+
+        assertThat(scan.type()).isEqualTo(ScanType.CODE);
+        assertThat(scan.isCard()).isFalse();
+        assertThat(scan.code()).isEqualTo("123456");
+        //the four argument form used before cards existed is still a code scan
+        assertThat(new ScanMessage(UUID.randomUUID(), 1, "123456", Instant.now()).type()).isEqualTo(ScanType.CODE);
+    }
+
+    @Test
+    void readsACardScanWithoutACode() throws Exception {
+        UUID id = UUID.randomUUID();
+        ScanMessage scan = mapper.readValue("{\"messageId\":\"" + id + "\",\"type\":\"RFID\",\"slot\":2,"
+                + "\"uid\":\"04A1B2C3\",\"scannedAt\":\"2026-11-21T10:00:00Z\"}", ScanMessage.class);
+
+        assertThat(scan.isCard()).isTrue();
+        assertThat(scan.uid()).isEqualTo("04A1B2C3");
+        assertThat(scan.code()).isNull();
+        assertThat(scan.slot()).isEqualTo(2);
+    }
+
+    @Test
+    void cardScanWithoutAUidAndUnknownTypeAreRefused() {
+        assertThatThrownBy(() -> mapper.readValue("{\"messageId\":\"" + UUID.randomUUID()
+                + "\",\"type\":\"RFID\",\"slot\":1}", ScanMessage.class)).hasMessageContaining("uid");
+        assertThatThrownBy(() -> mapper.readValue("{\"messageId\":\"" + UUID.randomUUID()
+                + "\",\"type\":\"RFID\",\"slot\":1,\"uid\":\" \"}", ScanMessage.class)).hasMessageContaining("uid");
+        assertThatThrownBy(() -> mapper.readValue("{\"messageId\":\"" + UUID.randomUUID()
+                + "\",\"type\":\"NFC\",\"slot\":1,\"uid\":\"04A1B2C3\"}", ScanMessage.class))
+                .isInstanceOf(com.fasterxml.jackson.databind.exc.InvalidFormatException.class);
+        assertThatThrownBy(() -> mapper.readValue("{\"messageId\":\"" + UUID.randomUUID() + "\",\"slot\":1}", ScanMessage.class))
+                .hasMessageContaining("code");
+    }
+
+    @Test
+    void theTextOfAScanNeverContainsTheCodeOrTheUid() {
+        ScanMessage code = new ScanMessage(UUID.randomUUID(), 1, "918273", Instant.now());
+        ScanMessage card = new ScanMessage(UUID.randomUUID(), ScanType.RFID, 1, null, "04A1B2C3", Instant.now());
+
+        assertThat(code.toString()).doesNotContain("918273");
+        assertThat(card.toString()).doesNotContain("04A1B2C3").contains("RFID");
+    }
+
+    @Test
+    void staffUnlockCommandCarriesTheSourceAndNoPhase() throws Exception {
+        UUID id = UUID.randomUUID();
+        String json = mapper.writeValueAsString(CommandMessage.staffUnlock(id, 1, Instant.parse("2026-11-21T10:00:00Z"),
+                Instant.parse("2026-11-21T10:01:30Z")));
+
+        assertThat(json).contains("\"type\":\"UNLOCK\"").contains("\"source\":\"STAFF\"").doesNotContain("phase");
     }
 
     @Test

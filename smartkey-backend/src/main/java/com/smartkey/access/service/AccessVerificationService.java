@@ -14,6 +14,7 @@ import com.smartkey.access.domain.AccessCodeRepository;
 import com.smartkey.access.domain.AccessDecision;
 import com.smartkey.access.domain.AccessPhase;
 import com.smartkey.access.domain.AccessOutcome;
+import com.smartkey.access.domain.StaffCardDecision;
 import com.smartkey.cabin.service.CabinGateway;
 import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.service.ReservationGateway;
@@ -29,11 +30,12 @@ public class AccessVerificationService implements AccessGateway {
     private final CanonicalDeviceIdentityProvider deviceIdentity;
     private final AccessProperties properties;
     private final Clock clock;
+    private final StaffCardService staffCards;
 
     public AccessVerificationService(AccessCodeRepository codes, AccessAttemptRepository attempts,
                                      CabinGateway cabins, ReservationGateway reservations, CodeHasher hasher,
                                      CanonicalDeviceIdentityProvider deviceIdentity,
-                                     AccessProperties properties, Clock clock) {
+                                     AccessProperties properties, Clock clock, StaffCardService staffCards) {
         this.codes = codes;
         this.attempts = attempts;
         this.cabins = cabins;
@@ -42,6 +44,7 @@ public class AccessVerificationService implements AccessGateway {
         this.deviceIdentity = deviceIdentity;
         this.properties = properties;
         this.clock = clock;
+        this.staffCards = staffCards;
     }
 
     @Override
@@ -54,6 +57,12 @@ public class AccessVerificationService implements AccessGateway {
         AccessDecision decision = decide(cabinId, code, now);
         attempts.save(new AccessAttempt(cabinId, decision, now));
         return decision;
+    }
+
+    @Override
+    @Transactional
+    public StaffCardDecision verifyCard(UUID cabinId, String uid) {
+        return staffCards.verify(cabinId, uid);
     }
 
     @Override

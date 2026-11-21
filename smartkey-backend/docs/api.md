@@ -56,6 +56,17 @@ All endpoints need the owner JWT. A box or code of another owner returns 404. A 
 
 When the box reports a use (`OFFLINE_CODE_USED`), the audit action `BACKUP_CODE_USED` is written and the owner gets the notification `DEVICE_BACKUP_CODE_USED`; the code shows `USED` with `needsReview: true` until reviewed. Configuration: `smartkey.offline.pbkdf2-iterations` (120000), `max-backup-codes-per-slot` (3), `backup-validity` (90d), `clock-tolerance` (5m).
 
+## Staff RFID cards (CF28, C9, C11)
+
+All endpoints need the owner JWT. A card or cabin of another owner returns 404. A card opens the compartment of the cabins in its list when a staff member taps it on the box (MQTT contract: `docs/mqtt-protocol.md`, "unlock cu card de personal"). The card UID is a secret: only an HMAC of it is stored, and no response, log, audit entry or event ever contains the UID.
+
+- `POST /api/staff-cards` with body `{ "label": "...", "uid": "04A1B2C3", "cabinIds": ["..."] }` (`label` 1 to 60 characters, `uid` 8 to 20 hexadecimal characters with an even length, `:`, `-` and spaces are ignored, `cabinIds` 1 to 50 cabins of the owner). Returns `201` with `id`, `label`, `cabinIds`, `status` (`ACTIVE`), `createdAt`, `revokedAt`, `lastUsedAt`; never the UID. `400` for an invalid body or UID, `404` for a cabin that is not the owner's, `409` when a live card with the same UID is already registered (the UID is unique among live cards, across owners). Audit `STAFF_CARD_CREATED`.
+- `GET /api/staff-cards` lists the cards of the owner (same fields, `status` `ACTIVE` or `REVOKED`), newest first.
+- `PATCH /api/staff-cards/{id}` with `{ "label": "...", "cabinIds": ["..."] }` replaces the label and the cabin list (the UID cannot be changed: register a new card). `409` for a revoked card. Audit `STAFF_CARD_UPDATED`.
+- `DELETE /api/staff-cards/{id}` revokes the card (`204`, repeating it is a no-op). A revoked card is refused at once because the backend decides on every tap. Its UID can be registered again. Audit `STAFF_CARD_REVOKED`.
+
+Every accepted tap writes the audit action `STAFF_CARD_USED` (`entityType` `STAFF_CARD`) and the device event `STAFF_CARD_USED`; a refused tap writes the alert `STAFF_CARD_REJECTED` and the owner gets the notification `DEVICE_STAFF_CARD_REJECTED`.
+
 ## Remote unlock (FN-18, C10)
 
 `POST /api/key-boxes/{keyBoxId}/slots/{slotNumber}/unlock` with body `{ "reason": "..." }` (owner JWT; the reason is mandatory, 5 to 200 characters after trimming) queues an `UNLOCK` command with `source` `OWNER` and returns `202` with the command (`id`, `type`, `slotNumber`, `status` `PENDING`, `expiresAt`). The outcome (`ACKED`, `REJECTED`, `FAILED`, `EXPIRED`) is read from `GET /api/key-boxes/{keyBoxId}/commands`. The request writes the audit action `REMOTE_UNLOCK_REQUESTED` (slot, command id and reason, never a PIN) in the same transaction as the command.

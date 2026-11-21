@@ -18,12 +18,20 @@ public record CommandMessage(UUID commandId, CommandType type, Integer slot, Acc
     //source of an unlock that the owner started from the portal, there is no guest code phase
     public static final String SOURCE_OWNER = "OWNER";
 
+    //source of an unlock that a staff rfid card caused, there is no guest code phase either
+    public static final String SOURCE_STAFF = "STAFF";
+
     public static CommandMessage unlock(UUID commandId, int slot, AccessPhase phase, Instant issuedAt, Instant expiresAt) {
         return new CommandMessage(commandId, CommandType.UNLOCK, slot, phase, null, null, issuedAt, expiresAt, null, null);
     }
 
     public static CommandMessage ownerUnlock(UUID commandId, int slot, Instant issuedAt, Instant expiresAt) {
         return new CommandMessage(commandId, CommandType.UNLOCK, slot, null, null, SOURCE_OWNER, issuedAt, expiresAt,
+                null, null);
+    }
+
+    public static CommandMessage staffUnlock(UUID commandId, int slot, Instant issuedAt, Instant expiresAt) {
+        return new CommandMessage(commandId, CommandType.UNLOCK, slot, null, null, SOURCE_STAFF, issuedAt, expiresAt,
                 null, null);
     }
 

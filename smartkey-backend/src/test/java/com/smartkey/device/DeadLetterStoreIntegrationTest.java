@@ -52,6 +52,23 @@ class DeadLetterStoreIntegrationTest extends DeviceTestSupport {
     }
 
     @Test
+    void cardScanIsStoredWithoutTheUidAndTheType() {
+        UUID messageId = UUID.randomUUID();
+        String uid = "04A1B2C3D4";
+        String topic = Topics.of(newDeviceId(), Channel.SCAN);
+
+        deadLetters.save(topic, "{\"messageId\":\"" + messageId + "\",\"type\":\"RFID\",\"slot\":1,\"uid\":\"" + uid
+                + "\",\"scannedAt\":\"" + uid + "\",\"extra\":{\"uid\":\"" + uid + "\"}}",
+                DeadLetterStore.Reason.PROCESSING_FAILED, "java.lang.IllegalStateException");
+
+        assertThat(rowFor(messageId).get("payload")).isEqualTo("{\"messageId\":\"" + messageId + "\",\"slot\":1}");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from device_dead_letters
+                where coalesce(payload, '') like ? or coalesce(error_type, '') like ? or coalesce(dedup_key, '') like ?
+                """, Integer.class, "%" + uid + "%", "%" + uid + "%", "%" + uid + "%")).isZero();
+    }
+
+    @Test
     void scanWithoutAValidIdKeepsNoFreeTextAndIsNotHashed() {
         String topic = Topics.of(newDeviceId(), Channel.SCAN);
 
