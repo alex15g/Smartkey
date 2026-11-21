@@ -6,6 +6,7 @@ import { useLocale, useT } from "../../lib/i18n/context";
 import { OwnerField } from "./OwnerField";
 import { StatusBadge } from "../ui/StatusBadge";
 import { SlotStateLine, firmwareLabel, modeLabel } from "./DeviceStateBadges";
+import { BackupCodesPanel } from "./BackupCodesPanel";
 
 export type KeyBoxSlot = { slotNumber: number; cabinId?: string | null; keyState?: string | null; doorState?: string | null };
 export type KeyBox = {
@@ -92,6 +93,7 @@ function KeyBoxCard({ box, boxes, cabins, freeCabins, request, issued, onIssued,
     <p className="mt-2 text-sm text-stone-500">{t("owner.kb.deviceLine", { deviceId: box.deviceId, lastSeen: box.lastSeenAt ? new Date(box.lastSeenAt).toLocaleString(intlLocale(locale)) : t("owner.kb.unknownTime"), firmware: firmwareLabel(box.firmwareVersion, locale) })}</p>
     <div className="mt-2 text-sm">{t("owner.kb.slots")}{box.slots.length === 0 ? " —" : <ul className="mt-1 grid gap-1">{box.slots.map((slot) => <SlotStateLine key={slot.slotNumber} slotNumber={slot.slotNumber} cabinName={slot.cabinId ? (cabins.find((c) => c.id === slot.cabinId)?.name ?? t("owner.kb.cabinFallback")) : null} keyState={slot.keyState} doorState={slot.doorState} />)}</ul>}</div>
     <RemoteUnlockSection box={box} cabins={cabins} request={request} />
+    <BackupCodesPanel box={box} cabins={cabins} request={request} />
     <SlotForm box={box} boxes={boxes} freeCabins={freeCabins} request={request} onBoxesChange={onBoxesChange} />
     <MqttCredentialsSection boxId={box.id} request={request} issued={issued} onIssued={onIssued} />
     <div className="mt-3 flex gap-3">

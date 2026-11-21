@@ -37,6 +37,8 @@ function setup(options: { boxes?: KeyBox[]; credential?: CredentialState; handle
     }
     if (key === "GET key-boxes") return boxes;
     if (key === "GET key-boxes/b1/mqtt-credentials") return credential;
+    //the backup codes panel has its own test file, here it only needs an empty list
+    if (key === "GET key-boxes/b1/backup-codes") return [];
     throw new Error(`unexpected ${key}`);
   });
   function Host() {
@@ -288,7 +290,7 @@ describe("key box panel", () => {
 
   it("keeps the slot lines, firmware and history links of the device state", async () => {
     const showHistory = vi.fn();
-    const request = vi.fn(async () => pending);
+    const request = vi.fn(async (path: string) => path.endsWith("backup-codes") ? [] : pending);
     render(<KeyBoxPanel boxes={[box]} cabins={cabins} request={request as never} onBoxesChange={vi.fn()} onShowHistory={showHistory} />);
     expect(screen.getByTestId("slot-1")).toHaveTextContent("Slot 1 · Cabana Brad · Cheia este în cutie · Ușa este închisă");
     expect(screen.getByText(/Firmware: 1.2.0/)).toBeInTheDocument();
