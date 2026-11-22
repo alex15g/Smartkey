@@ -187,7 +187,8 @@ function Field({ name, label, type = "text", autoComplete, minLength, maxLength,
 
 function passwordIssue(password: string, t: Translate) {
   if (password.length > 0 && password.length < 12) return t("auth.pwd.short");
-  if (new TextEncoder().encode(password).length > 72) return t("auth.pwd.long");
+  //64 characters are shown to people, the 72 utf-8 bytes of the backend still apply to accented letters
+  if (password.length > 64 || new TextEncoder().encode(password).length > 72) return t("auth.pwd.long");
   return "";
 }
 

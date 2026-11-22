@@ -86,7 +86,7 @@ describe("account pages in romanian (default) and english", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "short" } });
     expect(screen.getByRole("alert")).toHaveTextContent("The password must have at least 12 characters.");
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "ă".repeat(37) } });
-    expect(screen.getByRole("alert")).toHaveTextContent("The password cannot exceed 72 bytes in UTF-8.");
+    expect(screen.getByRole("alert")).toHaveTextContent("The password is too long. Use at most 64 characters");
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "a-strong-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Your account was created. Check your email for the activation link before signing in.");

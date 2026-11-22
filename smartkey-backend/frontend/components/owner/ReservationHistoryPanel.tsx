@@ -28,7 +28,7 @@ export function ReservationHistoryPanel({ reservationId, request }: { reservatio
 
   return <div className="sm:col-span-2">
     <h3 className="font-bold">{t("owner.hi.title")}</h3>
-    <button className="mt-2 text-sm text-emerald-800 underline" onClick={() => void load()}>{t("owner.hi.load")}</button>
+    <button className="link-action" onClick={() => void load()}>{t("owner.hi.load")}</button>
     {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
     {rows && (rows.length === 0
       ? <p className="mt-2 text-sm text-stone-600">{t("owner.hi.none")}</p>

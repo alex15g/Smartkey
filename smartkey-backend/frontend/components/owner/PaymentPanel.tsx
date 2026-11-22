@@ -1,7 +1,8 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { formatDateTime } from "../../lib/booking";
+import { amountText, formatDateTime } from "../../lib/booking";
+import { hasMessage } from "../../lib/i18n";
 import { useLocale, useT } from "../../lib/i18n/context";
 import { ownerDownload } from "../../lib/owner-api";
 import { paymentStatusLabel } from "../../lib/payment-status";
@@ -102,6 +103,8 @@ export function PaymentPanel({ reservation, request, onChanged }: { reservation:
   }
 
   const hasPrice = reservation.totalPrice != null;
+  const currency = reservation.currency;
+  const methodText = (code: string) => { const key = `owner.pp.m.${code}`; return hasMessage(key) ? t(key) : code; };
   return <div className="rounded-xl border border-stone-200 p-4">
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <strong>{reservation.guestName}</strong>
@@ -138,9 +141,9 @@ export function PaymentPanel({ reservation, request, onChanged }: { reservation:
     </form>}
     {penaltySaved && <p className="mt-1 text-sm text-emerald-800">{t("owner.pp.penaltySaved")}</p>}
     {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
-    {summary && <p className="mt-2 text-sm text-stone-700">{t("owner.pp.net", { net: summary.netPaid, currency: reservation.currency ?? "" })}{summary.refundedTotal > 0 ? t("owner.pp.refunded", { amount: summary.refundedTotal }) : ""}{summary.suggestedRefund != null ? t("owner.pp.suggested", { amount: summary.suggestedRefund, currency: reservation.currency ?? "" }) : ""}</p>}
-    <div className="mt-2 text-sm text-stone-600">{payments.length ? payments.map((p) => `${p.amount} ${p.method} · ${formatDateTime(p.receivedAt, locale)}`).join("; ") : t("owner.pp.noPayments")}</div>
-    {refunds.length > 0 && <div className="mt-1 text-sm text-stone-600">{t("owner.pp.refundsLine", { list: refunds.map((r) => `${r.amount} ${r.method} · ${formatDateTime(r.refundedAt, locale)}`).join("; ") })}</div>}
-    <button type="button" className="mt-2 text-sm text-emerald-800 underline" onClick={() => void downloadProForma()}>{t("owner.pp.proforma")}</button>
+    {summary && <p className="mt-2 text-sm text-stone-700">{t("owner.pp.net", { net: amountText(summary.netPaid, currency, locale) })}{summary.refundedTotal > 0 ? t("owner.pp.refunded", { amount: amountText(summary.refundedTotal, currency, locale) }) : ""}{summary.suggestedRefund != null ? t("owner.pp.suggested", { amount: amountText(summary.suggestedRefund, currency, locale) }) : ""}</p>}
+    <div className="mt-2 text-sm text-stone-600">{payments.length ? payments.map((p) => `${amountText(p.amount, currency, locale)} ${methodText(p.method)} · ${formatDateTime(p.receivedAt, locale)}`).join("; ") : t("owner.pp.noPayments")}</div>
+    {refunds.length > 0 && <div className="mt-1 text-sm text-stone-600">{t("owner.pp.refundsLine", { list: refunds.map((r) => `${amountText(r.amount, currency, locale)} ${methodText(r.method)} · ${formatDateTime(r.refundedAt, locale)}`).join("; ") })}</div>}
+    <button type="button" className="link-action" onClick={() => void downloadProForma()}>{t("owner.pp.proforma")}</button>
   </div>;
 }

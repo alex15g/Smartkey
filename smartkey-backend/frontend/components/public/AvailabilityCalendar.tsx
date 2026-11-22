@@ -56,10 +56,11 @@ export function AvailabilityCalendar({ slug, cabinId, timezone, checkIn, checkOu
 
   function dayClass(day: string, state: string, disabled: boolean) {
     if (state === "selected") return "bg-emerald-800 text-white";
-    if (state === "inRange") return "bg-emerald-200 text-emerald-950";
-    if (day < today) return "bg-stone-100 text-stone-500";
+    if (state === "inRange") return "bg-emerald-300 text-emerald-950";
+    //a past day is only a faint outline, a free day is a filled green tile
+    if (day < today) return "bg-transparent text-stone-400";
     if (state === "blocked") return "bg-rose-100 text-rose-800 line-through";
-    return `bg-emerald-50 text-emerald-900 ${disabled ? "" : "hover:bg-emerald-100"}`;
+    return `bg-emerald-100 font-semibold text-emerald-950 ring-1 ring-inset ring-emerald-200 ${disabled ? "" : "hover:bg-emerald-200"}`;
   }
 
   return <section className="card p-6"><h2 className="text-xl font-bold">{t("calendar.title")}</h2>
@@ -83,9 +84,9 @@ export function AvailabilityCalendar({ slug, cabinId, timezone, checkIn, checkOu
       })}
     </div>}
     {!error && <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-600">
-      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-emerald-50 ring-1 ring-emerald-300" />{t("calendar.legend.free")}</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-emerald-100 ring-1 ring-emerald-400" />{t("calendar.legend.free")}</li>
       <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-rose-100 ring-1 ring-rose-300" />{t("calendar.legend.busy")}</li>
-      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-stone-100 ring-1 ring-stone-300" />{t("calendar.legend.past")}</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-transparent ring-1 ring-stone-300" />{t("calendar.legend.past")}</li>
     </ul>}
     {message && <p className="error mt-3" role="alert">{message}</p>}
     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">

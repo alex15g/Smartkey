@@ -7,12 +7,15 @@ import { addCalendarDays } from "@/lib/calendar-dates";
 import { useT } from "@/lib/i18n/context";
 import { checkOutNotAfterCheckIn } from "@/lib/stay-range";
 
-export function SearchForm({ slug, compact = false }: { slug: string; compact?: boolean }) {
+//the initial values come from the url, so a results page shows the search that produced it
+export function SearchForm({ slug, compact = false, initialCheckIn = "", initialCheckOut = "", initialGuests = "2" }: {
+  slug: string; compact?: boolean; initialCheckIn?: string; initialCheckOut?: string; initialGuests?: string;
+}) {
   const router = useRouter();
   const t = useT();
-  const [checkIn, setCheckIn] = useState("");
-  const [checkOut, setCheckOut] = useState("");
-  const [guests, setGuests] = useState("2");
+  const [checkIn, setCheckIn] = useState(initialCheckIn);
+  const [checkOut, setCheckOut] = useState(initialCheckOut);
+  const [guests, setGuests] = useState(initialGuests);
   const [error, setError] = useState("");
   //false in the server html, true once the client has hydrated, so the inputs are not used before react is ready
   const ready = useSyncExternalStore(subscribeToNothing, () => true, () => false);

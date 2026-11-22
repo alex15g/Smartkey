@@ -20,7 +20,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       || t("meta.cabin.fallback", { name: cabin.name, count: cabin.capacity, location: cabin.location });
     const path = `/p/${encodeURIComponent(slug)}/cabins/${encodeURIComponent(cabinId)}`;
     const image = cabin.photos[0]?.url;
-    return { title: `${cabin.name} · ${property.name}`, description, alternates: { canonical: path },
+    //a cabin named like its property would repeat the same words in the tab
+    const title = cabin.name.trim() === property.name.trim() ? cabin.name : `${cabin.name} · ${property.name}`;
+    return { title, description, alternates: { canonical: path },
       openGraph: { title: cabin.name, description, url: path, type: "website", ...(image ? { images: [image] } : {}) } };
   } catch {
     return { title: t("meta.notFound"), robots: { index: false, follow: false } };

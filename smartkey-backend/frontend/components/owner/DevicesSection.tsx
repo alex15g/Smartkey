@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { useT } from "../../lib/i18n/context";
+import { useLocale, useT } from "../../lib/i18n/context";
 import { KeyBoxPanel } from "./KeyBoxPanel";
+import { messageLogRows } from "./message-log";
 import { MessageTemplate, MessageTemplatesPanel } from "./MessageTemplatesPanel";
 import { Rows } from "./OwnerFormParts";
 import type { Box, OwnerContext, Row } from "./owner-shared";
@@ -13,6 +14,7 @@ type Props = { ctx: OwnerContext; boxes: Box[]; setBoxes: Dispatch<SetStateActio
 export function DevicesSection({ ctx, boxes, setBoxes, templates, setTemplates, messages }: Props) {
   const { request, cabins } = ctx;
   const t = useT();
+  const locale = useLocale();
   const [events, setEvents] = useState<Row[]>([]);
-  return <section className="mt-6 grid gap-5"><div className="grid grid-cols-1 gap-5 lg:grid-cols-2"><KeyBoxPanel boxes={boxes} cabins={cabins} request={request} onBoxesChange={setBoxes} onShowHistory={async (boxId, kind) => setEvents(await request<Row[]>(`key-boxes/${boxId}/${kind}?limit=50`))} /><article className="card p-5"><h2 className="text-xl font-bold">{t("owner.dv.messages")}</h2><p className="mt-1 text-sm text-stone-500">{t("owner.dv.messagesHint")}</p><Rows rows={messages} empty={t("owner.dv.noMessages")} stack fields={["type", "status", "scheduledAt", "sentAt", "attempts", "lastError"]} badges={{ status: "message" }} /><MessageTemplatesPanel templates={templates} request={request} onTemplatesChange={setTemplates} /></article></div><article className="card p-5"><h2 className="text-lg font-bold">{t("owner.dv.selected")}</h2><Rows rows={events} empty={t("owner.dv.selectHistory")} fields={["eventType", "occurredAt", "status", "detail", "createdAt"]} /></article></section>;
+  return <section className="mt-6 grid gap-5"><div className="grid grid-cols-1 gap-5 lg:grid-cols-2"><KeyBoxPanel boxes={boxes} cabins={cabins} request={request} onBoxesChange={setBoxes} onShowHistory={async (boxId, kind) => setEvents(await request<Row[]>(`key-boxes/${boxId}/${kind}?limit=50`))} /><article className="card p-5"><h2 className="text-xl font-bold">{t("owner.dv.messages")}</h2><p className="mt-1 text-sm text-stone-500">{t("owner.dv.messagesHint")}</p><Rows rows={messageLogRows(messages, locale)} empty={t("owner.dv.noMessages")} stack fields={["type", "status", "scheduledAt", "sentAt", "attempts", "lastError"]} badges={{ status: "message" }} /><MessageTemplatesPanel templates={templates} request={request} onTemplatesChange={setTemplates} /></article></div><article className="card p-5"><h2 className="text-lg font-bold">{t("owner.dv.selected")}</h2><Rows rows={events} empty={t("owner.dv.selectHistory")} fields={["eventType", "occurredAt", "status", "detail", "createdAt"]} /></article></section>;
 }

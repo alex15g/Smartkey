@@ -58,7 +58,7 @@ describe("auth page typography", () => {
     const { unmount } = render(<AccountPage mode="register" />);
     const password = screen.getByLabelText("Parola");
     expect(password).toHaveAttribute("aria-describedby", "password-hint");
-    expect(screen.getByText("Cel puțin 12 caractere, cel mult 72 de bytes în UTF-8.")).toHaveAttribute("id", "password-hint");
+    expect(screen.getByText("Între 12 și 64 de caractere.")).toHaveAttribute("id", "password-hint");
     unmount();
 
     //signing in needs no rules, the account already exists

@@ -2,6 +2,7 @@
 
 import { intlLocale, type MessageKey } from "../../lib/i18n";
 import { useLocale, useT } from "../../lib/i18n/context";
+import { reservationDisplayStatus } from "../../lib/status";
 import { Rows, formatValue } from "./OwnerFormParts";
 import type { OwnerSectionId } from "./owner-sections";
 import type { Cabin, Property, Row } from "./owner-shared";
@@ -14,7 +15,7 @@ export function OverviewSection({ dashboard, property, cabins, pricing, setSecti
   const t = useT();
   const locale = useLocale();
   const counts = dashboard?.counts as Row | undefined;
-  const overviewRows = dashboard?.upcoming as Row[] | undefined;
+  const overviewRows = (dashboard?.upcoming as Row[] | undefined)?.map((row) => ({ ...row, status: reservationDisplayStatus(String(row.status), row.checkIn) }));
   //the band carries the figures that drive a decision, the rest stay secondary
   const primary: [MessageKey, unknown][] = [
     ["owner.ov.pending", counts?.pending], ["owner.ov.arrivals", counts?.arrivals], ["owner.ov.departures", counts?.departures],

@@ -128,6 +128,17 @@ table, dd, .tabular { font-variant-numeric: tabular-nums; }
 .field-action { position: absolute; inset-inline-end: 5px; top: 50%; transform: translateY(-50%); min-height: 34px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 11px; background: var(--cream); color: var(--forest); font-size: .8rem; font-weight: 700; cursor: pointer; }
 .field-action:hover { background: var(--sand); }
 .field-hint { color: var(--muted); font-size: .8rem; }
+/*the whole label is the touch target, the box itself stays easy to see*/
+.consent-check { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; padding-block: 10px; font-size: .875rem; cursor: pointer; }
+.consent-check input[type="checkbox"] { flex: none; width: 22px; height: 22px; margin: 0; }
+/*a text action that still offers a finger sized target*/
+.link-action { display: inline-flex; align-items: center; min-height: 44px; color: #065f46; font-size: .875rem; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.link-action:hover { color: var(--forest); }
+/*secondary parts of a card start closed, the summary is a full width row*/
+.fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; cursor: pointer; font-weight: 700; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: "+"; flex: none; font-size: 1.25rem; line-height: 1; color: var(--forest); }
+.fold[open] > summary::after { content: "−"; }
 .notice { border-radius: 12px; background: #eef4ef; padding: 14px 16px; }
 .notice-empty { background: var(--neutral-bg); color: var(--neutral-fg); }
 .error { color: var(--danger); }

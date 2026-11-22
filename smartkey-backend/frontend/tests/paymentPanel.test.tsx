@@ -111,7 +111,8 @@ describe("PaymentPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Înregistrează plata" }));
 
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByText(/50 CASH/)).toBeTruthy());
+    //the amount keeps two decimals and the method is shown in words
+    await waitFor(() => expect(screen.getByText(/50,00\sRON Numerar/)).toBeTruthy());
   });
 
   it("records a refund with the expected payload and reloads the money summary", async () => {
@@ -134,7 +135,7 @@ describe("PaymentPanel", () => {
     expect(body.amount).toBe(50);
     expect(body.method).toBe("BANK_TRANSFER");
     await waitFor(() => expect(screen.getByText(/Încasat net: 150/)).toBeTruthy());
-    expect(screen.getByText(/Rambursări: 50 BANK_TRANSFER/)).toBeTruthy();
+    expect(screen.getByText(/Rambursări: 50,00\sRON Transfer bancar/)).toBeTruthy();
   });
 
   it("shows the server error when the refund is refused", async () => {

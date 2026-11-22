@@ -42,8 +42,10 @@ export default async function PropertyPage({ params }: { params: Promise<{ slug:
   }
   const featuredIds = new Set(property.featuredCabins.map((cabin) => cabin.id));
   const featured = cabins.filter((cabin) => featuredIds.has(cabin.id));
+  //without featured cabins every active cabin is shown, so a visitor never lands on an empty page
+  const shown = featured.length ? featured : cabins;
   //the hero borrows the first photo of the first cabin on show, the page still works without any photo
-  const heroSource = featured[0] ?? cabins[0];
+  const heroSource = shown[0];
   const heroPhoto = heroSource?.photos[0]?.url;
   //a long description is teased in the hero and told in full further down
   const longDescription = property.description.length > 260;
@@ -71,14 +73,14 @@ export default async function PropertyPage({ params }: { params: Promise<{ slug:
     {longDescription && <section className="container pt-16"><h2 className="font-display text-2xl font-semibold text-emerald-950">{t("property.about")}</h2>
       <p className="mt-4 max-w-[68ch] whitespace-pre-wrap text-lg leading-8 text-stone-700">{property.description}</p></section>}
     <section className="container py-16">
-      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4"><h2 className="font-display text-3xl font-semibold text-emerald-950">{t("property.featured")}</h2><Link className="font-bold text-emerald-900 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}/search`}>{t("property.availability")}</Link></div>
-      {featured.length ? <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {featured.map((cabin) => <CabinCard key={cabin.id} cabin={cabin} headingLevel={3} />)}
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4"><h2 className="font-display text-3xl font-semibold text-emerald-950">{featured.length ? t("property.featured") : t("property.ourCabins")}</h2><Link className="font-bold text-emerald-900 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}/search`}>{t("property.availability")}</Link></div>
+      {shown.length ? <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {shown.map((cabin) => <CabinCard key={cabin.id} cabin={cabin} headingLevel={3} availabilityAction />)}
       </div> : <div className="notice notice-empty mt-8">{t("property.noFeatured")}</div>}
     </section>
     <section className="container pb-16"><div className="rounded-2xl border border-stone-200 bg-white p-6 md:p-10"><h2 className="font-display text-2xl font-semibold text-emerald-950">{t("property.bookingInfo")}</h2><div className="mt-5 grid gap-4 md:grid-cols-2">
-      <details className="rounded-xl bg-stone-50 p-4"><summary className="cursor-pointer font-bold">{t("property.terms", { version: property.termsVersion })}</summary><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{property.termsText}</p></details>
-      <details className="rounded-xl bg-stone-50 p-4"><summary className="cursor-pointer font-bold">{t("property.cancellation", { version: property.cancellationPolicyVersion })}</summary><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{property.cancellationPolicy}</p></details>
+      <details className="rounded-xl bg-stone-50 p-4"><summary className="cursor-pointer font-bold">{t("property.terms")}</summary><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{property.termsText}</p></details>
+      <details className="rounded-xl bg-stone-50 p-4"><summary className="cursor-pointer font-bold">{t("property.cancellation")}</summary><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-600">{property.cancellationPolicy}</p></details>
     </div>
         {property.paymentMethods.length > 0 && <div className="mt-7"><h3 className="font-bold">{t("property.paymentMethods")}</h3><ul className="mt-2 grid gap-3 sm:grid-cols-2">{property.paymentMethods.map((method) => { const key = `pay.${method.method}`; return <li key={method.method} className="rounded-xl bg-stone-50 p-4 text-sm"><strong>{hasMessage(key) ? t(key) : method.method}</strong><p className="mt-1 whitespace-pre-wrap text-stone-600">{method.instructions}</p></li>; })}</ul><p className="mt-3 text-xs text-stone-500">{t("property.paymentNote")}</p></div>}
       </div></section>

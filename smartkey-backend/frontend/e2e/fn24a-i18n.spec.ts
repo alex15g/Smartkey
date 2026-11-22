@@ -135,6 +135,7 @@ test.describe("owner portal sections", () => {
     await openSection(page, "Owner menu", "Calendar & reservations");
     await expect(page.getByRole("heading", { name: "Calendar and list" })).toBeVisible();
     await expect(page.getByLabel("Calendar legend")).toContainText("Online reservation");
+    await page.getByText("Add a reservation, block or hold").click();
     await expect(page.getByRole("heading", { name: "Add a manual reservation" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Create the reservation" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Block the period" })).toBeVisible();
@@ -186,6 +187,9 @@ test.describe("owner portal sections", () => {
     await expect(page.getByRole("heading", { name: "Următoarele sejururi" })).toBeVisible();
     await openSection(page, "Meniu proprietar", "Calendar & rezervări");
     await expect(page.getByRole("heading", { name: "Calendar și listă" })).toBeVisible();
+    //the create forms wait behind the add panel, so the list stays in reach
+    await expect(page.getByRole("button", { name: "Creează rezervarea" })).toBeHidden();
+    await page.getByText("Adaugă rezervare, blocare sau hold").click();
     await expect(page.getByRole("button", { name: "Creează rezervarea" })).toBeVisible();
     await openSection(page, "Meniu proprietar", "Proprietate");
     await expect(page.getByLabel(/Numele proprietății/)).toBeVisible();

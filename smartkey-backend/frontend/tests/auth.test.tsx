@@ -48,8 +48,17 @@ describe("account forms", () => {
     render(<AccountPage mode="register" />);
     fireEvent.change(screen.getByLabelText("Parola"), { target: { value: "ă".repeat(37) } });
     expect(screen.getByRole("button", { name: "Creează cont" })).toBeDisabled();
-    expect(screen.getByRole("alert")).toHaveTextContent("72 de bytes");
+    expect(screen.getByRole("alert")).toHaveTextContent("Parola este prea lungă");
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("allows 64 plain characters and blocks the 65th", () => {
+    render(<AccountPage mode="register" />);
+    fireEvent.change(screen.getByLabelText("Parola"), { target: { value: "a".repeat(64) } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Parola"), { target: { value: "a".repeat(65) } });
+    expect(screen.getByRole("alert")).toHaveTextContent("cel mult 64 de caractere");
+    expect(screen.getByRole("button", { name: "Creează cont" })).toBeDisabled();
   });
 
   it("submits verification token and shows invalid-token errors", async () => {

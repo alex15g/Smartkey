@@ -1,7 +1,8 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { intlLocale, type Locale, type MessageKey, type Translate } from "../../lib/i18n";
+import { formatDateTime } from "../../lib/booking";
+import { type Locale, type MessageKey, type Translate } from "../../lib/i18n";
 import { useLocale, useT } from "../../lib/i18n/context";
 import { OwnerField } from "./OwnerField";
 
@@ -20,7 +21,7 @@ function normalizedUid(value: string) {
 }
 
 function formatDate(value: string, locale: Locale) {
-  return new Date(value).toLocaleString(intlLocale(locale));
+  return formatDateTime(value, locale);
 }
 
 //the backend answers in english, so the message is chosen from the http status

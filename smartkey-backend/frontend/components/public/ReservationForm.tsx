@@ -164,7 +164,7 @@ export function ReservationForm({ property, cabin, extras = [], initialCheckIn =
           </div>
           {extras.length > 0 && <fieldset className="grid gap-2">
             <legend className="font-bold">{t("form.extras")}</legend>
-            {extras.map((extra) => <label key={extra.id} className="flex items-start gap-3 text-sm">
+            {extras.map((extra) => <label key={extra.id} className="consent-check">
               <input type="checkbox" checked={selectedExtras.includes(extra.id)} onChange={(event) => setSelectedExtras((current) => event.target.checked ? [...current, extra.id] : current.filter((id) => id !== extra.id))} />
               <span>{extra.name} · {money(extra.price, extra.currency, locale)} {extra.mode === "PER_NIGHT" ? t("form.extraPerNight") : t("form.extraPerStay")}{extra.description ? <span className="block text-stone-600">{extra.description}</span> : null}</span>
             </label>)}
@@ -209,12 +209,12 @@ export function ReservationForm({ property, cabin, extras = [], initialCheckIn =
         <fieldset className="form-step">
           <legend className="form-step-title">{t("form.step.confirm")}</legend>
           <div className="form-step-body">
-          <details className="notice text-sm leading-6"><summary className="cursor-pointer font-bold">{t("form.terms", { version: property.termsVersion })}</summary><p className="mt-2 whitespace-pre-wrap">{property.termsText}</p></details>
-          <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} required /><span>{t("form.acceptTerms")}</span></label>
-          <details className="notice text-sm leading-6"><summary className="cursor-pointer font-bold">{t("form.policy", { version: property.cancellationPolicyVersion })}</summary><p className="mt-2 whitespace-pre-wrap">{property.cancellationPolicy}</p></details>
-          <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={acceptedPolicy} onChange={(event) => setAcceptedPolicy(event.target.checked)} required /><span>{t("form.acceptPolicy")}</span></label>
+          <details className="notice text-sm leading-6"><summary className="cursor-pointer font-bold">{t("form.terms")}</summary><p className="mt-2 whitespace-pre-wrap">{property.termsText}</p></details>
+          <label className="consent-check"><input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} required /><span>{t("form.acceptTerms")}</span></label>
+          <details className="notice text-sm leading-6"><summary className="cursor-pointer font-bold">{t("form.policy")}</summary><p className="mt-2 whitespace-pre-wrap">{property.cancellationPolicy}</p></details>
+          <label className="consent-check"><input type="checkbox" checked={acceptedPolicy} onChange={(event) => setAcceptedPolicy(event.target.checked)} required /><span>{t("form.acceptPolicy")}</span></label>
           <details className="notice text-sm leading-6"><summary className="cursor-pointer font-bold">{t("form.privacyTitle")}</summary><p className="mt-2">{t("form.privacyBody")}</p></details>
-          <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={acceptedPrivacy} onChange={(event) => setAcceptedPrivacy(event.target.checked)} required /><span>{t("form.acceptPrivacyPre")}<a className="underline" href="/confidentialitate" target="_blank" rel="noreferrer">{t("form.privacyLink")}</a>{t("form.acceptPrivacyPost")}</span></label>
+          <label className="consent-check"><input type="checkbox" checked={acceptedPrivacy} onChange={(event) => setAcceptedPrivacy(event.target.checked)} required /><span>{t("form.acceptPrivacyPre")}<a className="underline" href="/confidentialitate" target="_blank" rel="noreferrer">{t("form.privacyLink")}</a>{t("form.acceptPrivacyPost")}</span></label>
           {error && <p className="error" role="alert">{error}</p>}
           <p className="text-xs leading-5 text-stone-600">{instant ? t("form.offlineNoteInstant") : t("form.offlineNote")}</p>
           <button className="button w-full sm:w-auto sm:justify-self-start" type="submit" disabled={submitting}>{submitting ? t("form.submitting") : instant ? t("form.submitInstant") : t("form.submit")}</button>

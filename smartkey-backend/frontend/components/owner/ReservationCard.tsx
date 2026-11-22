@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { amountText } from "../../lib/booking";
 import { hasMessage, intlLocale } from "../../lib/i18n";
 import { useLocale, useT } from "../../lib/i18n/context";
+import { reservationDisplayStatus } from "../../lib/status";
 import { StatusBadge } from "../ui/StatusBadge";
 import { AccessCodePanel } from "./AccessCodePanel";
 import { AnonymizeReservationButton } from "./AnonymizeReservationButton";
@@ -12,6 +14,7 @@ import { PaymentPanel, toLocalInput } from "./PaymentPanel";
 import { ReservationHistoryPanel } from "./ReservationHistoryPanel";
 import { ReservationPricePanel } from "./ReservationPricePanel";
 import { StayTimeRequest, StayTimeRequestsPanel } from "./StayTimeRequestsPanel";
+import { messageLogRows } from "./message-log";
 import { Field, Rows } from "./OwnerFormParts";
 import type { Box, Reservation, Row } from "./owner-shared";
 
@@ -40,7 +43,8 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
 
   const reservationBox = boxes.find((box) => box.slots.some((slot) => slot.cabinId === row.cabinId));
   const reservationSlot = reservationBox?.slots.find((slot) => slot.cabinId === row.cabinId);
-  const reservationMessages = messages.filter((message) => message.reservationId === row.id);
+  const reservationMessages = messageLogRows(messages.filter((message) => message.reservationId === row.id), locale);
+  const displayStatus = reservationDisplayStatus(row.status, row.checkIn);
   const nights = Math.max(1, Math.round((Date.parse(row.checkOut) - Date.parse(row.checkIn)) / DAY_MS));
   const sourceKey = `owner.rs.src.${row.source}`;
   const sourceText = row.source ? (hasMessage(sourceKey) ? t(sourceKey) : String(row.source)) : "—";
@@ -91,7 +95,7 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
     <summary className="cursor-pointer">
       <span className="font-bold">{row.guestName}</span>
       <span className="ml-2 text-sm text-stone-500">{row.cabinName} · {stayDates}</span>
-      <span className="ml-2"><StatusBadge kind="reservation" status={row.status} /></span>
+      <span className="ml-2"><StatusBadge kind="reservation" status={displayStatus} /></span>
     </summary>
 
     <div className="mt-4 grid grid-cols-1 gap-5 text-sm">
@@ -101,7 +105,7 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
           <dd className="text-stone-600">{t("owner.rc.nights", { count: nights })} · {t("owner.rc.emailLine", { email: row.guestEmail, count: row.guestCount })}</dd></div>
         <div><dt className="text-stone-500">{t("owner.rc.source")}</dt><dd className="mt-1 font-semibold">{sourceText}</dd></div>
         <div><dt className="text-stone-500">{t("owner.rc.total")}</dt>
-          <dd className="mt-1 font-semibold">{row.totalPrice ?? t("owner.rc.noPrice")} {row.totalPrice ? row.currency ?? "" : ""}</dd></div>
+          <dd className="mt-1 font-semibold">{row.totalPrice == null ? t("owner.rc.noPrice") : amountText(row.totalPrice, row.currency, locale)}</dd></div>
         <div><dt className="text-stone-500">{t("owner.rc.payment")}</dt><dd className="mt-1"><StatusBadge kind="payment" status={row.paymentStatus} /></dd></div>
       </dl>
 
@@ -122,7 +126,7 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
 
       <section className="grid grid-cols-1 gap-3 border-t border-stone-200 pt-4">
         {canEdit && <>
-          <button className="justify-self-start text-emerald-800 underline" onClick={() => setEditing(!editing)}>{editing ? t("owner.rc.closeEdit") : t("owner.rc.edit")}</button>
+          <button className="link-action justify-self-start" onClick={() => setEditing(!editing)}>{editing ? t("owner.rc.closeEdit") : t("owner.rc.edit")}</button>
           {editing && <form className="grid gap-3 sm:grid-cols-2" onSubmit={saveStay}>
             <Field name={`guest-${row.id}`} label={t("owner.cf.name")} value={guestName} onChange={setGuestName} />
             <Field name={`email-${row.id}`} label={t("owner.tc.email")} type="email" value={guestEmail} onChange={setGuestEmail} />
@@ -136,11 +140,14 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
         <button className="button button-secondary justify-self-start" onClick={() => void post(`reservations/${row.id}/note`, { note })}>{t("owner.rc.saveNote")}</button>
       </section>
 
-      <section className="grid grid-cols-1 gap-3 border-t border-stone-200 pt-4">
-        <h3 className="font-bold">{t("owner.rc.money")}</h3>
-        <ReservationPricePanel reservation={row} request={request} onChanged={onChanged} />
-        <PaymentPanel reservation={row} request={request} onChanged={onChanged} />
-      </section>
+      {/*the money and history parts are secondary, they start closed so the card stays short on a phone*/}
+      <details className="fold border-t border-stone-200 pt-2">
+        <summary><h3 className="font-bold">{t("owner.rc.money")}</h3></summary>
+        <div className="mt-2 grid grid-cols-1 gap-3">
+          <ReservationPricePanel reservation={row} request={request} onChanged={onChanged} />
+          <PaymentPanel reservation={row} request={request} onChanged={onChanged} />
+        </div>
+      </details>
 
       {(hasCodes || reservationBox || stayRequests.length > 0) && <section className="grid grid-cols-1 gap-3 border-t border-stone-200 pt-4">
         <h3 className="font-bold">{t("owner.rc.access")}</h3>
@@ -153,17 +160,19 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
         </div>}
       </section>}
 
-      <section className="grid grid-cols-1 gap-3 border-t border-stone-200 pt-4">
-        <h3 className="font-bold">{t("owner.rc.history")}</h3>
-        <div><h4 className="font-bold">{t("owner.rc.messageLog")}</h4>
-          <Rows rows={reservationMessages as unknown as Row[]} empty={t("owner.rc.noMessages")} stack
-            fields={["type", "status", "scheduledAt", "sentAt", "attempts", "lastError"]} badges={{ status: "message" }} /></div>
-        {reservationBox && <div><h4 className="font-bold">{t("owner.rc.keyHistory")}</h4>
-          <button className="mt-2 text-sm text-emerald-800 underline" onClick={() => void loadReservationEvents()}>{t("owner.rc.loadEvents")}</button>
-          <Rows rows={deviceEvents} empty={t("owner.rc.noEvents")} fields={["type", "occurredAt", "slotNumber", "detail"]} /></div>}
-        <ReservationHistoryPanel reservationId={row.id} request={request} />
-        <OnlineCheckInInfo reservationId={row.id} status={row.status} anonymized={row.anonymized} request={request} />
-      </section>
+      <details className="fold border-t border-stone-200 pt-2">
+        <summary><h3 className="font-bold">{t("owner.rc.history")}</h3></summary>
+        <div className="mt-2 grid grid-cols-1 gap-3">
+          <div><h4 className="font-bold">{t("owner.rc.messageLog")}</h4>
+            <Rows rows={reservationMessages} empty={t("owner.rc.noMessages")} stack
+              fields={["type", "status", "scheduledAt", "sentAt", "attempts", "lastError"]} badges={{ status: "message" }} /></div>
+          {reservationBox && <div><h4 className="font-bold">{t("owner.rc.keyHistory")}</h4>
+            <button className="link-action" onClick={() => void loadReservationEvents()}>{t("owner.rc.loadEvents")}</button>
+            <Rows rows={deviceEvents} empty={t("owner.rc.noEvents")} fields={["type", "occurredAt", "slotNumber", "detail"]} /></div>}
+          <ReservationHistoryPanel reservationId={row.id} request={request} />
+          <OnlineCheckInInfo reservationId={row.id} status={row.status} anonymized={row.anonymized} request={request} />
+        </div>
+      </details>
 
       <section className="border-t border-stone-200 pt-4">
         <h3 className="font-bold">{t("owner.rc.privacy")}</h3>

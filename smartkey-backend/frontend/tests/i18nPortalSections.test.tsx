@@ -172,7 +172,7 @@ describe("owner panels in english", () => {
     expect(screen.getByRole("button", { name: "Record the payment" })).toBeInTheDocument();
     expect(screen.getAllByRole("option", { name: "Bank transfer" })).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Save the penalty" })).toBeInTheDocument();
-    expect(await screen.findByText(/Net collected: 50 EUR \(refunded 10\) · Suggested refund: 5 EUR/)).toBeInTheDocument();
+    expect(await screen.findByText(/Net collected: €50\.00 \(refunded €10\.00\) · Suggested refund: €5\.00/)).toBeInTheDocument();
     expect(screen.getByText("No payment recorded.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Download the pro-forma/ })).toBeInTheDocument();
   });
