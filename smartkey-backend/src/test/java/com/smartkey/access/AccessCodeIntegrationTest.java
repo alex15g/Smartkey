@@ -115,7 +115,10 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
         Setup setup = confirmedStay(Instant.now().minus(2, ChronoUnit.DAYS), Instant.now().minus(30, ChronoUnit.MINUTES));
         UUID cabinId = UUID.fromString(setup.cabinId());
         assertThat(reservations.markCheckedIn(cabinId, Instant.now().minus(1, ChronoUnit.DAYS))).isTrue();
-        assertThat(reservations.markOverdue(Instant.now())).isEqualTo(1);
+        //other tests may leave overdue stays in the shared database, so check only this reservation
+        assertThat(reservations.markOverdue(Instant.now())).isGreaterThanOrEqualTo(1);
+        assertThat(reservations.get(UUID.fromString(setup.reservationId())).getStatus())
+                .isEqualTo(com.smartkey.reservation.domain.ReservationStatus.OVERDUE);
 
         MvcResult issued = issue(setup.token(), setup.reservationId()).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.arrivalCode").value(org.hamcrest.Matchers.nullValue()))
