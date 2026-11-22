@@ -2,7 +2,7 @@
 
 import { FormEvent, useRef, useState } from "react";
 import Link from "next/link";
-import type { Translate } from "../../lib/i18n";
+import { hasMessage, type Translate } from "../../lib/i18n";
 import { useT } from "../../lib/i18n/context";
 import { DEFAULT_TIMEZONE, shortTime, TIMEZONES, WHOLE_HOURS } from "../../lib/time-options";
 import { OwnerField, OwnerSelectField, OwnerTextField } from "./OwnerField";
@@ -30,6 +30,8 @@ const limits: Record<string, number> = {
 
 export function PropertyProfileForm({ property, onSave }: Props) {
   const t = useT();
+  //a known method has a translated name, an unknown one keeps its api name
+  const methodLabel = (method: string) => { const key = `pay.${method}`; return hasMessage(key) ? t(key) : method; };
   const formRef = useRef<HTMLFormElement>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState("");
@@ -175,8 +177,8 @@ export function PropertyProfileForm({ property, onSave }: Props) {
             const next = new Set(current);
             if (event.target.checked) next.add(item.method); else next.delete(item.method);
             return next;
-          })} /> {item.method}</label>
-        <OwnerTextField name={`instructions-${item.method}`} label={t("owner.pf.instructions", { method: item.method })}
+          })} /> {methodLabel(item.method)}</label>
+        <OwnerTextField name={`instructions-${item.method}`} label={t("owner.pf.instructions", { method: methodLabel(item.method) })}
           required={enabledMethods.has(item.method)} maxLength={2000} rows={2} defaultValue={item.instructions}
           error={error(`instructions-${item.method}`)} onValueChange={clearError} />
       </div>)}

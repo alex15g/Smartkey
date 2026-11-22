@@ -51,6 +51,31 @@ class PriceCalculatorTest {
     }
 
     @Test
+    void zeroOrMissingWeekendPriceFallsBackToBasePrice() {
+        PricingPolicy zero = new PricingPolicy("RON", money("200"), money("0"), money("100"),
+                money("30"), 2, 1, 5, money("10"));
+        PricingPolicy missing = new PricingPolicy("RON", money("200"), null, money("100"),
+                money("30"), 2, 1, 5, money("10"));
+
+        //thursday to sunday: the friday and saturday nights cost the base price, not zero
+        for (PricingPolicy unset : List.of(zero, missing)) {
+            PriceQuote quote = calculator.calculate(unset, List.of(), LocalDate.of(2026, 12, 10),
+                    LocalDate.of(2026, 12, 13), 2);
+            assertThat(quote.accommodation()).isEqualByComparingTo("600");
+        }
+    }
+
+    @Test
+    void seasonWithZeroWeekendPriceUsesTheSeasonBasePrice() {
+        SeasonRule zeroWeekend = new SeasonRule(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31),
+                money("300"), money("0"), 1);
+
+        PriceQuote quote = calculate(List.of(zeroWeekend), "2026-12-10", "2026-12-13", 2);
+
+        assertThat(quote.accommodation()).isEqualByComparingTo("900");
+    }
+
+    @Test
     void seasonOverridesBaseAndWeekendPrices() {
         PriceQuote quote = calculate(List.of(winter), "2026-12-25", "2026-12-28", 2);
 

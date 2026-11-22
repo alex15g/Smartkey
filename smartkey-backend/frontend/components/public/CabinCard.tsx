@@ -13,7 +13,7 @@ const SHOWN_FACILITIES = 3;
 export function CabinCard({ cabin, headingLevel = 2 }: { cabin: PublicCabin; headingLevel?: 2 | 3 }) {
   const t = useT();
   const locale = useLocale();
-  const hasStartingPrice = typeof cabin.startingPricePerNight === "number" && Boolean(cabin.startingPriceCurrency);
+  const hasStartingPrice = typeof cabin.startingPricePerNight === "number" && cabin.startingPricePerNight > 0 && Boolean(cabin.startingPriceCurrency);
   const image = cabin.photos[0]?.url;
   const href = `/p/${encodeURIComponent(cabin.propertySlug)}/cabins/${encodeURIComponent(cabin.id)}`;
   const Heading = headingLevel === 3 ? "h3" : "h2";

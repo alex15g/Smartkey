@@ -36,7 +36,7 @@ function CabinChoice({ cabins, selected, onChange, idPrefix, t }: {
   return <fieldset className="field sm:col-span-2">
     <legend>{t("owner.sc.cabins")}</legend>
     <div className="mt-1 flex flex-wrap gap-x-5 gap-y-2">
-      {cabins.map((cabin) => <label key={cabin.id} htmlFor={`${idPrefix}-${cabin.id}`} className="flex items-center gap-2">
+      {cabins.map((cabin) => <label key={cabin.id} htmlFor={`${idPrefix}-${cabin.id}`} className="field-choice">
         <input id={`${idPrefix}-${cabin.id}`} type="checkbox" checked={selected.includes(cabin.id)}
           onChange={(event) => onChange(event.target.checked ? [...selected, cabin.id] : selected.filter((id) => id !== cabin.id))} />
         {cabin.name}

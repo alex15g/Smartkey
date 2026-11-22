@@ -174,7 +174,7 @@ describe("owner sidebar and shared form parts in english", () => {
     expect(screen.getByRole("columnheader", { name: "Check-in" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "unknownField" })).toBeInTheDocument();
     expect(screen.getByText("Yes")).toBeInTheDocument();
-    expect(screen.getByText(new Date("2026-11-20T10:00:00Z").toLocaleString("en-GB"))).toBeInTheDocument();
+    expect(screen.getByText(/^20\/11\/2026, \d{2}:\d{2}$/)).toBeInTheDocument();
     expect(screen.getAllByRole("option", { name: "Choose…" })).toHaveLength(2);
   });
 

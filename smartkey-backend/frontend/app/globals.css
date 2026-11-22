@@ -113,8 +113,11 @@ table, dd, .tabular { font-variant-numeric: tabular-nums; }
 .card-media img { transition: transform .5s var(--ease-out); }
 .card-link:hover .card-media img { transform: scale(1.03); }
 
-.field { display: grid; gap: 7px; }
-.field label { font-size: .9rem; font-weight: 700; }
+.field { display: grid; align-content: start; gap: 7px; }
+.field label, .field legend { font-size: .9rem; font-weight: 700; }
+/*a checkbox or radio keeps its natural size, the 100% wide text input rule is not for it*/
+.field input[type="checkbox"], .field input[type="radio"] { width: 18px; min-height: 18px; padding: 0; accent-color: var(--forest); }
+.field label.field-choice { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .field input, .field select, .field textarea { width: 100%; min-height: 44px; padding: 10px 13px; border: 1px solid var(--field-line); border-radius: 10px; background: white; color: var(--ink); }
 .field input:focus, .field select:focus, .field textarea:focus { outline: 3px solid var(--field-focus-ring); border-color: var(--field-focus-line); }
 .field input:disabled, .field select:disabled, .field textarea:disabled { background: var(--sand); color: var(--muted); }
@@ -245,6 +248,8 @@ table, dd, .tabular { font-variant-numeric: tabular-nums; }
   background: linear-gradient(104deg, rgb(15 42 36 / .94) 0%, rgb(15 42 36 / .86) 46%, rgb(15 42 36 / .62) 100%); }
 /*the facts wrap freely, so the spacing separates them instead of a character that would strand on a new line*/
 .hero-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; }
+.hero-contact { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.hero-contact > * { white-space: nowrap; }
 
 /*cabin gallery: one list of photos, a snapping strip on a phone and a mosaic from 1024px*/
 .gallery { display: grid; gap: 12px; }

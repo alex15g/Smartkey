@@ -57,7 +57,7 @@ export function AvailabilityCalendar({ slug, cabinId, timezone, checkIn, checkOu
   function dayClass(day: string, state: string, disabled: boolean) {
     if (state === "selected") return "bg-emerald-800 text-white";
     if (state === "inRange") return "bg-emerald-200 text-emerald-950";
-    if (day < today) return "text-stone-300";
+    if (day < today) return "bg-stone-100 text-stone-500";
     if (state === "blocked") return "bg-rose-100 text-rose-800 line-through";
     return `bg-emerald-50 text-emerald-900 ${disabled ? "" : "hover:bg-emerald-100"}`;
   }
@@ -82,6 +82,11 @@ export function AvailabilityCalendar({ slug, cabinId, timezone, checkIn, checkOu
           className={`aspect-square min-w-0 rounded-lg p-0 ${dayClass(day, state, disabled)}`} onClick={() => select(day)}>{Number(day.slice(8))}</button>;
       })}
     </div>}
+    {!error && <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-600">
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-emerald-50 ring-1 ring-emerald-300" />{t("calendar.legend.free")}</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-rose-100 ring-1 ring-rose-300" />{t("calendar.legend.busy")}</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-stone-100 ring-1 ring-stone-300" />{t("calendar.legend.past")}</li>
+    </ul>}
     {message && <p className="error mt-3" role="alert">{message}</p>}
     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
       <span>{checkIn ? t("calendar.arrival", { date: checkIn }) : t("calendar.none")}{checkOut ? ` · ${t("calendar.departure", { date: checkOut })}` : ""}</span>

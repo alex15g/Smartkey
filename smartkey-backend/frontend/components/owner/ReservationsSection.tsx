@@ -95,7 +95,7 @@ export function ReservationsSection({ ctx, reservations, calendarIcalEvents, box
           <SelectField name="reservationSourceFilter" label={t("owner.rs.source")} value={reservationSource} optional
             options={[["", t("owner.rs.allSources")], ...SOURCES.map(([v, key]) => [v, t(key)] as [string, string])]} onChange={setReservationSource} />
         </div>
-        <div className="mt-5 grid gap-3">
+        <div className="mt-5 grid grid-cols-1 gap-3">
           {visibleReservations.map((reservation) => <ReservationCard key={reservation.id} row={reservation} boxes={boxes} messages={messages}
             stayRequests={stayRequests.filter((item) => item.reservationId === reservation.id)} request={request}
             onChanged={async () => { await refreshReservations(); await refreshOverview(); await loadStayRequests(); }} onError={setError} />)}

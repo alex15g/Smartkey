@@ -34,6 +34,15 @@ function Harness({ start = { checkIn: "", checkOut: "" } }: { start?: StayRange 
 const day = (name: string) => screen.findByRole("button", { name: new RegExp(`^${name}:`) });
 
 describe("availability calendar range selection", () => {
+  it("explains the colours with a short legend", async () => {
+    render(<Harness />);
+    await day("10 iunie");
+
+    expect(screen.getByText("Liber")).toBeInTheDocument();
+    expect(screen.getByText("Ocupat")).toBeInTheDocument();
+    expect(screen.getByText("Trecut")).toBeInTheDocument();
+  });
+
   it("selects a range with two clicks and highlights the days between", async () => {
     render(<Harness />);
     fireEvent.click(await screen.findByRole("button", { name: /^10 iunie: disponibil/ }));

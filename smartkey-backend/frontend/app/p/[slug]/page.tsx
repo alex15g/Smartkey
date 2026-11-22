@@ -9,6 +9,7 @@ import type { PublicCabin, PublicProperty } from "@/lib/api/types";
 import { hasMessage } from "@/lib/i18n";
 import { getTranslator } from "@/lib/i18n/server";
 import { metaDescription } from "@/lib/seo";
+import { shortTime } from "@/lib/time-options";
 
 export const dynamic = "force-dynamic";
 
@@ -53,12 +54,15 @@ export default async function PropertyPage({ params }: { params: Promise<{ slug:
         <div><h1 className="font-display text-4xl font-semibold leading-[1.1] md:text-6xl">{property.name}</h1><p className="mt-3 text-lg text-emerald-100">{t("property.stayIn", { location: property.location })}</p>
           <p className={`mt-5 max-w-[60ch] whitespace-pre-wrap text-lg leading-8 text-emerald-50${longDescription ? " line-clamp-4" : ""}`}>{property.description}</p>
           <div className="hero-facts mt-6 text-sm text-emerald-100">
-            <span>{t("property.times", { checkIn: property.checkInTime, checkOut: property.checkOutTime, timezone: property.timezone })}</span>
+            <span>{t("property.times", { checkIn: shortTime(property.checkInTime), checkOut: shortTime(property.checkOutTime), timezone: property.timezone })}</span>
             <a className="underline underline-offset-4" target="_blank" rel="noreferrer"
               href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(property.location)}`}>{t("property.openMap")}</a>
             <Link className="underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}/contact`}>{t("property.contactLink")}</Link>
-            {property.publicEmail && <a className="underline underline-offset-4" href={`mailto:${property.publicEmail}`}>{property.publicEmail}</a>}
-            {property.publicPhone && <a className="underline underline-offset-4" href={`tel:${property.publicPhone}`}>{property.publicPhone}</a>}
+            {(property.publicEmail || property.publicPhone) && <span className="hero-contact">
+              {property.publicEmail && <a className="underline underline-offset-4" href={`mailto:${property.publicEmail}`}>{property.publicEmail}</a>}
+              {property.publicEmail && property.publicPhone && <span aria-hidden="true">·</span>}
+              {property.publicPhone && <a className="underline underline-offset-4" href={`tel:${property.publicPhone}`}>{property.publicPhone}</a>}
+            </span>}
           </div>
         </div>
         <div className="rounded-2xl bg-white p-6 text-stone-900 shadow-xl md:p-8"><p className="mb-5 text-lg font-bold">{t("property.findStay")}</p><SearchForm slug={slug} /></div>
@@ -67,7 +71,7 @@ export default async function PropertyPage({ params }: { params: Promise<{ slug:
     {longDescription && <section className="container pt-16"><h2 className="font-display text-2xl font-semibold text-emerald-950">{t("property.about")}</h2>
       <p className="mt-4 max-w-[68ch] whitespace-pre-wrap text-lg leading-8 text-stone-700">{property.description}</p></section>}
     <section className="container py-16">
-      <div className="flex flex-wrap items-end justify-between gap-4"><h2 className="font-display text-3xl font-semibold text-emerald-950">{t("property.featured")}</h2><Link className="font-bold text-emerald-900 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}/search`}>{t("property.availability")}</Link></div>
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4"><h2 className="font-display text-3xl font-semibold text-emerald-950">{t("property.featured")}</h2><Link className="font-bold text-emerald-900 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}/search`}>{t("property.availability")}</Link></div>
       {featured.length ? <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {featured.map((cabin) => <CabinCard key={cabin.id} cabin={cabin} headingLevel={3} />)}
       </div> : <div className="notice notice-empty mt-8">{t("property.noFeatured")}</div>}

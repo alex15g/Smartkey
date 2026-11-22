@@ -35,6 +35,12 @@ describe("starting price on the cabin card", () => {
     expect(screen.queryByTestId("cabin-starting-price")).toBeNull();
   });
 
+  it("shows nothing while the price is zero, a zero is not a real price", () => {
+    render(<LocaleProvider locale="ro"><CabinCard cabin={{ ...cabin, startingPricePerNight: 0 }} /></LocaleProvider>);
+
+    expect(screen.queryByTestId("cabin-starting-price")).toBeNull();
+  });
+
   it("works with an older api answer that has no price fields", () => {
     const legacy: PublicCabin = { ...cabin };
     delete legacy.startingPricePerNight;

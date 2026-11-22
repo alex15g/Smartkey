@@ -10,7 +10,11 @@ import { formatStayDate, money } from "@/lib/booking";
 import type { GuestReservation } from "@/lib/api/types";
 import { hasMessage, type MessageKey } from "@/lib/i18n";
 import { getTranslator } from "@/lib/i18n/server";
+import { shortTime } from "@/lib/time-options";
 import { paymentStatusLabel } from "@/lib/payment-status";
+
+//the backend default text, shown translated so that a guest reading Romanian does not get English
+const DEFAULT_ARRIVAL_INSTRUCTIONS = "Use the Arrival PIN to collect the key from the key box.";
 
 export const dynamic = "force-dynamic";
 
@@ -65,7 +69,7 @@ export default async function GuestReservationPage({ params }: { params: Promise
         <StatusBadge kind="reservation" status={reservation.status} label={hasMessage(statusKey) ? t(statusKey) : undefined} />
       </div>
       <dl className="mt-7 grid gap-5 sm:grid-cols-2">
-        <div><dt className="text-sm text-stone-500">{t("guest.arrival")}</dt><dd className="mt-1 font-bold">{formatStayDate(reservation.checkIn, reservation.timezone, locale)}</dd><dd className="text-sm text-stone-600">{t("guest.from", { time: reservation.standardCheckInTime })}</dd></div>
+        <div><dt className="text-sm text-stone-500">{t("guest.arrival")}</dt><dd className="mt-1 font-bold">{formatStayDate(reservation.checkIn, reservation.timezone, locale)}</dd><dd className="text-sm text-stone-600">{t("guest.from", { time: shortTime(reservation.standardCheckInTime) })}</dd></div>
         <div><dt className="text-sm text-stone-500">{t("guest.departure")}</dt><dd className="mt-1 font-bold">{formatStayDate(reservation.checkOut, reservation.timezone, locale)}</dd></div>
         <div><dt className="text-sm text-stone-500">{t("guest.guests")}</dt><dd className="mt-1 font-bold">{reservation.guestCount}</dd></div>
         <div><dt className="text-sm text-stone-500">{t("guest.payment")}</dt><dd className="mt-1 font-bold">{paymentMethodText}</dd><dd className="mt-2"><StatusBadge kind="payment" status={reservation.paymentStatus} label={paymentStatusLabel(reservation.paymentStatus, locale)} /></dd></div>
@@ -100,7 +104,7 @@ export default async function GuestReservationPage({ params }: { params: Promise
 
     {showArrival && <section className="card mt-5 p-6 md:p-8">
       <h2 className="font-display text-xl font-semibold text-emerald-950">{t("guest.arrivalInstructions")}</h2>
-      <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-stone-700">{reservation.arrivalInstructions}</p>
+      <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-stone-700">{reservation.arrivalInstructions === DEFAULT_ARRIVAL_INSTRUCTIONS ? t("guest.arrivalDefault") : reservation.arrivalInstructions}</p>
       <p className="mt-2 text-xs text-stone-500">{t("guest.codesNote")}</p>
     </section>}
 

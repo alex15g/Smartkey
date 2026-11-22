@@ -103,21 +103,28 @@ public class PricingQuoteService implements PricingGateway {
     @Override
     @Transactional(readOnly = true)
     public Optional<StartingPrice> startingPrice(UUID cabinId) {
-        return pricings.findById(cabinId).map(pricing -> {
+        return pricings.findById(cabinId).flatMap(pricing -> {
             ZoneId propertyZone = cabins.findById(cabinId).map(Cabin::getProperty)
                     .map(property -> ZoneId.of(property.getTimezone())).orElse(zone);
             LocalDate today = clock.instant().atZone(propertyZone).toLocalDate();
             List<BigDecimal> prices = new ArrayList<>();
-            prices.add(pricing.toPolicy().baseNightPrice());
-            if (pricing.toPolicy().weekendNightPrice() != null) prices.add(pricing.toPolicy().weekendNightPrice());
+            addPositive(prices, pricing.toPolicy().baseNightPrice());
+            addPositive(prices, pricing.toPolicy().weekendNightPrice());
             for (Season season : seasons.findByCabinIdOrderByStartDateAsc(cabinId)) {
                 SeasonRule rule = season.toRule();
                 if (rule.endDate().isBefore(today)) continue;
-                prices.add(rule.nightPrice());
-                if (rule.weekendNightPrice() != null) prices.add(rule.weekendNightPrice());
+                addPositive(prices, rule.nightPrice());
+                addPositive(prices, rule.weekendNightPrice());
             }
-            return new StartingPrice(Collections.min(prices), pricing.toPolicy().currency());
+            //no real price configured yet: show no starting price
+            if (prices.isEmpty()) return Optional.empty();
+            return Optional.of(new StartingPrice(Collections.min(prices), pricing.toPolicy().currency()));
         });
+    }
+
+    //a zero or missing price means not set, it must not become the lowest price
+    private static void addPositive(List<BigDecimal> prices, BigDecimal price) {
+        if (price != null && price.signum() > 0) prices.add(price);
     }
 
     @Transactional(readOnly = true)

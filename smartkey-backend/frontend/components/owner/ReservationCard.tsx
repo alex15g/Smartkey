@@ -94,7 +94,7 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
       <span className="ml-2"><StatusBadge kind="reservation" status={row.status} /></span>
     </summary>
 
-    <div className="mt-4 grid gap-5 text-sm">
+    <div className="mt-4 grid grid-cols-1 gap-5 text-sm">
       <dl className="grid gap-x-6 gap-y-3 border-b border-stone-200 pb-4 sm:grid-cols-2 lg:grid-cols-4">
         <div><dt className="text-stone-500">{t("owner.rc.stayAndGuests")}</dt>
           <dd className="mt-1 font-semibold">{stayDates}</dd>
@@ -105,22 +105,22 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
         <div><dt className="text-stone-500">{t("owner.rc.payment")}</dt><dd className="mt-1"><StatusBadge kind="payment" status={row.paymentStatus} /></dd></div>
       </dl>
 
-      {(row.status === "PENDING" || canCancel) && <section className="grid gap-3">
+      {(row.status === "PENDING" || canCancel) && <section className="grid grid-cols-1 gap-3">
         <h3 className="font-bold">{t("owner.rc.decide")}</h3>
         {row.status === "PENDING" && <>
           <button className="button justify-self-start" onClick={() => void post(`reservations/${row.id}/confirm`)}>{t("owner.rc.confirm")}</button>
-          <div className="flex items-start gap-2">
-            <div className="field min-w-0 flex-1"><input aria-label={t("owner.rc.rejectAria")} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder={t("owner.rc.rejectPh")} /></div>
+          <div className="flex flex-wrap items-start gap-2">
+            <div className="field min-w-[12rem] flex-1"><input aria-label={t("owner.rc.rejectAria")} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder={t("owner.rc.rejectPh")} /></div>
             <button className="button button-danger" disabled={!rejectReason.trim()} onClick={() => void decide("reject")}>{t("owner.rc.reject")}</button>
           </div>
         </>}
-        {canCancel && <div className="flex items-start gap-2">
-          <div className="field min-w-0 flex-1"><input aria-label={t("owner.rc.cancelAria")} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder={t("owner.rc.cancelPh")} /></div>
+        {canCancel && <div className="flex flex-wrap items-start gap-2">
+          <div className="field min-w-[12rem] flex-1"><input aria-label={t("owner.rc.cancelAria")} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder={t("owner.rc.cancelPh")} /></div>
           <button className="button button-danger" disabled={!cancelReason.trim()} onClick={() => void decide("cancel")}>{t("owner.rc.cancel")}</button>
         </div>}
       </section>}
 
-      <section className="grid gap-3 border-t border-stone-200 pt-4">
+      <section className="grid grid-cols-1 gap-3 border-t border-stone-200 pt-4">
         {canEdit && <>
           <button className="justify-self-start text-emerald-800 underline" onClick={() => setEditing(!editing)}>{editing ? t("owner.rc.closeEdit") : t("owner.rc.edit")}</button>
           {editing && <form className="grid gap-3 sm:grid-cols-2" onSubmit={saveStay}>
@@ -136,13 +136,13 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
         <button className="button button-secondary justify-self-start" onClick={() => void post(`reservations/${row.id}/note`, { note })}>{t("owner.rc.saveNote")}</button>
       </section>
 
-      <section className="grid gap-3 border-t border-stone-200 pt-4">
+      <section className="grid grid-cols-1 gap-3 border-t border-stone-200 pt-4">
         <h3 className="font-bold">{t("owner.rc.money")}</h3>
         <ReservationPricePanel reservation={row} request={request} onChanged={onChanged} />
         <PaymentPanel reservation={row} request={request} onChanged={onChanged} />
       </section>
 
-      {(hasCodes || reservationBox || stayRequests.length > 0) && <section className="grid gap-3 border-t border-stone-200 pt-4">
+      {(hasCodes || reservationBox || stayRequests.length > 0) && <section className="grid grid-cols-1 gap-3 border-t border-stone-200 pt-4">
         <h3 className="font-bold">{t("owner.rc.access")}</h3>
         {hasCodes && <AccessCodePanel reservationId={row.id} status={row.status} request={request} />}
         {reservationBox && <ReservationDeviceState online={reservationBox.online} firmwareVersion={reservationBox.firmwareVersion}
@@ -153,10 +153,10 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
         </div>}
       </section>}
 
-      <section className="grid gap-3 border-t border-stone-200 pt-4">
+      <section className="grid grid-cols-1 gap-3 border-t border-stone-200 pt-4">
         <h3 className="font-bold">{t("owner.rc.history")}</h3>
         <div><h4 className="font-bold">{t("owner.rc.messageLog")}</h4>
-          <Rows rows={reservationMessages as unknown as Row[]} empty={t("owner.rc.noMessages")}
+          <Rows rows={reservationMessages as unknown as Row[]} empty={t("owner.rc.noMessages")} stack
             fields={["type", "status", "scheduledAt", "sentAt", "attempts", "lastError"]} badges={{ status: "message" }} /></div>
         {reservationBox && <div><h4 className="font-bold">{t("owner.rc.keyHistory")}</h4>
           <button className="mt-2 text-sm text-emerald-800 underline" onClick={() => void loadReservationEvents()}>{t("owner.rc.loadEvents")}</button>

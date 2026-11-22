@@ -39,3 +39,8 @@ export function localDateTimeToIso(date: string, time: string, timeZone: string)
 export function formatStayDate(value: string, timeZone: string, locale: Locale = DEFAULT_LOCALE): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeZone }).format(new Date(value));
 }
+
+//date and time down to the minute, the seconds only make the tables harder to read
+export function formatDateTime(value: string, locale: Locale = DEFAULT_LOCALE): string {
+  return new Intl.DateTimeFormat(intlLocale(locale), { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+}

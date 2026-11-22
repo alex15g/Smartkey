@@ -127,7 +127,8 @@ public class PriceCalculator {
             regular = season.get().nightPrice();
             weekend = season.get().weekendNightPrice();
         }
-        boolean useWeekend = isWeekendNight(night) && weekend != null;
+        //a missing or zero weekend price means not set, the regular price applies
+        boolean useWeekend = isWeekendNight(night) && weekend != null && weekend.signum() > 0;
         return money(useWeekend ? weekend : regular);
     }
 

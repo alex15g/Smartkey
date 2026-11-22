@@ -37,7 +37,8 @@ describe("owner form parts", () => {
     expect(formatValue(true)).toBe("Da");
     expect(formatValue(false)).toBe("Nu");
     expect(formatValue("plain")).toBe("plain");
-    expect(formatValue("2026-11-20T10:00:00Z")).toBe(new Date("2026-11-20T10:00:00Z").toLocaleString("ro-RO"));
+    //minutes are shown, seconds are not
+    expect(formatValue("2026-11-20T10:00:00Z")).toMatch(/^20\.11\.2026, \d{2}:\d{2}$/);
   });
 
   it("renders the empty message or a table", () => {

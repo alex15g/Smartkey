@@ -84,6 +84,10 @@ class GuestAmountsAndStartingPriceIntegrationTest extends PaymentFlowSupport {
         mvc.perform(get(cabins)).andExpect(jsonPath("$[0].startingPricePerNight").value(200.0))
                 .andExpect(jsonPath("$[0].startingPriceCurrency").value("RON"));
 
+        //a weekend price of zero means not set, it is not the lowest price
+        setPricing(token, cabinId, 200, "0");
+        mvc.perform(get(cabins)).andExpect(jsonPath("$[0].startingPricePerNight").value(200.0));
+
         //a cheaper weekend night counts
         setPricing(token, cabinId, 200, "120");
         mvc.perform(get(cabins + "/" + cabinId)).andExpect(jsonPath("$.startingPricePerNight").value(120.0));

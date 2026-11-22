@@ -1,4 +1,5 @@
-import { DEFAULT_LOCALE, hasMessage, intlLocale, translate, type Locale } from "../../lib/i18n";
+import { DEFAULT_LOCALE, hasMessage, translate, type Locale } from "../../lib/i18n";
+import { formatDateTime } from "../../lib/booking";
 import { useLocale, useT } from "../../lib/i18n/context";
 import { StatusBadge } from "../ui/StatusBadge";
 import type { StatusKind } from "../../lib/status";
@@ -45,6 +46,6 @@ export function formatValue(value: unknown, locale: Locale = DEFAULT_LOCALE) {
   if (value == null || value === "") return "—";
   if (typeof value === "boolean") return translate(locale, value ? "owner.yes" : "owner.no");
   const stringValue = String(value);
-  if (/\d{4}-\d\d-\d\dT/.test(stringValue)) return new Date(stringValue).toLocaleString(intlLocale(locale));
+  if (/\d{4}-\d\d-\d\dT/.test(stringValue)) return formatDateTime(stringValue, locale);
   return stringValue;
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { DEFAULT_LOCALE, hasMessage, intlLocale, translate, type Locale } from "../../lib/i18n";
+import { DEFAULT_LOCALE, hasMessage, translate, type Locale } from "../../lib/i18n";
+import { formatDateTime } from "../../lib/booking";
 import { useLocale, useT } from "../../lib/i18n/context";
 
 type Request = <T,>(path: string, init?: RequestInit) => Promise<T>;
@@ -31,6 +32,6 @@ export function ReservationHistoryPanel({ reservationId, request }: { reservatio
     {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
     {rows && (rows.length === 0
       ? <p className="mt-2 text-sm text-stone-600">{t("owner.hi.none")}</p>
-      : <ul className="mt-2 grid gap-1 text-sm">{rows.map((row) => <li key={row.id}><span className="text-stone-500">{new Date(row.createdAt).toLocaleString(intlLocale(locale))}</span> · <strong>{actionLabel(row.action, locale)}</strong>{row.detail ? <span className="text-stone-600"> · {row.detail}</span> : null}</li>)}</ul>)}
+      : <ul className="mt-2 grid gap-1 text-sm">{rows.map((row) => <li key={row.id}><span className="text-stone-500">{formatDateTime(row.createdAt, locale)}</span> · <strong>{actionLabel(row.action, locale)}</strong>{row.detail ? <span className="text-stone-600"> · {row.detail}</span> : null}</li>)}</ul>)}
   </div>;
 }
