@@ -24,11 +24,11 @@ export function CabinBooking({ property, cabin, extras = [], initialCheckIn, ini
         <p className="font-bold">{nights > 0
           ? `${formatStayDate(`${dates.checkIn}T12:00:00Z`, "UTC", locale)} – ${formatStayDate(`${dates.checkOut}T12:00:00Z`, "UTC", locale)}`
           : t("form.pickDates")}</p>
-        {nights > 0 && <p className="text-sm text-stone-600">{t("form.nights", { count: nights })}</p>}
+        {nights > 0 && <p className="booking-summary-muted text-sm">{t("form.nights", { count: nights })}</p>}
       </div>
       {quote && <div className="booking-summary-row mt-2">
-        <p className="text-sm text-stone-600">{t("form.total")}</p>
-        <p className="font-display text-xl font-semibold text-emerald-950">{money(quote.total, quote.currency, locale)}</p>
+        <p className="booking-summary-muted text-sm">{t("form.total")}</p>
+        <p className="font-display text-xl">{money(quote.total, quote.currency, locale)}</p>
       </div>}
       <a className="button button-secondary mt-3 w-full" href="#rezervare">{t("form.goToForm")}</a>
     </section>

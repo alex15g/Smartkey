@@ -36,7 +36,7 @@ export function SearchForm({ slug, compact = false, initialCheckIn = "", initial
     router.push(`/p/${encodeURIComponent(slug)}/search?${new URLSearchParams({ checkIn, checkOut, guests })}`);
   }
 
-  return <form noValidate onSubmit={submit} className={`grid gap-3 ${compact ? "md:grid-cols-[1fr_1fr_140px_auto]" : "sm:grid-cols-2 lg:grid-cols-[1fr_1fr_160px_auto]"}`}>
+  return <form noValidate onSubmit={submit} className={`grid gap-3 ${compact ? "md:grid-cols-[1fr_1fr_140px_auto]" : "sm:grid-cols-2 lg:grid-cols-[1fr_1fr_9rem_auto]"}`}>
     <div className="field"><label htmlFor="search-check-in">{t("search.checkIn")}</label><input id="search-check-in" type="date" value={checkIn} onChange={(event) => setCheckIn(event.target.value)} disabled={!ready} required /></div>
     <div className="field"><label htmlFor="search-check-out">{t("search.checkOut")}</label>
       <input id="search-check-out" type="date" value={checkOut} min={checkIn ? addCalendarDays(checkIn, 1) : undefined}

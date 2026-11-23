@@ -209,11 +209,11 @@ export function ReservationForm({ property, cabin, extras = [], initialCheckIn =
         <fieldset className="form-step">
           <legend className="form-step-title">{t("form.step.confirm")}</legend>
           <div className="form-step-body">
-          <details className="notice text-sm leading-6"><summary className="cursor-pointer font-bold">{t("form.terms")}</summary><p className="mt-2 whitespace-pre-wrap">{property.termsText}</p></details>
+          <details className="fold notice text-sm leading-6"><summary>{t("form.terms")}</summary><p className="mt-2 whitespace-pre-wrap">{property.termsText}</p></details>
           <label className="consent-check"><input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} required /><span>{t("form.acceptTerms")}</span></label>
-          <details className="notice text-sm leading-6"><summary className="cursor-pointer font-bold">{t("form.policy")}</summary><p className="mt-2 whitespace-pre-wrap">{property.cancellationPolicy}</p></details>
+          <details className="fold notice text-sm leading-6"><summary>{t("form.policy")}</summary><p className="mt-2 whitespace-pre-wrap">{property.cancellationPolicy}</p></details>
           <label className="consent-check"><input type="checkbox" checked={acceptedPolicy} onChange={(event) => setAcceptedPolicy(event.target.checked)} required /><span>{t("form.acceptPolicy")}</span></label>
-          <details className="notice text-sm leading-6"><summary className="cursor-pointer font-bold">{t("form.privacyTitle")}</summary><p className="mt-2">{t("form.privacyBody")}</p></details>
+          <details className="fold notice text-sm leading-6"><summary>{t("form.privacyTitle")}</summary><p className="mt-2">{t("form.privacyBody")}</p></details>
           <label className="consent-check"><input type="checkbox" checked={acceptedPrivacy} onChange={(event) => setAcceptedPrivacy(event.target.checked)} required /><span>{t("form.acceptPrivacyPre")}<a className="underline" href="/confidentialitate" target="_blank" rel="noreferrer">{t("form.privacyLink")}</a>{t("form.acceptPrivacyPost")}</span></label>
           {error && <p className="error" role="alert">{error}</p>}
           <p className="text-xs leading-5 text-stone-600">{instant ? t("form.offlineNoteInstant") : t("form.offlineNote")}</p>

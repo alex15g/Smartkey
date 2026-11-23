@@ -57,12 +57,12 @@ export default async function SearchPage({ params, searchParams }: {
     }
   }
   const stayQuery = checkIn && checkOut && guests ? new URLSearchParams({ checkIn, checkOut, guests }).toString() : "";
-  return <main className="container py-10 md:py-14"><Link className="text-sm font-bold text-emerald-900 underline" href={`/p/${encodeURIComponent(slug)}`}>{t("search.back")}</Link>
-    <h1 className="font-display mt-5 text-3xl font-semibold text-emerald-950">{t("search.title")}</h1><div className="mt-6 rounded-2xl border border-stone-200 bg-white p-5 md:p-7">
+  return <main className="public-surface container py-10 md:py-14"><Link className="text-link text-sm" href={`/p/${encodeURIComponent(slug)}`}>{t("search.back")}</Link>
+    <h1 className="font-display section-title mt-6">{t("search.title")}</h1><div className="card mt-6 p-5 md:p-7">
       <SearchForm slug={slug} compact initialCheckIn={checkIn} initialCheckOut={checkOut} initialGuests={guests || "2"} /></div>
-    {searched ? <section className="mt-10"><p className="font-semibold text-stone-600">{t("search.results", {
+    {searched ? <section className="mt-12"><p className="font-semibold text-stone-600">{t("search.results", {
       range: checkIn && checkOut ? formatStayRange(checkIn, checkOut, locale) : `${query.checkIn} – ${query.checkOut}`, guests: query.guests as string })}</p>
-      {error ? <p role="alert" className="error mt-4 rounded-xl bg-white p-5">{error}</p> : cabins.length ? <div className="mt-5 grid gap-6 md:grid-cols-2 lg:grid-cols-3">{cabins.map((cabin, index) => <CabinCard key={cabin.id} cabin={cabin} stay={totals[index]} stayQuery={stayQuery} />)}</div> : <div className="notice mt-5">{t("search.empty")}</div>}
+      {error ? <p role="alert" className="error card mt-4 p-5">{error}</p> : cabins.length ? <div className="mt-5 grid gap-8 md:grid-cols-2 lg:grid-cols-3">{cabins.map((cabin, index) => <CabinCard key={cabin.id} cabin={cabin} stay={totals[index]} stayQuery={stayQuery} />)}</div> : <div className="notice mt-5">{t("search.empty")}</div>}
     </section> : <div className="notice mt-8">{t("search.prompt")}</div>}
   </main>;
 }

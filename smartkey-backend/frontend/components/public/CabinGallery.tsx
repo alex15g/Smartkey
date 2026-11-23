@@ -8,7 +8,7 @@ export function CabinGallery({ name, photos }: { name: string; photos: { id: str
   const t = useT();
   const ordered = [...photos].sort((a, b) => a.order - b.order);
   const [selected, setSelected] = useState(0);
-  if (ordered.length === 0) return <div className="flex aspect-[16/9] items-center justify-center rounded-2xl bg-stone-200 text-stone-500">{t("gallery.none")}</div>;
+  if (ordered.length === 0) return <div className="flex aspect-[16/9] items-center justify-center rounded-lg bg-stone-200 text-stone-500">{t("gallery.none")}</div>;
   return <div>
     {/*one list of photos: a snapping strip beside the big image on a phone, a mosaic column from 1024px*/}
     <div className="gallery">

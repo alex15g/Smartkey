@@ -30,24 +30,24 @@ export default async function ContactPage({ params }: { params: Promise<{ slug: 
     notFound();
   }
   const faq = property.faq ?? [];
-  return <main className="container max-w-3xl py-10 md:py-16">
-    <Link className="text-sm font-bold text-emerald-900 underline underline-offset-4" href={`/p/${encodeURIComponent(slug)}`}>{t("cabin.back", { name: property.name })}</Link>
-    <h1 className="font-display mt-6 text-3xl font-semibold text-emerald-950">{property.name}</h1>
+  return <main className="public-surface container max-w-3xl py-10 md:py-16">
+    <Link className="text-link text-sm" href={`/p/${encodeURIComponent(slug)}`}>{t("cabin.back", { name: property.name })}</Link>
+    <h1 className="font-display section-title mt-6">{property.name}</h1>
     <section className="card mt-7 p-6 md:p-8">
       <p className="text-stone-600">{property.location}</p>
       {property.publicEmail || property.publicPhone
         ? <ul className="mt-4 grid gap-2">
-          {property.publicEmail && <li>{t("contact.email")}<a className="font-bold text-emerald-900 underline underline-offset-4" href={`mailto:${property.publicEmail}`}>{property.publicEmail}</a></li>}
-          {property.publicPhone && <li>{t("contact.phone")}<a className="font-bold text-emerald-900 underline underline-offset-4" href={`tel:${property.publicPhone}`}>{property.publicPhone}</a></li>}
+          {property.publicEmail && <li>{t("contact.email")}<a className="text-link" href={`mailto:${property.publicEmail}`}>{property.publicEmail}</a></li>}
+          {property.publicPhone && <li>{t("contact.phone")}<a className="text-link" href={`tel:${property.publicPhone}`}>{property.publicPhone}</a></li>}
         </ul>
         : <p className="notice mt-4">{t("contact.none")}</p>}
     </section>
     <section className="mt-10">
-      <h2 className="font-display text-2xl font-semibold text-emerald-950">{t("contact.faq")}</h2>
+      <h2 className="font-display sub-title">{t("contact.faq")}</h2>
       {faq.length
-        ? <div className="mt-4 grid gap-3">{faq.map((item, index) => <details key={`${item.question}-${index}`} className="card p-5">
-          <summary className="cursor-pointer font-bold">{item.question}</summary>
-          <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-stone-600">{item.answer}</p>
+        ? <div className="mt-4 grid gap-3">{faq.map((item, index) => <details key={`${item.question}-${index}`} className="fold card px-5 py-2">
+          <summary>{item.question}</summary>
+          <p className="mt-1 pb-3 whitespace-pre-wrap text-sm leading-6 text-stone-600">{item.answer}</p>
         </details>)}</div>
         : <p className="notice mt-4">{t("contact.noFaq")}</p>}
     </section>

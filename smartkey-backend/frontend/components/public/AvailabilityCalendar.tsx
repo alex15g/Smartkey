@@ -59,17 +59,17 @@ export function AvailabilityCalendar({ slug, cabinId, timezone, checkIn, checkOu
     if (state === "inRange") return "bg-emerald-300 text-emerald-950";
     //a past day is only a faint outline, a free day is a filled green tile
     if (day < today) return "bg-transparent text-stone-400";
-    if (state === "blocked") return "bg-rose-100 text-rose-800 line-through";
+    if (state === "blocked") return "bg-[var(--danger-bg)] text-[var(--danger-fg)] line-through";
     return `bg-emerald-100 font-semibold text-emerald-950 ring-1 ring-inset ring-emerald-200 ${disabled ? "" : "hover:bg-emerald-200"}`;
   }
 
-  return <section className="card p-6"><h2 className="text-xl font-bold">{t("calendar.title")}</h2>
+  return <section className="card p-6"><h2 className="font-display sub-title">{t("calendar.title")}</h2>
     <p className="mt-2 text-sm text-stone-600">{t("calendar.help", { timezone })}</p>
     <div className="mt-4 flex items-center justify-between">
-      <button type="button" className="button button-secondary" aria-label={t("calendar.prev")} disabled={month <= currentMonth}
-        onClick={() => setMonth(shiftMonth(month, -1))}>←</button>
-      <h3 className="font-bold capitalize">{new Date(`${month}T12:00:00Z`).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" })}</h3>
-      <button type="button" className="button button-secondary" aria-label={t("calendar.next")} onClick={() => setMonth(nextMonth)}>→</button>
+      <button type="button" className="button button-secondary cal-nav" aria-label={t("calendar.prev")} disabled={month <= currentMonth}
+        onClick={() => setMonth(shiftMonth(month, -1))}><Chevron direction="left" /></button>
+      <h3 className="cal-month">{new Date(`${month}T12:00:00Z`).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" })}</h3>
+      <button type="button" className="button button-secondary cal-nav" aria-label={t("calendar.next")} onClick={() => setMonth(nextMonth)}><Chevron direction="right" /></button>
     </div>
     {error ? <p className="error mt-4" role="alert">{error}</p> : <div className="mt-4 grid grid-cols-[repeat(7,minmax(0,1fr))] gap-1 text-center text-sm">
       {t("calendar.weekdays").split(",").map((day) => <span key={day} className="min-w-0 truncate p-1 font-bold text-stone-600 sm:p-2">{day}</span>)}
@@ -80,19 +80,25 @@ export function AvailabilityCalendar({ slug, cabinId, timezone, checkIn, checkOu
         const disabled = !ready || day < today || (state === "blocked" && !selectingDeparture);
         return <button key={day} type="button" disabled={disabled} aria-pressed={state === "selected"}
           aria-label={`${Number(day.slice(8))} ${new Date(`${day}T12:00:00Z`).toLocaleDateString(locale, { month: "long", timeZone: "UTC" })}: ${t(`calendar.state.${state}` as MessageKey)}`}
-          className={`aspect-square min-w-0 rounded-lg p-0 ${dayClass(day, state, disabled)}`} onClick={() => select(day)}>{Number(day.slice(8))}</button>;
+          className={`cal-day aspect-square min-w-0 rounded-lg p-0 ${dayClass(day, state, disabled)}`} onClick={() => select(day)}>{Number(day.slice(8))}</button>;
       })}
     </div>}
     {!error && <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-600">
       <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-emerald-100 ring-1 ring-emerald-400" />{t("calendar.legend.free")}</li>
-      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-rose-100 ring-1 ring-rose-300" />{t("calendar.legend.busy")}</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-[var(--danger-bg)] ring-1 ring-red-700/40" />{t("calendar.legend.busy")}</li>
       <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-3 rounded bg-transparent ring-1 ring-stone-300" />{t("calendar.legend.past")}</li>
     </ul>}
     {message && <p className="error mt-3" role="alert">{message}</p>}
     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
       <span>{checkIn ? t("calendar.arrival", { date: checkIn }) : t("calendar.none")}{checkOut ? ` · ${t("calendar.departure", { date: checkOut })}` : ""}</span>
-      {checkIn && <button type="button" className="underline underline-offset-4" onClick={() => { setMessage(""); onSelect({ checkIn: "", checkOut: "" }); }}>{t("calendar.reset")}</button>}
+      {checkIn && <button type="button" className="text-link inline-flex min-h-11 items-center" onClick={() => { setMessage(""); onSelect({ checkIn: "", checkOut: "" }); }}>{t("calendar.reset")}</button>}
     </div>
     <p className="mt-3 text-xs text-stone-500">{t("calendar.note")}</p>
   </section>;
+}
+
+function Chevron({ direction }: { direction: "left" | "right" }) {
+  return <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d={direction === "left" ? "M12.5 4.5 7 10l5.5 5.5" : "M7.5 4.5 13 10l-5.5 5.5"} />
+  </svg>;
 }

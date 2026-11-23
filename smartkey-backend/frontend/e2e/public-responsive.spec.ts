@@ -30,13 +30,13 @@ for (const [width, height] of [[390, 844], [1280, 800]]) {
   });
 }
 
-test("the body uses the self-hosted Figtree font and headings use Fraunces", async ({ page }) => {
+test("the body uses the self-hosted DM Sans font and headings use Fraunces", async ({ page }) => {
   await page.goto("/p/pensiunea-codru");
   const fonts = await page.evaluate(() => ({
     body: getComputedStyle(document.body).fontFamily,
     heading: getComputedStyle(document.querySelector("h1")!).fontFamily,
   }));
-  expect(fonts.body).toMatch(/Figtree/i);
+  expect(fonts.body).toMatch(/DM Sans/i);
   expect(fonts.heading).toMatch(/Fraunces/i);
 });
 
