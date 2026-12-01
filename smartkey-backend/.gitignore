@@ -51,9 +51,11 @@ Thumbs.db
 #local ai instructions and handoff files
 AGENTS.md
 /CODEX_HANDOFF_SMARTKEY.md
-/PASUL5_README.md
 
-#internal development notes
+#internal development notes and requirement sources
+/docs/SMARTKEY_MASTER_PLAN.md
+/docs/*.docx
+/docs/development/DEVELOPMENT_RULES.md
 /docs/development/AI_CONTEXT.md
 /docs/development/SESSION_HANDOFF.md
 /docs/development/CURRENT_STATE.md
