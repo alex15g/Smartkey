@@ -1,0 +1,9 @@
+.pio/
+.vscode/
+sdkconfig.esp32dev
+sdkconfig.esp32dev.old
+sdkconfig
+sdkconfig.old
+build/
+managed_components/
+dependencies.lock

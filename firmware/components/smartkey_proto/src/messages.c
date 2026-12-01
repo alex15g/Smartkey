@@ -1,0 +1,123 @@
+#include "messages.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "iso8601.h"
+#include "secure_wipe.h"
+
+//every text put in a message comes from a fixed alphabet, so nothing needs json escaping
+static bool is_safe(const char *text) {
+    if (text == NULL || text[0] == '\0') {
+        return false;
+    }
+    for (; *text != '\0'; text++) {
+        unsigned char c = (unsigned char)*text;
+        if (c < 0x20 || c > 0x7E || c == '"' || c == '\\') {
+            return false;
+        }
+    }
+    return true;
+}
+
+static size_t finish(char *out, size_t size, int written) {
+    if (written <= 0 || (size_t)written >= size) {
+        secure_wipe(out, size);
+        return 0;
+    }
+    return (size_t)written;
+}
+
+size_t message_build_scan(char *out, size_t size, const char *message_id, int32_t slot, const char *code,
+                          int64_t scanned_at_s) {
+    char at[ISO8601_LEN + 1];
+    if (!is_safe(message_id) || !is_safe(code) || slot < 1 || !iso8601_format_utc(scanned_at_s, at, sizeof(at))) {
+        return 0;
+    }
+    return finish(out, size, snprintf(out, size,
+        "{\"messageId\":\"%s\",\"slot\":%ld,\"code\":\"%s\",\"scannedAt\":\"%s\"}",
+        message_id, (long)slot, code, at));
+}
+
+//writes ,"at":"..." or nothing when the clock is not known yet
+static bool time_field(char *out, size_t size, bool has_time, int64_t at_s) {
+    out[0] = '\0';
+    if (!has_time) {
+        return true;
+    }
+    char at[ISO8601_LEN + 1];
+    return iso8601_format_utc(at_s, at, sizeof(at)) && snprintf(out, size, ",\"at\":\"%s\"", at) < (int)size;
+}
+
+size_t message_build_ack(char *out, size_t size, const char *message_id, const char *command_id,
+                         const char *reason, bool has_time, int64_t at_s) {
+    char at[ISO8601_LEN + 16];
+    if (!is_safe(message_id) || !is_safe(command_id) || (reason != NULL && !is_safe(reason)) ||
+        !time_field(at, sizeof(at), has_time, at_s)) {
+        return 0;
+    }
+    const char *quote = reason == NULL ? "" : "\"";
+    return finish(out, size, snprintf(out, size,
+        "{\"messageId\":\"%s\",\"commandId\":\"%s\",\"status\":\"%s\",\"reason\":%s%s%s%s}",
+        message_id, command_id, reason == NULL ? "OK" : "REJECTED",
+        quote, reason == NULL ? "null" : reason, quote, at));
+}
+
+static const char *event_name(device_event_type_t type) {
+    switch (type) {
+    case DEVICE_EVENT_DOOR_OPENED:
+        return "DOOR_OPENED";
+    case DEVICE_EVENT_DOOR_CLOSED:
+        return "DOOR_CLOSED";
+    case DEVICE_EVENT_KEY_REMOVED:
+        return "KEY_REMOVED";
+    case DEVICE_EVENT_KEY_RETURNED:
+        return "KEY_RETURNED";
+    case DEVICE_EVENT_MODE_ONLINE:
+    case DEVICE_EVENT_MODE_DEGRADED:
+        return "MODE_CHANGED";
+    }
+    return NULL;
+}
+
+size_t message_build_event(char *out, size_t size, const device_event_t *event, int64_t occurred_at_s) {
+    char at[ISO8601_LEN + 1];
+    const char *name = event_name(event->type);
+    if (name == NULL || !is_safe(event->message_id) || !iso8601_format_utc(occurred_at_s, at, sizeof(at))) {
+        return 0;
+    }
+    //the mode belongs to the whole box, so it has no slot
+    if (event->type == DEVICE_EVENT_MODE_ONLINE || event->type == DEVICE_EVENT_MODE_DEGRADED) {
+        return finish(out, size, snprintf(out, size,
+            "{\"messageId\":\"%s\",\"type\":\"%s\",\"occurredAt\":\"%s\",\"detail\":\"%s\"}",
+            event->message_id, name, at, event->type == DEVICE_EVENT_MODE_ONLINE ? "ONLINE" : "DEGRADED"));
+    }
+    if (event->slot < 1) {
+        return 0;
+    }
+    return finish(out, size, snprintf(out, size,
+        "{\"messageId\":\"%s\",\"type\":\"%s\",\"slot\":%ld,\"occurredAt\":\"%s\",\"detail\":null}",
+        event->message_id, name, (long)event->slot, at));
+}
+
+static const char *json_bool(bool value) {
+    return value ? "true" : "false";
+}
+
+size_t message_build_status(char *out, size_t size, const char *firmware, const status_message_t *status) {
+    char at[ISO8601_LEN + 16];
+    char slots[96] = "";
+    if (!is_safe(firmware) || !time_field(at, sizeof(at), status->has_time, status->at_s)) {
+        return 0;
+    }
+    if (status->has_snapshot) {
+        //the backend ignores a snapshot without a time
+        if (!status->has_time || status->slot < 1) {
+            return 0;
+        }
+        snprintf(slots, sizeof(slots), ",\"slots\":[{\"slot\":%ld,\"doorOpen\":%s,\"keyPresent\":%s}]",
+                 (long)status->slot, json_bool(status->door_open), json_bool(status->key_present));
+    }
+    return finish(out, size, snprintf(out, size, "{\"online\":true,\"firmware\":\"%s\",\"mode\":\"%s\"%s%s}",
+        firmware, status->online_mode ? "ONLINE" : "DEGRADED", at, slots));
+}

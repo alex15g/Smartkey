@@ -1,0 +1,7 @@
+idf_component_register(
+    SRCS "src/config_store.c" "src/guard_store.c" "src/serial_console.c"
+    INCLUDE_DIRS "include"
+    REQUIRES smartkey_core
+    PRIV_REQUIRES nvs_flash esp_driver_uart
+)
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)

@@ -1,0 +1,330 @@
+#include <stdlib.h>
+
+#include "esp_log.h"
+#include "esp_task_wdt.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+
+#include "app_config.h"
+#include "board_pins.h"
+#include "box_fsm.h"
+#include "buzzer.h"
+#include "clock_sync.h"
+#include "command_handler.h"
+#include "config_store.h"
+#include "digital_input.h"
+#include "display.h"
+#include "guard_store.h"
+#include "keypad.h"
+#include "lock.h"
+#include "net_service.h"
+#include "secure_wipe.h"
+#include "serial_console.h"
+
+static const char *TAG = "app";
+
+typedef enum {
+    APP_MSG_EVENT,
+    APP_MSG_COMMAND
+} app_msg_kind_t;
+
+typedef struct {
+    app_msg_kind_t kind;
+    union {
+        box_event_t event;
+        device_command_t command;
+    };
+} app_msg_t;
+
+static QueueHandle_t app_queue;
+//used only in the app task after the start
+static box_fsm_t fsm;
+static digital_input_t door;
+static digital_input_t key;
+static command_handler_t commands;
+
+static uint32_t now_ms(void) {
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+static bool post(box_event_type_t type, char key_char) {
+    const app_msg_t msg = {.kind = APP_MSG_EVENT, .event = {.type = type, .key = key_char}};
+    if (xQueueSend(app_queue, &msg, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "event queue full, event dropped");
+        return false;
+    }
+    return true;
+}
+
+//called from the network tasks, the fsm itself stays in the app task
+static bool post_command(const device_command_t *command) {
+    const app_msg_t msg = {.kind = APP_MSG_COMMAND, .command = *command};
+    return xQueueSend(app_queue, &msg, 0) == pdTRUE;
+}
+
+static bool post_mode(bool online) {
+    return post(online ? BOX_EV_LINK_UP : BOX_EV_LINK_DOWN, 0);
+}
+
+static void report_physical_event(box_event_type_t type) {
+    switch (type) {
+    case BOX_EV_DOOR_OPENED:
+        ESP_LOGI(TAG, "event DOOR_OPENED");
+        net_service_report(DEVICE_EVENT_DOOR_OPENED);
+        break;
+    case BOX_EV_DOOR_CLOSED:
+        ESP_LOGI(TAG, "event DOOR_CLOSED");
+        net_service_report(DEVICE_EVENT_DOOR_CLOSED);
+        break;
+    case BOX_EV_KEY_REMOVED:
+        ESP_LOGI(TAG, "event KEY_REMOVED");
+        net_service_report(DEVICE_EVENT_KEY_REMOVED);
+        break;
+    case BOX_EV_KEY_RETURNED:
+        ESP_LOGI(TAG, "event KEY_RETURNED");
+        net_service_report(DEVICE_EVENT_KEY_RETURNED);
+        break;
+    default:
+        break;
+    }
+}
+
+//sends the view only when something visible changed
+static void refresh_display(void) {
+    static screen_view_t shown;
+    static bool first = true;
+    const screen_view_t view = {
+        .screen = box_fsm_screen(&fsm),
+        .code_len = box_fsm_code_len(&fsm),
+        .mode = box_fsm_mode(&fsm),
+        .wifi_up = net_service_wifi_up(),
+        .mqtt_up = net_service_mqtt_up(),
+    };
+    if (first || !screen_view_equal(&view, &shown)) {
+        first = false;
+        shown = view;
+        display_show(&view);
+    }
+}
+
+static void validate_code(void) {
+    char code[BOX_CODE_LEN + 1];
+    size_t len = box_fsm_take_code(&fsm, code, sizeof(code));
+    //the code itself is never logged
+    ESP_LOGI(TAG, "code submitted, %u digits", (unsigned)len);
+    if (box_fsm_mode(&fsm) == BOX_MODE_DEGRADED) {
+        //the offline list arrives with SYNC_CODES in the degraded mode stage, until then it is empty
+        post(BOX_EV_DENIED, 0);
+    } else if (!net_service_send_scan(code)) {
+        //the fsm shows no response after its timeout
+        ESP_LOGW(TAG, "scan not queued");
+    }
+    secure_wipe(code, sizeof(code));
+}
+
+//returns true when the lock pulse started
+static bool run_actions(const box_actions_t *a) {
+    bool pulsed = false;
+    if (a->pulse_lock) {
+        esp_err_t err = lock_pulse(LOCK_PULSE_MS);
+        pulsed = err == ESP_OK;
+        if (!pulsed) {
+            ESP_LOGE(TAG, "lock pulse refused: %s", esp_err_to_name(err));
+        }
+    }
+    if (a->submit_code) {
+        validate_code();
+    }
+    if (a->submit_card) {
+        ESP_LOGI(TAG, "card submitted");
+    }
+    if (a->unlock_rejected) {
+        ESP_LOGW(TAG, "unlock rejected, box busy");
+    }
+    if (a->beep_error) {
+        buzzer_beep(BEEP_ERROR_MS);
+    } else if (a->beep_ok) {
+        buzzer_beep(BEEP_OK_MS);
+    }
+    if (a->screen_changed) {
+        ESP_LOGI(TAG, "screen %s (%u/%d)", box_screen_name(a->screen),
+                 (unsigned)box_fsm_code_len(&fsm), BOX_CODE_LEN);
+    }
+    return pulsed;
+}
+
+static bool handle(box_event_t ev) {
+    box_state_t before = box_fsm_state(&fsm);
+    box_actions_t actions = box_fsm_handle(&fsm, ev, now_ms());
+    box_state_t after = box_fsm_state(&fsm);
+    if (after != before) {
+        ESP_LOGI(TAG, "state %s -> %s", box_state_name(before), box_state_name(after));
+    }
+    return run_actions(&actions);
+}
+
+static bool unlock(void) {
+    return handle((box_event_t){.type = BOX_EV_GRANTED});
+}
+
+static void deny(bool locked_out) {
+    handle((box_event_t){.type = locked_out ? BOX_EV_LOCKED_OUT : BOX_EV_DENIED});
+}
+
+static int64_t now_s(void) {
+    return clock_now_ms() / 1000;
+}
+
+static bool save_guard(const cmd_guard_t *guard) {
+    esp_err_t err = guard_store_save(guard);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "command history not saved: %s", esp_err_to_name(err));
+    }
+    return err == ESP_OK;
+}
+
+static void run_command(const device_command_t *command) {
+    static const char *names[] = {"UNLOCK", "DENY", "unsupported", "invalid"};
+    const char *reason = cmd_reason_text(command_handler_run(&commands, command));
+    ESP_LOGI(TAG, "%s command: %s", names[command->type], reason == NULL ? "ok" : reason);
+    if (!net_service_send_ack(command->command_id, reason)) {
+        ESP_LOGW(TAG, "ack not queued, the backend will ask again");
+    }
+}
+
+static void app_task(void *arg) {
+    (void)arg;
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
+    app_msg_t msg;
+    for (;;) {
+        if (xQueueReceive(app_queue, &msg, pdMS_TO_TICKS(APP_TICK_MS)) == pdTRUE) {
+            if (msg.kind == APP_MSG_COMMAND) {
+                run_command(&msg.command);
+            } else {
+                report_physical_event(msg.event.type);
+                handle(msg.event);
+            }
+        }
+        handle((box_event_t){.type = BOX_EV_TICK});
+        refresh_display();
+        esp_task_wdt_reset();
+    }
+}
+
+static void input_task(void *arg) {
+    (void)arg;
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
+    for (;;) {
+        uint32_t now = now_ms();
+        char pressed = keypad_poll(now);
+        if (pressed != 0) {
+            post(BOX_EV_KEY, pressed);
+        }
+        //door switch closed means door closed, key switch pressed means key present
+        if (digital_input_poll(&door, now)) {
+            post(digital_input_active(&door) ? BOX_EV_DOOR_CLOSED : BOX_EV_DOOR_OPENED, 0);
+        }
+        if (digital_input_poll(&key, now)) {
+            post(digital_input_active(&key) ? BOX_EV_KEY_RETURNED : BOX_EV_KEY_REMOVED, 0);
+        }
+        esp_task_wdt_reset();
+        vTaskDelay(pdMS_TO_TICKS(INPUT_POLL_MS));
+    }
+}
+
+static void start_commands(int32_t own_slot) {
+    const command_port_t port = {
+        .clock_synced = clock_synced,
+        .now_s = now_s,
+        .save = save_guard,
+        .lock_ready = lock_is_ready,
+        .unlock = unlock,
+        .deny = deny,
+    };
+    //static, the main task stack is small
+    static cmd_guard_t saved;
+    guard_store_load(&saved);
+    command_handler_init(&commands, &port, own_slot, &saved);
+}
+
+static void start_network(const device_config_t *device) {
+    if (!device_config_complete(device)) {
+        ESP_LOGW(TAG, "configuration incomplete, network off, type help in the serial console");
+        return;
+    }
+    const net_service_config_t cfg = {
+        .device = device,
+        .firmware = FIRMWARE_VERSION,
+        .door_open = !digital_input_active(&door),
+        .key_present = digital_input_active(&key),
+        .on_command = post_command,
+        .on_mode = post_mode,
+    };
+    esp_err_t err = net_service_start(&cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "network not started: %s", esp_err_to_name(err));
+    }
+}
+
+//everything here may fail, the box then works as a locked and degraded one
+static void start_services(void) {
+    const display_config_t display_cfg = {.sda = PIN_OLED_SDA, .scl = PIN_OLED_SCL};
+    if (display_start(&display_cfg) != ESP_OK) {
+        ESP_LOGW(TAG, "display task not started");
+    }
+
+    //static, the main task stack is small
+    static device_config_t device;
+    device_config_init(&device);
+    esp_err_t err = config_store_init();
+    if (err == ESP_OK) {
+        err = config_store_load(&device);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "configuration not read: %s", esp_err_to_name(err));
+    }
+    start_commands(device.slot);
+    if (serial_console_start(&device) != ESP_OK) {
+        ESP_LOGW(TAG, "serial console not started");
+    }
+    start_network(&device);
+    secure_wipe(&device, sizeof(device));
+}
+
+void app_main(void) {
+    //the relay goes first so the lock is off before anything else can fail
+    const lock_config_t lock_cfg = {
+        .pin = PIN_RELAY,
+        .active_low = RELAY_ACTIVE_LOW,
+        .max_pulse_ms = LOCK_MAX_PULSE_MS,
+        .cooldown_ms = LOCK_COOLDOWN_MS,
+    };
+    ESP_ERROR_CHECK(lock_init(&lock_cfg));
+    ESP_ERROR_CHECK(buzzer_init(PIN_BUZZER));
+
+    const keypad_pins_t keypad_pins = {
+        .rows = {PIN_KEYPAD_ROW_1, PIN_KEYPAD_ROW_2, PIN_KEYPAD_ROW_3, PIN_KEYPAD_ROW_4},
+        .cols = {PIN_KEYPAD_COL_1, PIN_KEYPAD_COL_2, PIN_KEYPAD_COL_3},
+    };
+    ESP_ERROR_CHECK(keypad_init(&keypad_pins));
+    ESP_ERROR_CHECK(digital_input_init(&door, PIN_DOOR, SENSOR_DEBOUNCE_MS, now_ms()));
+    ESP_ERROR_CHECK(digital_input_init(&key, PIN_KEY, SENSOR_DEBOUNCE_MS, now_ms()));
+    ESP_LOGI(TAG, "door %s, key %s", digital_input_active(&door) ? "closed" : "open",
+             digital_input_active(&key) ? "present" : "absent");
+
+    box_fsm_config_t cfg = box_fsm_default_config();
+    cfg.pulse_ms = LOCK_PULSE_MS;
+    box_fsm_init(&fsm, &cfg, now_ms());
+
+    app_queue = xQueueCreate(APP_QUEUE_LEN, sizeof(app_msg_t));
+    if (app_queue == NULL) {
+        ESP_LOGE(TAG, "no memory for the event queue");
+        abort();
+    }
+    start_services();
+    xTaskCreate(input_task, "input", INPUT_TASK_STACK, NULL, 6, NULL);
+    xTaskCreate(app_task, "app", APP_TASK_STACK, NULL, 5, NULL);
+    ESP_LOGI(TAG, "smartkey firmware %s started, state LOCKED, mode DEGRADED", FIRMWARE_VERSION);
+}
