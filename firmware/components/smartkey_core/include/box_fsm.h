@@ -59,6 +59,7 @@ typedef enum {
     BOX_SCREEN_NO_RESPONSE,
     BOX_SCREEN_LOCKED_OUT,
     BOX_SCREEN_CARD_OFFLINE,
+    BOX_SCREEN_CARD_DENIED,
     BOX_SCREEN_ERROR
 } box_screen_t;
 
@@ -94,6 +95,8 @@ typedef struct {
     size_t code_len;
     uint32_t entered_at;
     uint8_t denials;
+    //what the backend is checking now
+    bool card_pending;
 } box_fsm_t;
 
 box_fsm_config_t box_fsm_default_config(void);
@@ -102,6 +105,9 @@ box_fsm_config_t box_fsm_default_config(void);
 void box_fsm_init(box_fsm_t *fsm, const box_fsm_config_t *cfg, uint32_t now_ms);
 
 box_actions_t box_fsm_handle(box_fsm_t *fsm, box_event_t event, uint32_t now_ms);
+
+//a card tapped in any other state is ignored
+bool box_fsm_accepts_card(const box_fsm_t *fsm);
 
 //copies the submitted code out and wipes it from the fsm, returns its length
 size_t box_fsm_take_code(box_fsm_t *fsm, char *out, size_t out_size);

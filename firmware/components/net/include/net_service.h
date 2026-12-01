@@ -25,6 +25,7 @@ esp_err_t net_service_start(const net_service_config_t *cfg);
 //the calls below only queue work and never wait for the network
 //a scan is dropped when it cannot be sent soon, a late unlock would surprise the guest
 bool net_service_send_scan(const char *code);
+bool net_service_send_card_scan(const char *uid_hex);
 //reason null means ok
 bool net_service_send_ack(const char *command_id, const char *reason);
 bool net_service_report(device_event_type_t type);

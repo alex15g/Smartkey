@@ -206,6 +206,82 @@ static void test_card_is_submitted_online(void) {
     TEST_ASSERT_EQUAL(BOX_VALIDATING, box_fsm_state(&fsm));
 }
 
+static void test_card_offline_gives_a_beep(void) {
+    send(BOX_EV_LINK_DOWN);
+    TEST_ASSERT_TRUE(send(BOX_EV_CARD).beep_error);
+    box_actions_t a = wait_ms(cfg.message_ms);
+    TEST_ASSERT_EQUAL(BOX_SCREEN_IDLE, a.screen);
+}
+
+static void test_card_grant_opens_like_a_code(void) {
+    send(BOX_EV_CARD);
+    box_actions_t a = send(BOX_EV_GRANTED);
+    TEST_ASSERT_TRUE(a.pulse_lock);
+    TEST_ASSERT_EQUAL(BOX_UNLOCKING, box_fsm_state(&fsm));
+}
+
+static void test_card_without_answer_returns_to_locked(void) {
+    send(BOX_EV_CARD);
+    box_actions_t a = wait_ms(cfg.validate_timeout_ms);
+    TEST_ASSERT_EQUAL(BOX_LOCKED, box_fsm_state(&fsm));
+    TEST_ASSERT_EQUAL(BOX_SCREEN_NO_RESPONSE, a.screen);
+}
+
+static void test_denied_cards_never_lock_out(void) {
+    for (int i = 0; i < 3 * cfg.max_denials; i++) {
+        send(BOX_EV_CARD);
+        box_actions_t a = send(BOX_EV_DENIED);
+        TEST_ASSERT_TRUE(a.beep_error);
+        TEST_ASSERT_EQUAL(BOX_SCREEN_CARD_DENIED, a.screen);
+        TEST_ASSERT_EQUAL(BOX_LOCKED, box_fsm_state(&fsm));
+    }
+    TEST_ASSERT_EQUAL(0, fsm.denials);
+}
+
+static void test_codes_still_lock_out_after_a_card(void) {
+    send(BOX_EV_CARD);
+    send(BOX_EV_DENIED);
+    for (int i = 0; i < cfg.max_denials; i++) {
+        type_and_submit("000000");
+        send(BOX_EV_DENIED);
+    }
+    TEST_ASSERT_EQUAL(BOX_LOCKOUT, box_fsm_state(&fsm));
+}
+
+static void test_backend_lockout_for_a_card_is_kept(void) {
+    send(BOX_EV_CARD);
+    send(BOX_EV_LOCKED_OUT);
+    TEST_ASSERT_EQUAL(BOX_LOCKOUT, box_fsm_state(&fsm));
+}
+
+static void test_card_wipes_a_half_typed_code(void) {
+    press('1');
+    press('2');
+    TEST_ASSERT_TRUE(send(BOX_EV_CARD).submit_card);
+    TEST_ASSERT_EQUAL_UINT(0, box_fsm_code_len(&fsm));
+}
+
+static void test_card_is_ignored_while_busy(void) {
+    TEST_ASSERT_TRUE(box_fsm_accepts_card(&fsm));
+    press('1');
+    TEST_ASSERT_TRUE(box_fsm_accepts_card(&fsm));
+    press('*');
+    type_and_submit("123456");
+    TEST_ASSERT_FALSE(box_fsm_accepts_card(&fsm));
+    TEST_ASSERT_FALSE(send(BOX_EV_CARD).submit_card);
+    send(BOX_EV_GRANTED);
+    TEST_ASSERT_FALSE(box_fsm_accepts_card(&fsm));
+    TEST_ASSERT_FALSE(send(BOX_EV_CARD).submit_card);
+}
+
+static void test_card_is_ignored_in_lockout(void) {
+    type_and_submit("000000");
+    send(BOX_EV_LOCKED_OUT);
+    TEST_ASSERT_FALSE(box_fsm_accepts_card(&fsm));
+    TEST_ASSERT_FALSE(send(BOX_EV_CARD).submit_card);
+    TEST_ASSERT_EQUAL(BOX_LOCKOUT, box_fsm_state(&fsm));
+}
+
 static void test_message_returns_to_idle(void) {
     type_and_submit("12");
     box_actions_t a = wait_ms(cfg.message_ms);
@@ -244,6 +320,15 @@ int main(void) {
     RUN_TEST(test_fault_blocks_unlock_until_cleared);
     RUN_TEST(test_card_is_refused_offline);
     RUN_TEST(test_card_is_submitted_online);
+    RUN_TEST(test_card_offline_gives_a_beep);
+    RUN_TEST(test_card_grant_opens_like_a_code);
+    RUN_TEST(test_card_without_answer_returns_to_locked);
+    RUN_TEST(test_denied_cards_never_lock_out);
+    RUN_TEST(test_codes_still_lock_out_after_a_card);
+    RUN_TEST(test_backend_lockout_for_a_card_is_kept);
+    RUN_TEST(test_card_wipes_a_half_typed_code);
+    RUN_TEST(test_card_is_ignored_while_busy);
+    RUN_TEST(test_card_is_ignored_in_lockout);
     RUN_TEST(test_message_returns_to_idle);
     RUN_TEST(test_timeouts_survive_counter_wrap);
     return UNITY_END();

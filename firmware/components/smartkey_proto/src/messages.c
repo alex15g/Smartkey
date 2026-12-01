@@ -1,10 +1,14 @@
 #include "messages.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "iso8601.h"
 #include "secure_wipe.h"
+
+#define CARD_UID_HEX_MIN 8
+#define CARD_UID_HEX_MAX 20
 
 //every text put in a message comes from a fixed alphabet, so nothing needs json escaping
 static bool is_safe(const char *text) {
@@ -37,6 +41,31 @@ size_t message_build_scan(char *out, size_t size, const char *message_id, int32_
     return finish(out, size, snprintf(out, size,
         "{\"messageId\":\"%s\",\"slot\":%ld,\"code\":\"%s\",\"scannedAt\":\"%s\"}",
         message_id, (long)slot, code, at));
+}
+
+static bool is_card_uid(const char *uid) {
+    size_t len = uid == NULL ? 0 : strlen(uid);
+    if (len < CARD_UID_HEX_MIN || len > CARD_UID_HEX_MAX || len % 2 != 0) {
+        return false;
+    }
+    for (size_t i = 0; i < len; i++) {
+        if (!isxdigit((unsigned char)uid[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+size_t message_build_card_scan(char *out, size_t size, const char *message_id, int32_t slot, const char *uid,
+                               int64_t scanned_at_s) {
+    char at[ISO8601_LEN + 1];
+    if (!is_safe(message_id) || !is_card_uid(uid) || slot < 1 ||
+        !iso8601_format_utc(scanned_at_s, at, sizeof(at))) {
+        return 0;
+    }
+    return finish(out, size, snprintf(out, size,
+        "{\"messageId\":\"%s\",\"type\":\"RFID\",\"slot\":%ld,\"uid\":\"%s\",\"scannedAt\":\"%s\"}",
+        message_id, (long)slot, uid, at));
 }
 
 //writes ,"at":"..." or nothing when the clock is not known yet

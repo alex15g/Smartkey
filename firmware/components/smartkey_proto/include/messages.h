@@ -44,6 +44,10 @@ typedef struct {
 size_t message_build_scan(char *out, size_t size, const char *message_id, int32_t slot, const char *code,
                           int64_t scanned_at_s);
 
+//uid in hex, 4 to 10 bytes, the backend decides about the card
+size_t message_build_card_scan(char *out, size_t size, const char *message_id, int32_t slot, const char *uid,
+                               int64_t scanned_at_s);
+
 //reason null means ok, a box without a clock leaves the time out
 size_t message_build_ack(char *out, size_t size, const char *message_id, const char *command_id,
                          const char *reason, bool has_time, int64_t at_s);

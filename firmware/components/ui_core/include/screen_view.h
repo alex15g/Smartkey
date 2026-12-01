@@ -10,6 +10,7 @@
 #define SCREEN_STATUS_MAX 21
 #define SCREEN_TITLE_MAX 10
 #define SCREEN_HINT_MAX 21
+#define SCREEN_NOTE_MAX 21
 
 //everything the display needs, only the number of typed digits and never the digits
 typedef struct {
@@ -18,12 +19,15 @@ typedef struct {
     box_mode_t mode;
     bool wifi_up;
     bool mqtt_up;
+    bool rfid_missing;
 } screen_view_t;
 
 typedef struct {
     char status[SCREEN_STATUS_MAX + 1];
     char title[SCREEN_TITLE_MAX + 1];
     char hint[SCREEN_HINT_MAX + 1];
+    //small line between the title and the hint, usually empty
+    char note[SCREEN_NOTE_MAX + 1];
 } screen_text_t;
 
 void screen_view_text(const screen_view_t *view, screen_text_t *out);

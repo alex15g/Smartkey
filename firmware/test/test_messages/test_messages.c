@@ -78,6 +78,34 @@ static void test_scan_that_does_not_fit_leaves_no_code(void) {
     }
 }
 
+static void test_card_scan(void) {
+    expect(message_build_card_scan(out, sizeof(out), ID, 1, "01020304", AT),
+           "{\"messageId\":\"" ID "\",\"type\":\"RFID\",\"slot\":1,\"uid\":\"01020304\","
+           "\"scannedAt\":\"2026-11-12T10:00:00Z\"}");
+}
+
+static void test_card_scan_sizes(void) {
+    TEST_ASSERT_TRUE(message_build_card_scan(out, sizeof(out), ID, 1, "01020304050607", AT) > 0);
+    TEST_ASSERT_TRUE(message_build_card_scan(out, sizeof(out), ID, INT32_MAX, "0102030405060708090A", AT) > 0);
+}
+
+static void test_card_scan_refuses_bad_input(void) {
+    static const char *bad[] = {"", "010203", "010203040", "0102030G", "01:02:03:04", "0102030405060708090A0B"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        TEST_ASSERT_EQUAL_UINT(0, message_build_card_scan(out, sizeof(out), ID, 1, bad[i], AT));
+    }
+    TEST_ASSERT_EQUAL_UINT(0, message_build_card_scan(out, sizeof(out), ID, 1, NULL, AT));
+    TEST_ASSERT_EQUAL_UINT(0, message_build_card_scan(out, sizeof(out), ID, 0, "01020304", AT));
+    TEST_ASSERT_EQUAL_UINT(0, message_build_card_scan(out, sizeof(out), ID, 1, "01020304", -1));
+}
+
+static void test_card_scan_that_does_not_fit_leaves_no_uid(void) {
+    TEST_ASSERT_EQUAL_UINT(0, message_build_card_scan(out, 100, ID, 1, "01020304", AT));
+    for (size_t i = 0; i < 100; i++) {
+        TEST_ASSERT_EQUAL_INT8(0, out[i]);
+    }
+}
+
 static void test_ack_ok(void) {
     expect(message_build_ack(out, sizeof(out), ID, CMD, NULL, true, AT),
            "{\"messageId\":\"" ID "\",\"commandId\":\"" CMD
@@ -187,6 +215,10 @@ int main(void) {
     RUN_TEST(test_scan);
     RUN_TEST(test_scan_refuses_bad_input);
     RUN_TEST(test_scan_that_does_not_fit_leaves_no_code);
+    RUN_TEST(test_card_scan);
+    RUN_TEST(test_card_scan_sizes);
+    RUN_TEST(test_card_scan_refuses_bad_input);
+    RUN_TEST(test_card_scan_that_does_not_fit_leaves_no_uid);
     RUN_TEST(test_ack_ok);
     RUN_TEST(test_ack_rejected);
     RUN_TEST(test_ack_without_clock_has_no_time);

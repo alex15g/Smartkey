@@ -354,15 +354,27 @@ static bool enqueue_outgoing(channel_t channel, char *payload, size_t len) {
     return true;
 }
 
-bool net_service_send_scan(const char *code) {
+//both kinds of scan have the same builder signature
+typedef size_t (*scan_builder_t)(char *out, size_t size, const char *message_id, int32_t slot, const char *secret,
+                                 int64_t scanned_at_s);
+
+static bool send_scan(scan_builder_t build, const char *secret) {
     char *payload = queue == NULL || !clock_synced() ? NULL : malloc(MESSAGE_MAX);
     if (payload == NULL) {
         return false;
     }
     char id[UUID_LEN + 1];
     new_message_id(id);
-    size_t len = message_build_scan(payload, MESSAGE_MAX, id, device.slot, code, clock_now_ms() / 1000);
+    size_t len = build(payload, MESSAGE_MAX, id, device.slot, secret, clock_now_ms() / 1000);
     return enqueue_outgoing(CHANNEL_SCAN, payload, len);
+}
+
+bool net_service_send_scan(const char *code) {
+    return send_scan(message_build_scan, code);
+}
+
+bool net_service_send_card_scan(const char *uid_hex) {
+    return send_scan(message_build_card_scan, uid_hex);
 }
 
 bool net_service_send_ack(const char *command_id, const char *reason) {

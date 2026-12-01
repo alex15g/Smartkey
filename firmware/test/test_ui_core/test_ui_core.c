@@ -124,6 +124,43 @@ static void test_equal_compares_every_field(void) {
     TEST_ASSERT_FALSE(screen_view_equal(&view, &other));
 }
 
+static void test_missing_reader_is_shown_only_when_idle(void) {
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("", text.note);
+    view.rfid_missing = true;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("CITITOR CARD ABSENT", text.note);
+    TEST_ASSERT_TRUE(canvas_text_width(text.note, 1) <= CANVAS_WIDTH);
+    for (const char *c = text.note; *c != '\0'; c++) {
+        TEST_ASSERT_NOT_NULL(font5x7_glyph(*c));
+    }
+    //the keypad hint stays
+    TEST_ASSERT_EQUAL_STRING("INTRODU CODUL", text.hint);
+    view.screen = BOX_SCREEN_INPUT;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("", text.note);
+}
+
+static void test_missing_reader_redraws(void) {
+    screen_view_t other = view;
+    other.rfid_missing = true;
+    TEST_ASSERT_FALSE(screen_view_equal(&view, &other));
+    canvas_t without;
+    canvas_t with;
+    screen_view_render(&view, &without);
+    screen_view_render(&other, &with);
+    TEST_ASSERT_TRUE(memcmp(without.data, with.data, CANVAS_SIZE) != 0);
+}
+
+static void test_card_screens(void) {
+    view.screen = BOX_SCREEN_CARD_OFFLINE;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("FOLOSESTE UN COD", text.hint);
+    view.screen = BOX_SCREEN_CARD_DENIED;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("CARD NEACCEPTAT", text.hint);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_pixels_use_the_page_layout);
@@ -136,5 +173,8 @@ int main(void) {
     RUN_TEST(test_unknown_screen_shows_the_error);
     RUN_TEST(test_render_draws_the_bar_and_the_title);
     RUN_TEST(test_equal_compares_every_field);
+    RUN_TEST(test_missing_reader_is_shown_only_when_idle);
+    RUN_TEST(test_missing_reader_redraws);
+    RUN_TEST(test_card_screens);
     return UNITY_END();
 }

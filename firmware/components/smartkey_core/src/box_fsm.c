@@ -74,6 +74,7 @@ static void submit_card(box_fsm_t *fsm, box_actions_t *out, uint32_t now_ms) {
         return;
     }
     out->submit_card = true;
+    fsm->card_pending = true;
     enter(fsm, out, BOX_VALIDATING, BOX_SCREEN_WAIT, now_ms);
 }
 
@@ -83,13 +84,14 @@ static void on_denied(box_fsm_t *fsm, box_actions_t *out, bool locked_out, uint3
     }
     wipe_code(fsm);
     out->beep_error = true;
-    if (fsm->denials < UINT8_MAX) {
+    //a refused card must never lock out the guests, so it is not counted
+    if (!fsm->card_pending && fsm->denials < UINT8_MAX) {
         fsm->denials++;
     }
     if (locked_out || fsm->denials >= fsm->cfg.max_denials) {
         enter(fsm, out, BOX_LOCKOUT, BOX_SCREEN_LOCKED_OUT, now_ms);
     } else {
-        enter(fsm, out, BOX_LOCKED, BOX_SCREEN_DENIED, now_ms);
+        enter(fsm, out, BOX_LOCKED, fsm->card_pending ? BOX_SCREEN_CARD_DENIED : BOX_SCREEN_DENIED, now_ms);
     }
 }
 
@@ -136,6 +138,7 @@ static void on_input(box_fsm_t *fsm, box_event_t ev, box_actions_t *out, uint32_
         } else if (ev.key == '#') {
             if (fsm->code_len == BOX_CODE_LEN) {
                 out->submit_code = true;
+                fsm->card_pending = false;
                 enter(fsm, out, BOX_VALIDATING, BOX_SCREEN_WAIT, now_ms);
             } else {
                 wipe_code(fsm);
@@ -288,6 +291,10 @@ box_actions_t box_fsm_handle(box_fsm_t *fsm, box_event_t ev, uint32_t now_ms) {
     return out;
 }
 
+bool box_fsm_accepts_card(const box_fsm_t *fsm) {
+    return fsm->state == BOX_LOCKED || fsm->state == BOX_INPUT;
+}
+
 size_t box_fsm_take_code(box_fsm_t *fsm, char *out, size_t out_size) {
     size_t len = fsm->code_len;
     if (out == NULL || out_size <= len) {
@@ -327,7 +334,7 @@ const char *box_state_name(box_state_t state) {
 const char *box_screen_name(box_screen_t screen) {
     static const char *names[] = {
         "IDLE", "INPUT", "WAIT", "OPEN", "TAKE_OR_RETURN_KEY", "CLOSE_DOOR",
-        "DENIED", "INVALID_CODE", "NO_RESPONSE", "LOCKED_OUT", "CARD_OFFLINE", "ERROR",
+        "DENIED", "INVALID_CODE", "NO_RESPONSE", "LOCKED_OUT", "CARD_OFFLINE", "CARD_DENIED", "ERROR",
     };
     return (unsigned)screen < sizeof(names) / sizeof(names[0]) ? names[screen] : "UNKNOWN";
 }

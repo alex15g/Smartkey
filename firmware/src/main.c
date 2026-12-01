@@ -21,6 +21,8 @@
 #include "keypad.h"
 #include "lock.h"
 #include "net_service.h"
+#include "rfid_service.h"
+#include "scan_limiter.h"
 #include "secure_wipe.h"
 #include "serial_console.h"
 
@@ -45,6 +47,9 @@ static box_fsm_t fsm;
 static digital_input_t door;
 static digital_input_t key;
 static command_handler_t commands;
+static scan_limiter_t card_limiter;
+//the tapped card while its event is handled, empty otherwise
+static rfid_uid_t card;
 
 static uint32_t now_ms(void) {
     return (uint32_t)(esp_timer_get_time() / 1000);
@@ -63,6 +68,10 @@ static bool post(box_event_type_t type, char key_char) {
 static bool post_command(const device_command_t *command) {
     const app_msg_t msg = {.kind = APP_MSG_COMMAND, .command = *command};
     return xQueueSend(app_queue, &msg, 0) == pdTRUE;
+}
+
+static bool post_card(void) {
+    return post(BOX_EV_CARD, 0);
 }
 
 static bool post_mode(bool online) {
@@ -102,6 +111,7 @@ static void refresh_display(void) {
         .mode = box_fsm_mode(&fsm),
         .wifi_up = net_service_wifi_up(),
         .mqtt_up = net_service_mqtt_up(),
+        .rfid_missing = rfid_service_missing(),
     };
     if (first || !screen_view_equal(&view, &shown)) {
         first = false;
@@ -125,6 +135,17 @@ static void validate_code(void) {
     secure_wipe(code, sizeof(code));
 }
 
+//the backend decides about the card, the box never compares it with anything
+static void submit_card(void) {
+    char uid[RFID_UID_HEX_MAX + 1];
+    ESP_LOGI(TAG, "card submitted, uid of %u bytes", (unsigned)card.len);
+    if (!rfid_uid_hex(&card, uid, sizeof(uid)) || !net_service_send_card_scan(uid)) {
+        //the fsm shows no response after its timeout
+        ESP_LOGW(TAG, "card scan not queued");
+    }
+    secure_wipe(uid, sizeof(uid));
+}
+
 //returns true when the lock pulse started
 static bool run_actions(const box_actions_t *a) {
     bool pulsed = false;
@@ -139,7 +160,7 @@ static bool run_actions(const box_actions_t *a) {
         validate_code();
     }
     if (a->submit_card) {
-        ESP_LOGI(TAG, "card submitted");
+        submit_card();
     }
     if (a->unlock_rejected) {
         ESP_LOGW(TAG, "unlock rejected, box busy");
@@ -164,6 +185,25 @@ static bool handle(box_event_t ev) {
         ESP_LOGI(TAG, "state %s -> %s", box_state_name(before), box_state_name(after));
     }
     return run_actions(&actions);
+}
+
+static bool card_scan_allowed(void) {
+    //nothing is sent in degraded mode or when the fsm ignores the card
+    bool sends = box_fsm_mode(&fsm) == BOX_MODE_ONLINE && box_fsm_accepts_card(&fsm);
+    return !sends || scan_limiter_allow(&card_limiter, now_ms());
+}
+
+static void handle_card(void) {
+    if (!rfid_service_take(&card)) {
+        return;
+    }
+    if (card_scan_allowed()) {
+        handle((box_event_t){.type = BOX_EV_CARD});
+    } else {
+        ESP_LOGW(TAG, "card ignored, too many card scans");
+        buzzer_beep(BEEP_ERROR_MS);
+    }
+    secure_wipe(&card, sizeof(card));
 }
 
 static bool unlock(void) {
@@ -203,6 +243,8 @@ static void app_task(void *arg) {
         if (xQueueReceive(app_queue, &msg, pdMS_TO_TICKS(APP_TICK_MS)) == pdTRUE) {
             if (msg.kind == APP_MSG_COMMAND) {
                 run_command(&msg.command);
+            } else if (msg.event.type == BOX_EV_CARD) {
+                handle_card();
             } else {
                 report_physical_event(msg.event.type);
                 handle(msg.event);
@@ -250,6 +292,19 @@ static void start_commands(int32_t own_slot) {
     command_handler_init(&commands, &port, own_slot, &saved);
 }
 
+static void start_reader(void) {
+    const rfid_service_config_t cfg = {
+        .pins = {.ss = PIN_RFID_SS, .rst = PIN_RFID_RST, .sck = PIN_RFID_SCK, .miso = PIN_RFID_MISO,
+                 .mosi = PIN_RFID_MOSI},
+        .filter = {.leave_ms = RFID_LEAVE_MS, .repeat_ms = RFID_REPEAT_MS},
+        .poll_ms = RFID_POLL_MS,
+        .on_card = post_card,
+    };
+    if (rfid_service_start(&cfg) != ESP_OK) {
+        ESP_LOGW(TAG, "rfid task not started, running with the keypad only");
+    }
+}
+
 static void start_network(const device_config_t *device) {
     if (!device_config_complete(device)) {
         ESP_LOGW(TAG, "configuration incomplete, network off, type help in the serial console");
@@ -291,6 +346,7 @@ static void start_services(void) {
         ESP_LOGW(TAG, "serial console not started");
     }
     start_network(&device);
+    start_reader();
     secure_wipe(&device, sizeof(device));
 }
 
@@ -347,6 +403,13 @@ void app_main(void) {
     box_fsm_config_t cfg = box_fsm_default_config();
     cfg.pulse_ms = LOCK_PULSE_MS;
     box_fsm_init(&fsm, &cfg, now_ms());
+
+    const scan_limiter_config_t limiter_cfg = {
+        .max_scans = RFID_MAX_SCANS,
+        .window_ms = RFID_SCAN_WINDOW_MS,
+        .min_gap_ms = RFID_MIN_GAP_MS,
+    };
+    scan_limiter_init(&card_limiter, &limiter_cfg);
 
     app_queue = xQueueCreate(APP_QUEUE_LEN, sizeof(app_msg_t));
     if (app_queue == NULL) {

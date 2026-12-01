@@ -19,9 +19,12 @@
 #define PIN_KEYPAD_COL_2 GPIO_NUM_17
 #define PIN_KEYPAD_COL_3 GPIO_NUM_16
 
-//rc522 on vspi, sck 18, miso 19, mosi 23
+//rc522 on vspi, irq not connected
 #define PIN_RFID_SS GPIO_NUM_5
 #define PIN_RFID_RST GPIO_NUM_15
+#define PIN_RFID_SCK GPIO_NUM_18
+#define PIN_RFID_MISO GPIO_NUM_19
+#define PIN_RFID_MOSI GPIO_NUM_23
 
 #define PIN_BUZZER GPIO_NUM_2
 #define PIN_RELAY GPIO_NUM_4
