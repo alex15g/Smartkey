@@ -6,7 +6,7 @@
 
 #include "esp_err.h"
 
-//sntp over the network, safe to start before the wifi is up
+//sntp over the network, start it once the wifi has an ip address
 esp_err_t clock_sync_start(const char *server);
 
 //false until the first answer from the server

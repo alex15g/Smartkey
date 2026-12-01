@@ -1,12 +1,11 @@
 #include "net_service.h"
 
 #include <stdlib.h>
-#include <string.h>
 
 #include "clock_sync.h"
 #include "esp_log.h"
 #include "esp_random.h"
-#include "event_outbox.h"
+#include "event_drain.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -22,13 +21,11 @@
 #define QUEUE_LEN 32
 #define LOOP_MS 100
 #define HEARTBEAT_MS 30000
-#define PUBACK_TIMEOUT_MS 15000
-#define RETRY_MS 1000
+#define SNAPSHOT_RETRY_MS 1000
 //the fsm stops waiting for an answer after 15 s
 #define OUTGOING_MAX_AGE_MS 10000
 #define NET_TASK_STACK 6144
 #define NET_TASK_PRIORITY 3
-#define NOT_IN_FLIGHT (-1)
 
 static const char *TAG = "net";
 
@@ -61,17 +58,17 @@ static device_config_t device;
 
 //everything below is used only in the net task
 static event_outbox_t outbox;
+static event_drain_t drain;
 static bool door_open;
 static bool key_present;
+static bool clock_started;
 static bool mqtt_started;
 static bool session_up;
 static uint32_t session_seen;
 static bool online_reported;
 static bool snapshot_due;
+static int64_t next_snapshot_ms;
 static int64_t last_status_ms;
-static int in_flight = NOT_IN_FLIGHT;
-static char in_flight_id[UUID_LEN + 1];
-static int64_t next_send_ms;
 
 static void new_message_id(char out[UUID_LEN + 1]) {
     uint8_t bytes[16];
@@ -121,12 +118,6 @@ static void send_outgoing(outgoing_t *out) {
     release(out);
 }
 
-static void on_puback(int msg_id) {
-    if (in_flight != NOT_IN_FLIGHT && msg_id == in_flight) {
-        event_outbox_confirm(&outbox, in_flight_id);
-        in_flight = NOT_IN_FLIGHT;
-    }
-}
 
 static void handle(net_msg_t *msg) {
     switch (msg->kind) {
@@ -137,7 +128,7 @@ static void handle(net_msg_t *msg) {
         send_outgoing(&msg->outgoing);
         break;
     case MSG_PUBLISHED:
-        on_puback(msg->msg_id);
+        event_drain_confirm(&drain, &outbox, msg->msg_id);
         break;
     }
 }
@@ -178,22 +169,19 @@ static void send_snapshot(void) {
     if (send_status(&status)) {
         snapshot_due = false;
     } else {
-        next_send_ms = clock_mono_ms() + RETRY_MS;
+        next_snapshot_ms = clock_mono_ms() + SNAPSHOT_RETRY_MS;
     }
 }
 
 //one event at a time, removed only after the broker confirmed it, so the order is kept
 static void send_next_event(void) {
     int64_t now = clock_mono_ms();
-    if (in_flight != NOT_IN_FLIGHT) {
-        if (now < next_send_ms) {
-            return;
-        }
+    bool unconfirmed;
+    const device_event_t *event = event_drain_next(&drain, &outbox, now, &unconfirmed);
+    if (unconfirmed) {
         ESP_LOGW(TAG, "event not confirmed, sending it again");
-        in_flight = NOT_IN_FLIGHT;
     }
-    const device_event_t *event = event_outbox_peek(&outbox);
-    if (event == NULL || now < next_send_ms) {
+    if (event == NULL) {
         return;
     }
     char payload[MESSAGE_MAX];
@@ -205,13 +193,8 @@ static void send_next_event(void) {
         return;
     }
     int msg_id = mqtt_link_publish(CHANNEL_EVENTS, payload, len, false);
-    if (msg_id < 0) {
-        next_send_ms = now + RETRY_MS;
-        return;
-    }
-    in_flight = msg_id;
-    memcpy(in_flight_id, event->message_id, sizeof(in_flight_id));
-    next_send_ms = now + PUBACK_TIMEOUT_MS;
+    //the publish may have waited for the network, the time starts after it
+    event_drain_sent(&drain, event, msg_id, clock_mono_ms());
 }
 
 //the payload may hold secrets, only its size is logged
@@ -230,6 +213,15 @@ static void on_published(int msg_id) {
     const net_msg_t msg = {.kind = MSG_PUBLISHED, .msg_id = msg_id};
     //a lost confirmation only means the event is sent again with the same id
     xQueueSend(queue, &msg, 0);
+}
+
+//without an ip address the first request fails and lwip waits 30 s before the next one
+static void start_clock(void) {
+    esp_err_t err = clock_sync_start(SNTP_SERVER);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "sntp not started: %s, the box stays in DEGRADED", esp_err_to_name(err));
+    }
+    clock_started = true;
 }
 
 static void start_mqtt(void) {
@@ -258,8 +250,8 @@ static void begin_session(uint32_t session) {
     }
     session_up = true;
     session_seen = session;
-    in_flight = NOT_IN_FLIGHT;
-    next_send_ms = 0;
+    event_drain_reset(&drain);
+    next_snapshot_ms = 0;
     snapshot_due = true;
     if (!clock_synced()) {
         //the backend learns the box is here, the snapshot waits for the clock
@@ -293,7 +285,7 @@ static void service_link(void) {
     }
     if (clock_synced()) {
         send_next_event();
-        if (snapshot_due && event_outbox_count(&outbox) == 0 && clock_mono_ms() >= next_send_ms) {
+        if (snapshot_due && event_outbox_count(&outbox) == 0 && clock_mono_ms() >= next_snapshot_ms) {
             send_snapshot();
         }
     }
@@ -310,9 +302,6 @@ static void net_task(void *arg) {
     (void)arg;
     esp_err_t err = wifi_link_start(device.wifi_ssid, device.wifi_pass);
     secure_wipe(device.wifi_pass, sizeof(device.wifi_pass));
-    if (err == ESP_OK) {
-        err = clock_sync_start(SNTP_SERVER);
-    }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "network not started: %s, the box stays in DEGRADED", esp_err_to_name(err));
     }
@@ -322,6 +311,9 @@ static void net_task(void *arg) {
             handle(&msg);
         }
         wifi_link_service();
+        if (!clock_started && wifi_link_up()) {
+            start_clock();
+        }
         if (!mqtt_started && wifi_link_up()) {
             start_mqtt();
         }
@@ -339,6 +331,7 @@ esp_err_t net_service_start(const net_service_config_t *cfg) {
     door_open = cfg->door_open;
     key_present = cfg->key_present;
     event_outbox_init(&outbox);
+    event_drain_reset(&drain);
     queue = xQueueCreate(QUEUE_LEN, sizeof(net_msg_t));
     if (queue == NULL) {
         return ESP_ERR_NO_MEM;

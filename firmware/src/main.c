@@ -1,6 +1,7 @@
 #include <stdlib.h>
 
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -293,6 +294,34 @@ static void start_services(void) {
     secure_wipe(&device, sizeof(device));
 }
 
+static const char *reset_reason_name(esp_reset_reason_t reason) {
+    switch (reason) {
+    case ESP_RST_POWERON:
+        return "POWERON";
+    case ESP_RST_EXT:
+        return "EXT";
+    case ESP_RST_SW:
+        return "SW";
+    case ESP_RST_PANIC:
+        return "PANIC";
+    case ESP_RST_INT_WDT:
+        return "INT_WDT";
+    case ESP_RST_TASK_WDT:
+        return "TASK_WDT";
+    case ESP_RST_WDT:
+        return "WDT";
+    case ESP_RST_BROWNOUT:
+        return "BROWNOUT";
+    default:
+        return "OTHER";
+    }
+}
+
+static void log_reset_reason(void) {
+    esp_reset_reason_t reason = esp_reset_reason();
+    ESP_LOGI(TAG, "reset reason %s (%d)", reset_reason_name(reason), (int)reason);
+}
+
 void app_main(void) {
     //the relay goes first so the lock is off before anything else can fail
     const lock_config_t lock_cfg = {
@@ -302,6 +331,7 @@ void app_main(void) {
         .cooldown_ms = LOCK_COOLDOWN_MS,
     };
     ESP_ERROR_CHECK(lock_init(&lock_cfg));
+    log_reset_reason();
     ESP_ERROR_CHECK(buzzer_init(PIN_BUZZER));
 
     const keypad_pins_t keypad_pins = {
