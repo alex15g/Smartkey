@@ -196,6 +196,59 @@ class Fn11StayTimeRequestIntegrationTest extends DeviceTestSupport {
     }
 
     @Test
+    void rejectionSendsOneDecisionEmailWithoutTheOwnerReason() throws Exception {
+        Owner owner = owner();
+        UUID id = confirmedStay(owner, 20, 22);
+        guestRequest(guestToken(id), "EARLY_CHECK_IN", "10:00").andExpect(status().isCreated());
+
+        mvc.perform(post(requestPath(id, pendingRequest(id), "reject")).header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"secret internal note\"}"))
+                .andExpect(status().isOk());
+        dispatcher.dispatchDue();
+
+        assertThat(decisionMessages(id)).isEqualTo(1);
+        EmailContent email = sent.get(sentDecision(id));
+        assertThat(email.subject()).isEqualTo("Your early check-in request: declined");
+        assertThat(email.htmlBody()).contains("declined").doesNotContain("secret internal note");
+    }
+
+    @Test
+    void approvalStillSendsTheApprovedDecisionEmail() throws Exception {
+        Owner owner = owner();
+        UUID id = confirmedStay(owner, 20, 22);
+        guestRequest(guestToken(id), "LATE_CHECK_OUT", "13:00").andExpect(status().isCreated());
+
+        approve(owner, id).andExpect(status().isOk());
+        dispatcher.dispatchDue();
+
+        assertThat(decisionMessages(id)).isEqualTo(1);
+        EmailContent email = sent.get(sentDecision(id));
+        assertThat(email.subject()).isEqualTo("Your late check-out request: approved");
+        assertThat(email.htmlBody()).contains("approved");
+    }
+
+    @Test
+    void aRejectionStillWorksWhenTheDecisionEmailCannotBeSent() throws Exception {
+        Owner owner = owner();
+        UUID id = confirmedStay(owner, 20, 22);
+        guestRequest(guestToken(id), "LATE_CHECK_OUT", "13:00").andExpect(status().isCreated());
+        when(emailSender.isConfigured()).thenReturn(false);
+
+        mvc.perform(post(requestPath(id, pendingRequest(id), "reject")).header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"not possible\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("REJECTED"));
+        dispatcher.dispatchDue();
+
+        assertThat(jdbc.queryForObject("select status from guest_messages where reservation_id = ? "
+                + "and message_type = ?", String.class, id, DECISION)).isEqualTo("FAILED");
+        UUID decisionId = jdbc.queryForObject("select id from guest_messages where reservation_id = ? "
+                + "and message_type = ?", UUID.class, id, DECISION);
+        assertThat(jdbc.queryForObject("select count(*) from owner_notifications where source_id = ? "
+                + "and category = 'GUEST_MESSAGE_FAILED'", Integer.class, decisionId)).isEqualTo(1);
+        assertThat(sent).doesNotContainKey(decisionId);
+    }
+
+    @Test
     void guestRequestsOutsideTheRulesAreRefused() throws Exception {
         Owner owner = owner();
         UUID id = confirmedStay(owner, 20, 22);
@@ -424,6 +477,11 @@ class Fn11StayTimeRequestIntegrationTest extends DeviceTestSupport {
     private UUID sentDecision(UUID reservationId) {
         return jdbc.queryForObject("select id from guest_messages where reservation_id = ? and message_type = ? "
                 + "and status = 'SENT' order by revision desc limit 1", UUID.class, reservationId, DECISION);
+    }
+
+    private int decisionMessages(UUID reservationId) {
+        return jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
+                + "and message_type = ?", Integer.class, reservationId, DECISION);
     }
 
     private static LocalDate day(int daysFromNow) {
