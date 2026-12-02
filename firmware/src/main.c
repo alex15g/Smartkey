@@ -26,6 +26,7 @@
 #include "lock.h"
 #include "net_service.h"
 #include "offline_check.h"
+#include "power_task.h"
 #include "rfid_service.h"
 #include "scan_limiter.h"
 #include "screen_view.h"
@@ -142,6 +143,8 @@ static void refresh_display(void) {
         .rfid_missing = rfid_service_missing(),
         .clock = screen_clock_state(clock_synced(), now),
         .lockout_left_s = box_fsm_lockout_left_s(&fsm, now),
+        .power_lost = power_task_mains_lost(),
+        .battery_low = power_task_battery_low(),
     };
     if (first || !screen_view_equal(&view, &shown)) {
         first = false;
@@ -488,6 +491,11 @@ static void start_services(void) {
     }
     start_network(&device);
     start_reader();
+    //after the network, its events go through the same journal; the lock never depends on the voltage
+    err = power_task_start(report);
+    if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGW(TAG, "power monitor not started: %s", esp_err_to_name(err));
+    }
     secure_wipe(&device, sizeof(device));
 }
 

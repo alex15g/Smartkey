@@ -281,8 +281,92 @@ static void test_startup_change_redraws(void) {
     TEST_ASSERT_FALSE(screen_view_equal(&view, &other));
 }
 
+//stage 8: the supply state takes the note line of the idle screen
+static void test_power_lost_on_the_idle_screen(void) {
+    view.power_lost = true;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("FARA CURENT", text.note);
+    TEST_ASSERT_EQUAL_STRING("SMARTKEY", text.title);
+    TEST_ASSERT_EQUAL_STRING("INTRODU CODUL", text.hint);
+    assert_fits(&text);
+    //also next to the startup and missing clock screens
+    view.clock = SCREEN_CLOCK_MISSING;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("FARA CURENT", text.note);
+    TEST_ASSERT_EQUAL_STRING("FARA ORA", text.title);
+}
+
+static void test_battery_low_on_the_idle_screen(void) {
+    view.battery_low = true;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("BATERIE SLABA", text.note);
+    assert_fits(&text);
+    view.power_lost = true;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("FARA CURENT BAT SLABA", text.note);
+    assert_fits(&text);
+}
+
+static void test_power_ok_shows_nothing(void) {
+    //no battery configured means battery_low is never set, so no battery line
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("", text.note);
+    view.mode = BOX_MODE_ONLINE;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("", text.note);
+}
+
+static void test_power_note_wins_over_the_missing_reader(void) {
+    view.rfid_missing = true;
+    view.power_lost = true;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("FARA CURENT", text.note);
+    view.power_lost = false;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("CITITOR CARD ABSENT", text.note);
+}
+
+static void test_power_note_only_when_idle(void) {
+    view.power_lost = true;
+    view.battery_low = true;
+    view.screen = BOX_SCREEN_INPUT;
+    view.code_len = 3;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("", text.note);
+    TEST_ASSERT_EQUAL_STRING("***", text.title);
+    view.screen = BOX_SCREEN_LOCKED_OUT;
+    view.lockout_left_s = 60;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("ASTEAPTA 01:00", text.note);
+    view.screen = BOX_SCREEN_OPEN;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("", text.note);
+    TEST_ASSERT_EQUAL_STRING("OK", text.title);
+}
+
+static void test_power_change_redraws(void) {
+    screen_view_t other = view;
+    other.power_lost = true;
+    TEST_ASSERT_FALSE(screen_view_equal(&view, &other));
+    other = view;
+    other.battery_low = true;
+    TEST_ASSERT_FALSE(screen_view_equal(&view, &other));
+    canvas_t without;
+    canvas_t with;
+    other.power_lost = true;
+    screen_view_render(&view, &without);
+    screen_view_render(&other, &with);
+    TEST_ASSERT_TRUE(memcmp(without.data, with.data, CANVAS_SIZE) != 0);
+}
+
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_power_lost_on_the_idle_screen);
+    RUN_TEST(test_battery_low_on_the_idle_screen);
+    RUN_TEST(test_power_ok_shows_nothing);
+    RUN_TEST(test_power_note_wins_over_the_missing_reader);
+    RUN_TEST(test_power_note_only_when_idle);
+    RUN_TEST(test_power_change_redraws);
     RUN_TEST(test_countdown_format_at_the_edges);
     RUN_TEST(test_lockout_screen_counts_down);
     RUN_TEST(test_clock_state_from_boot);

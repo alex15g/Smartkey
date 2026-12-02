@@ -194,8 +194,46 @@ static void test_damaged_outbox_is_refused(void) {
     TEST_ASSERT_FALSE(event_outbox_valid(&bad));
 }
 
+//stage 8: power events go through the same journal and keep the time they happened
+static void test_power_events_are_kept_with_their_time(void) {
+    static const device_event_type_t types[] = {DEVICE_EVENT_POWER_LOST, DEVICE_EVENT_POWER_RESTORED,
+                                                DEVICE_EVENT_BATTERY_LOW};
+    for (size_t i = 0; i < 3; i++) {
+        device_event_t event = make((int)i + 1);
+        event.type = types[i];
+        //recorded before the clock was synced
+        event.mono_ms = 1000 * (int64_t)(i + 1);
+        TEST_ASSERT_TRUE(event_outbox_push(&outbox, &event));
+    }
+    TEST_ASSERT_TRUE(event_outbox_valid(&outbox));
+    TEST_ASSERT_EQUAL_UINT(3, event_outbox_set_times(&outbox, 1794477600000LL, 10000));
+    TEST_ASSERT_EQUAL_INT64(1794477591, outbox.items[0].occurred_s);
+    TEST_ASSERT_EQUAL_INT64(1794477593, outbox.items[2].occurred_s);
+    TEST_ASSERT_EQUAL(DEVICE_EVENT_POWER_LOST, event_outbox_peek(&outbox)->type);
+    TEST_ASSERT_EQUAL_UINT(0, event_outbox_drop_untimed(&outbox));
+    TEST_ASSERT_TRUE(event_outbox_valid(&outbox));
+    //a type after the last known one is still refused
+    event_outbox_t bad = outbox;
+    bad.items[1].type = (device_event_type_t)(DEVICE_EVENT_LAST + 1);
+    TEST_ASSERT_FALSE(event_outbox_valid(&bad));
+}
+
+//a power event is not a code report, a full outbox may drop it like a door event
+static void test_power_event_never_pushes_out_a_report(void) {
+    for (int i = 0; i < EVENT_OUTBOX_SIZE; i++) {
+        push_report(i);
+    }
+    device_event_t event = make(100);
+    event.type = DEVICE_EVENT_POWER_LOST;
+    TEST_ASSERT_FALSE(event_outbox_push(&outbox, &event));
+    TEST_ASSERT_FALSE(event_outbox_has_type(&outbox, DEVICE_EVENT_POWER_LOST));
+    TEST_ASSERT_EQUAL_UINT(EVENT_OUTBOX_SIZE, event_outbox_count(&outbox));
+}
+
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_power_events_are_kept_with_their_time);
+    RUN_TEST(test_power_event_never_pushes_out_a_report);
     RUN_TEST(test_sequence_numbers_grow);
     RUN_TEST(test_full_outbox_never_drops_a_report);
     RUN_TEST(test_outbox_full_of_reports_refuses_a_report);

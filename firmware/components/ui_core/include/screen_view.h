@@ -35,6 +35,9 @@ typedef struct {
     screen_clock_t clock;
     //0 outside the lockout, so the view changes every second only on that screen
     uint32_t lockout_left_s;
+    //from the power monitor; battery_low stays false while no battery is configured
+    bool power_lost;
+    bool battery_low;
 } screen_view_t;
 
 typedef struct {

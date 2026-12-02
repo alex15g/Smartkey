@@ -115,8 +115,19 @@ static const char *event_name(device_event_type_t type) {
         return "MODE_CHANGED";
     case DEVICE_EVENT_OFFLINE_CODE_USED:
         return "OFFLINE_CODE_USED";
+    case DEVICE_EVENT_POWER_LOST:
+        return "POWER_LOST";
+    case DEVICE_EVENT_POWER_RESTORED:
+        return "POWER_RESTORED";
+    case DEVICE_EVENT_BATTERY_LOW:
+        return "BATTERY_LOW";
     }
     return NULL;
+}
+
+static bool is_power_event(device_event_type_t type) {
+    return type == DEVICE_EVENT_POWER_LOST || type == DEVICE_EVENT_POWER_RESTORED ||
+           type == DEVICE_EVENT_BATTERY_LOW;
 }
 
 //the report carries the code id and the list version, never the pin
@@ -144,6 +155,12 @@ size_t message_build_event(char *out, size_t size, const device_event_t *event, 
             "{\"messageId\":\"%s\",\"type\":\"%s\",\"occurredAt\":\"%s\",\"detail\":\"%s\","
             "\"previousMode\":\"%s\",\"late\":%s}",
             event->message_id, name, at, mode_name(online), mode_name(!online), json_bool(event->late)));
+    }
+    //the supply belongs to the whole box, no slot and no voltage
+    if (is_power_event(event->type)) {
+        return finish(out, size, snprintf(out, size,
+            "{\"messageId\":\"%s\",\"type\":\"%s\",\"occurredAt\":\"%s\",\"detail\":null,\"late\":%s}",
+            event->message_id, name, at, json_bool(event->late)));
     }
     if (event->slot < 1) {
         return 0;

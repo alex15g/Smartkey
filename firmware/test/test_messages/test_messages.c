@@ -164,6 +164,33 @@ static void test_mode_events_have_no_slot(void) {
            "\"late\":true}");
 }
 
+//stage 8: power events belong to the whole box, no slot and no voltage, the contract is unchanged
+static void test_power_events_have_no_slot(void) {
+    static const struct {
+        device_event_type_t type;
+        const char *name;
+    } cases[] = {
+        {DEVICE_EVENT_POWER_LOST, "POWER_LOST"},
+        {DEVICE_EVENT_POWER_RESTORED, "POWER_RESTORED"},
+        {DEVICE_EVENT_BATTERY_LOW, "BATTERY_LOW"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char expected[MESSAGE_MAX];
+        snprintf(expected, sizeof(expected),
+                 "{\"messageId\":\"" ID "\",\"type\":\"%s\","
+                 "\"occurredAt\":\"2026-11-12T10:00:00Z\",\"detail\":null,\"late\":true}", cases[i].name);
+        //the slot of the box is ignored, also an invalid one
+        device_event_t event = {.type = cases[i].type, .slot = 0, .message_id = ID, .late = true};
+        expect(message_build_event(out, sizeof(out), &event, AT), expected);
+    }
+    device_event_t event = {.type = DEVICE_EVENT_POWER_LOST, .message_id = ID};
+    TEST_ASSERT_TRUE(strstr(out, "slot") == NULL);
+    event.message_id[0] = '\0';
+    TEST_ASSERT_EQUAL_UINT(0, message_build_event(out, sizeof(out), &event, AT));
+    event = (device_event_t){.type = (device_event_type_t)(DEVICE_EVENT_LAST + 1), .slot = 1, .message_id = ID};
+    TEST_ASSERT_EQUAL_UINT(0, message_build_event(out, sizeof(out), &event, AT));
+}
+
 static void test_late_slot_event(void) {
     device_event_t event = {.type = DEVICE_EVENT_KEY_REMOVED, .slot = 2, .message_id = ID, .late = true};
     expect(message_build_event(out, sizeof(out), &event, AT),
@@ -265,6 +292,7 @@ int main(void) {
     RUN_TEST(test_mode_events_have_no_slot);
     RUN_TEST(test_event_refuses_bad_input);
     RUN_TEST(test_late_slot_event);
+    RUN_TEST(test_power_events_have_no_slot);
     RUN_TEST(test_offline_code_used);
     RUN_TEST(test_offline_code_used_refuses_bad_input);
     RUN_TEST(test_heartbeat_has_no_slots);

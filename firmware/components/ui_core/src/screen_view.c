@@ -73,12 +73,25 @@ static void idle_label(screen_clock_t clock, screen_label_t *label) {
     }
 }
 
+//the supply is more important than the card reader, so it takes the note line first
+static const char *idle_note(const screen_view_t *view) {
+    if (view->power_lost && view->battery_low) {
+        return "FARA CURENT BAT SLABA";
+    }
+    if (view->power_lost) {
+        return "FARA CURENT";
+    }
+    if (view->battery_low) {
+        return "BATERIE SLABA";
+    }
+    return view->rfid_missing ? "CITITOR CARD ABSENT" : "";
+}
+
 void screen_view_text(const screen_view_t *view, screen_text_t *out) {
     snprintf(out->status, sizeof(out->status), "%-8s WIFI%c MQTT%c",
              view->mode == BOX_MODE_ONLINE ? "ONLINE" : "DEGRADED",
              view->wifi_up ? '+' : '-', view->mqtt_up ? '+' : '-');
-    bool show_note = view->screen == BOX_SCREEN_IDLE && view->rfid_missing;
-    snprintf(out->note, sizeof(out->note), "%s", show_note ? "CITITOR CARD ABSENT" : "");
+    snprintf(out->note, sizeof(out->note), "%s", view->screen == BOX_SCREEN_IDLE ? idle_note(view) : "");
     if (view->screen == BOX_SCREEN_INPUT) {
         input_text(view->code_len, view->mode, out);
         return;
@@ -117,5 +130,6 @@ void screen_view_render(const screen_view_t *view, canvas_t *canvas) {
 bool screen_view_equal(const screen_view_t *a, const screen_view_t *b) {
     return a->screen == b->screen && a->code_len == b->code_len && a->mode == b->mode &&
            a->wifi_up == b->wifi_up && a->mqtt_up == b->mqtt_up &&
-           a->rfid_missing == b->rfid_missing && a->clock == b->clock && a->lockout_left_s == b->lockout_left_s;
+           a->rfid_missing == b->rfid_missing && a->clock == b->clock && a->lockout_left_s == b->lockout_left_s &&
+           a->power_lost == b->power_lost && a->battery_low == b->battery_low;
 }

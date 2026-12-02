@@ -21,8 +21,15 @@ typedef enum {
     DEVICE_EVENT_KEY_RETURNED,
     DEVICE_EVENT_MODE_ONLINE,
     DEVICE_EVENT_MODE_DEGRADED,
-    DEVICE_EVENT_OFFLINE_CODE_USED
+    DEVICE_EVENT_OFFLINE_CODE_USED,
+    //power events belong to the whole box, they have no slot
+    DEVICE_EVENT_POWER_LOST,
+    DEVICE_EVENT_POWER_RESTORED,
+    DEVICE_EVENT_BATTERY_LOW
 } device_event_type_t;
+
+//the last known type, a saved event with a larger one is damaged
+#define DEVICE_EVENT_LAST DEVICE_EVENT_BATTERY_LOW
 
 //an event can happen before the first sntp sync, then only the monotonic time is known
 //it gets its real time once the clock is synced, an event without one does not survive a reboot

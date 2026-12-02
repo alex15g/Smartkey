@@ -29,4 +29,9 @@
 #define PIN_BUZZER GPIO_NUM_2
 #define PIN_RELAY GPIO_NUM_4
 
+//supply voltage through a 220 kohm / 10 kohm divider, input only pins of adc1 (adc2 belongs to wifi)
+//never connect 12 v straight to these pins
+#define PIN_POWER_MAINS GPIO_NUM_34
+#define PIN_POWER_BATTERY GPIO_NUM_35
+
 #endif

@@ -130,7 +130,7 @@ static bool terminated(const char *text, size_t size) {
 }
 
 static bool event_valid(const device_event_t *event) {
-    if ((unsigned)event->type > DEVICE_EVENT_OFFLINE_CODE_USED || event->message_id[0] == '\0' ||
+    if ((unsigned)event->type > DEVICE_EVENT_LAST || event->message_id[0] == '\0' ||
         !terminated(event->message_id, sizeof(event->message_id)) ||
         !terminated(event->code_ref, sizeof(event->code_ref))) {
         return false;
