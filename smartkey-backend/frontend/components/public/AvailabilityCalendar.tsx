@@ -26,7 +26,10 @@ export function AvailabilityCalendar({ slug, cabinId, timezone, checkIn, checkOu
   const [message, setMessage] = useState("");
   const nextMonth = shiftMonth(month, 1);
   useEffect(() => {
+    //a late answer for a month that is no longer shown must not change the state
+    let current = true;
     apiAvailability(slug, cabinId, month, nextMonth).then((response) => {
+      if (!current) return;
       setPeriods((known) => {
         const fresh = response.unavailablePeriods.filter((period) =>
           !known.some((item) => item.checkIn === period.checkIn && item.checkOut === period.checkOut));
@@ -34,7 +37,8 @@ export function AvailabilityCalendar({ slug, cabinId, timezone, checkIn, checkOu
       });
       setError("");
       setLoadedMonth(month);
-    }).catch(() => setError(t("calendar.error")));
+    }).catch(() => { if (current) setError(t("calendar.error")); });
+    return () => { current = false; };
   }, [slug, cabinId, month, nextMonth, t]);
 
   const ready = loadedMonth === month && !error;

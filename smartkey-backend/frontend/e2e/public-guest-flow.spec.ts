@@ -65,6 +65,24 @@ test("cabin page selects a stay in the calendar and shows facility icons and the
   await expect(page.getByLabel("Plecare", { exact: true })).toHaveValue("");
 });
 
+test("calendar stays usable when the first month answers after the next month", async ({ page }) => {
+  //hold back every answer for the month shown first, whatever the real date is
+  let firstMonth = "";
+  await page.route("**/availability?*", async (route) => {
+    const from = new URL(route.request().url()).searchParams.get("from") ?? "";
+    firstMonth ||= from;
+    if (from === firstMonth) await new Promise((done) => setTimeout(done, 3000));
+    await route.continue();
+  });
+  await page.goto("/p/pensiunea-codru/cabins/8bb06f87-4021-49e5-a7c7-7ed2e83bd52d");
+  await page.getByRole("button", { name: "Luna următoare" }).click();
+  await page.getByRole("button", { name: /^10 [^:]+: disponibil/ }).click();
+  //the slow answer of the first month arrives while the next month is shown
+  await page.waitForTimeout(3500);
+  await page.getByRole("button", { name: /^12 [^:]+: disponibil/ }).click();
+  await expect(page.getByLabel("Plecare", { exact: true })).toHaveValue(/^\d{4}-\d{2}-12$/);
+});
+
 test("reservation retry after an uncertain response reuses the key across reloads", async ({ page }) => {
   const reservations = new Map<string, unknown>();
   let firstResponseFailed = false;

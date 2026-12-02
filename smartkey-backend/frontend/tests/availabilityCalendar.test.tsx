@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AvailabilityCalendar } from "@/components/public/AvailabilityCalendar";
@@ -103,6 +103,21 @@ describe("availability calendar range selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Luna următoare" }));
     fireEvent.click(await day("5 iulie"));
     expect(screen.getByRole("alert")).toHaveTextContent("indisponibile");
+  });
+
+  it("ignores a late response of a month that is no longer shown", async () => {
+    const answers = new Map<string, () => void>();
+    mocks.availability.mockImplementation((_s: string, _c: string, from: string) => new Promise((resolve) => {
+      answers.set(from, () => resolve({ cabinId: "c", timezone: "Europe/Bucharest", from, to: from, unavailablePeriods: [] }));
+    }));
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Luna următoare" }));
+    await waitFor(() => expect(answers.has("2027-07-01")).toBe(true));
+    answers.get("2027-07-01")!();
+    fireEvent.click(await screen.findByRole("button", { name: /^10 iulie: disponibil/ }));
+    //the june answer arrives after the july one
+    await act(async () => { answers.get("2027-06-01")!(); await new Promise((done) => setTimeout(done, 0)); });
+    expect(screen.getByRole("button", { name: /^12 iulie: disponibil/ })).toBeEnabled();
   });
 
   it("shows an error when availability cannot be loaded", async () => {
