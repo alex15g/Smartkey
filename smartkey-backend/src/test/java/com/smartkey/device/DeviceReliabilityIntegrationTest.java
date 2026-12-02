@@ -179,6 +179,8 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
     void concurrentWatchdogsMarkABoxOfflineOnlyOnce() throws Exception {
         Setup setup = setupAroundNow();
         sendStatus(setup, "{\"online\":true}");
+        //boxes left silent by other tests share this database, so they are marked offline before the race starts
+        watchdog.markSilentOffline();
         jdbc.update("update key_boxes set last_seen_at = ? where id = ?",
                 Timestamp.from(Instant.now().minus(10, ChronoUnit.MINUTES)), UUID.fromString(setup.keyBoxId()));
         ExecutorService pool = Executors.newFixedThreadPool(2);
