@@ -61,12 +61,14 @@ class DeviceFlowIntegrationTest extends DeviceTestSupport {
         assertThat(slotOf(setup).getDoorState()).isEqualTo(DoorState.OPEN);
         assertThat(eventTypesOf(setup)).doesNotContain(EventType.UNAUTHORIZED_DOOR_OPEN);
 
+        //the key alone does not start the stay, the door must close too
         sendEvent(setup, EventType.KEY_REMOVED, 1);
         assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.WITH_GUEST);
-        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
 
         sendEvent(setup, EventType.DOOR_CLOSED, 1);
         assertThat(slotOf(setup).getDoorState()).isEqualTo(DoorState.CLOSED);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
 
         mvc.perform(get("/api/key-boxes/" + setup.keyBoxId() + "/events").header("Authorization", "Bearer " + setup.token()))
                 .andExpect(status().isOk())
@@ -80,8 +82,8 @@ class DeviceFlowIntegrationTest extends DeviceTestSupport {
     void arrivalCodeIsDeniedAfterPhysicalCheckIn() throws Exception {
         Setup setup = setupAroundNow();
         String arrivalCode = issueCode(setup);
+        checkInWithArrivalPin(setup, arrivalCode, Instant.now().plusSeconds(60));
 
-        sendEvent(setup, EventType.KEY_REMOVED, 1);
         scan(setup, arrivalCode);
 
         assertThat(latestCommand(setup).getType()).isEqualTo(CommandType.DENY);
@@ -91,20 +93,20 @@ class DeviceFlowIntegrationTest extends DeviceTestSupport {
     @Test
     void departureEndsTheStayWhenTheKeyIsBack() throws Exception {
         Setup setup = setupStay(Instant.now().minus(2, ChronoUnit.DAYS), Instant.now().plus(3, ChronoUnit.HOURS));
-        String code = issueDepartureCode(setup);
-        sendEvent(setup, EventType.KEY_REMOVED, 1);
-        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+        String[] codes = issueBothCodes(setup);
+        checkInWithArrivalPin(setup, codes[0], Instant.now().plusSeconds(60));
 
-        scan(setup, code);
+        scan(setup, codes[1]);
 
         DeviceCommand unlock = latestCommand(setup);
         assertThat(unlock.getType()).isEqualTo(CommandType.UNLOCK);
         assertThat(unlock.getPayload()).contains("\"phase\":\"DEPARTURE\"");
 
-        sendEvent(setup, EventType.DOOR_OPENED, 1);
-        sendEvent(setup, EventType.KEY_RETURNED, 1);
+        Instant later = Instant.now().plusSeconds(90);
+        sendEvent(setup, EventType.DOOR_OPENED, 1, later);
+        sendEvent(setup, EventType.KEY_RETURNED, 1, later.plusSeconds(1));
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
-        sendEvent(setup, EventType.DOOR_CLOSED, 1);
+        sendEvent(setup, EventType.DOOR_CLOSED, 1, later.plusSeconds(2));
 
         assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.IN_BOX);
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_OUT);
@@ -249,7 +251,8 @@ class DeviceFlowIntegrationTest extends DeviceTestSupport {
         sendEvent(setup, EventType.KEY_RETURNED, 1, removalAt.minusSeconds(1));
 
         assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.WITH_GUEST);
-        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+        //no opening started this removal, so the stay is not checked in
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
         assertThat(eventTypesOf(setup)).contains(EventType.KEY_REMOVED, EventType.KEY_RETURNED);
     }
 

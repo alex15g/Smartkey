@@ -27,7 +27,7 @@ public class ReservationScheduler {
 
     @Scheduled(fixedDelayString = "PT1M", initialDelayString = "PT30S")
     public void markOverdue() {
-        int marked = reservations.markOverdue(clock.instant().minus(properties.overdueTolerance()));
+        int marked = reservations.markOverdue(clock.instant().minus(properties.departureGrace()));
         if (marked > 0) {
             log.warn("{} stays are overdue, the key was not returned", marked);
         }

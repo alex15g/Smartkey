@@ -72,6 +72,9 @@ public class OwnerNotificationService {
             case SLOT_STATE_RECONCILED -> where + ": la reconectare, senzorii cutiei au raportat o stare a ușii sau "
                     + "a cheii diferită de cea cunoscută. Starea compartimentului a fost corectată, rezervarea nu a "
                     + "fost schimbată; verifică fizic cutia și starea rezervării.";
+            case ARRIVAL_KEY_MISSING -> where + ": oaspetele a introdus codul de sosire valid, iar cutia s-a deschis, "
+                    + "dar senzorul arată că cheia nu este în compartiment. Sosirea nu este înregistrată până când "
+                    + "cheia nu este scoasă din cutie și ușa nu este închisă. Verifică unde se află cheia.";
             case STAFF_CARD_REJECTED -> where + ": un card RFID a fost respins. Cardul nu este înregistrat, a fost revocat "
                     + "sau nu are voie la această cabană. Dacă îl recunoști, verifică lista de carduri din secțiunea Echipă.";
             default -> where + " a raportat evenimentul " + event.type() + ". Verifică starea cutiei în portal.";

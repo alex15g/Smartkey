@@ -36,14 +36,14 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
     @Test
     void acknowledgedUnlockKeepsTheCodeSingleUse() throws Exception {
         Setup setup = setupAroundNow();
-        String pin = issueCode(setup);
+        String pin = checkedInDeparturePin(setup);
         scan(setup, pin);
         DeviceCommand unlock = latestCommand(setup);
 
         sendAck(setup, unlock.getId(), "OK");
 
         assertThat(reload(unlock).getStatus()).isEqualTo(CommandStatus.ACKED);
-        assertThat(arrivalConsumed(setup)).isTrue();
+        assertThat(departureConsumed(setup)).isTrue();
         scan(setup, pin);
         assertThat(latestCommand(setup).getType()).isEqualTo(CommandType.DENY);
     }
@@ -51,14 +51,14 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
     @Test
     void definitiveRejectionGivesTheCodeBackForOneMoreUse() throws Exception {
         Setup setup = setupAroundNow();
-        String pin = issueCode(setup);
+        String pin = checkedInDeparturePin(setup);
         scan(setup, pin);
         DeviceCommand first = latestCommand(setup);
 
         sendAck(setup, first.getId(), "REJECTED");
 
         assertThat(reload(first).getStatus()).isEqualTo(CommandStatus.REJECTED);
-        assertThat(arrivalConsumed(setup)).isFalse();
+        assertThat(departureConsumed(setup)).isFalse();
         scan(setup, pin);
         DeviceCommand second = latestCommand(setup);
         assertThat(second.getType()).isEqualTo(CommandType.UNLOCK);
@@ -71,7 +71,7 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
     @Test
     void repeatedRejectionOfAnOldCommandCannotRestoreANewerUse() throws Exception {
         Setup setup = setupAroundNow();
-        String pin = issueCode(setup);
+        String pin = checkedInDeparturePin(setup);
         scan(setup, pin);
         DeviceCommand first = latestCommand(setup);
         sendAck(setup, first.getId(), "REJECTED");
@@ -84,7 +84,7 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
         sendAck(setup, second.getId(), "REJECTED");
 
         assertThat(reload(second).getStatus()).isEqualTo(CommandStatus.ACKED);
-        assertThat(arrivalConsumed(setup)).isTrue();
+        assertThat(departureConsumed(setup)).isTrue();
         scan(setup, pin);
         assertThat(latestCommand(setup).getType()).isEqualTo(CommandType.DENY);
     }
@@ -92,7 +92,7 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
     @Test
     void unlockThatExpiresAfterBeingSentKeepsTheCodeUsedAndAlertsTheOwner() throws Exception {
         Setup setup = setupAroundNow();
-        String pin = issueCode(setup);
+        String pin = checkedInDeparturePin(setup);
         scan(setup, pin);
         DeviceCommand unlock = latestCommand(setup);
         assertThat(unlock.getStatus()).isEqualTo(CommandStatus.SENT);
@@ -101,7 +101,7 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
         requeueLateCommands();
 
         assertThat(reload(unlock).getStatus()).isEqualTo(CommandStatus.EXPIRED);
-        assertThat(arrivalConsumed(setup)).isTrue();
+        assertThat(departureConsumed(setup)).isTrue();
         assertThat(eventTypesOf(setup)).containsOnlyOnce(EventType.UNLOCK_UNCONFIRMED);
         String body = jdbc.queryForObject("select n.body from owner_notifications n join key_boxes b on b.owner_id = n.owner_id "
                 + "where b.id = ? and n.category = 'DEVICE_UNLOCK_UNCONFIRMED'", String.class, UUID.fromString(setup.keyBoxId()));
@@ -113,7 +113,7 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
     @Test
     void lostAcknowledgementIsRetriedThenFailsWithoutReusingTheCode() throws Exception {
         Setup setup = setupAroundNow();
-        String pin = issueCode(setup);
+        String pin = checkedInDeparturePin(setup);
         scan(setup, pin);
         DeviceCommand unlock = latestCommand(setup);
 
@@ -124,7 +124,7 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
 
         assertThat(reload(unlock).getStatus()).isEqualTo(CommandStatus.FAILED);
         assertThat(eventTypesOf(setup)).contains(EventType.COMMAND_FAILED);
-        assertThat(arrivalConsumed(setup)).isTrue();
+        assertThat(departureConsumed(setup)).isTrue();
 
         //the ok that was lost arrives at last: the command stays failed and the code stays used
         sendAck(setup, unlock.getId(), "OK");
@@ -139,7 +139,7 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
     @Test
     void uncertainPublishResultNeverGivesTheCodeBack() throws Exception {
         Setup setup = setupAroundNow();
-        String pin = issueCode(setup);
+        String pin = checkedInDeparturePin(setup);
         //the broker call fails after it started: the command may or may not have reached the box
         doThrow(new PublishFailedException("mqtt publish failed: timeout"))
                 .when(publisher).publish(anyString(), anyString());
@@ -152,7 +152,7 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
         requeueLateCommands();
 
         assertThat(reload(unlock).getStatus()).isEqualTo(CommandStatus.EXPIRED);
-        assertThat(arrivalConsumed(setup)).isTrue();
+        assertThat(departureConsumed(setup)).isTrue();
         assertThat(eventTypesOf(setup)).contains(EventType.UNLOCK_UNCONFIRMED);
         reset(publisher);
         scan(setup, pin);
@@ -162,7 +162,7 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
     @Test
     void unlockThatExpiredBeforeAnyPublishGivesTheCodeBack() throws Exception {
         Setup setup = setupAroundNow();
-        String pin = issueCode(setup);
+        String pin = checkedInDeparturePin(setup);
         scan(setup, pin);
         DeviceCommand unlock = latestCommand(setup);
         //state of a command that waited in the outbox until its ttl, for example while the dispatcher was down
@@ -173,7 +173,7 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
         dispatcher.dispatchPending();
 
         assertThat(reload(unlock).getStatus()).isEqualTo(CommandStatus.EXPIRED);
-        assertThat(arrivalConsumed(setup)).isFalse();
+        assertThat(departureConsumed(setup)).isFalse();
         assertThat(eventTypesOf(setup)).doesNotContain(EventType.UNLOCK_UNCONFIRMED);
         scan(setup, pin);
         assertThat(latestCommand(setup).getType()).isEqualTo(CommandType.UNLOCK);
@@ -182,7 +182,7 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
     @Test
     void lateRejectionAfterExpiryStillProvesTheDoorStayedLocked() throws Exception {
         Setup setup = setupAroundNow();
-        String pin = issueCode(setup);
+        String pin = checkedInDeparturePin(setup);
         scan(setup, pin);
         DeviceCommand unlock = latestCommand(setup);
         expireNow(unlock);
@@ -190,14 +190,14 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
         sendAck(setup, unlock.getId(), "REJECTED");
 
         assertThat(reload(unlock).getStatus()).isEqualTo(CommandStatus.EXPIRED);
-        assertThat(arrivalConsumed(setup)).isFalse();
+        assertThat(departureConsumed(setup)).isFalse();
     }
 
     @Test
     @ExtendWith(OutputCaptureExtension.class)
     void pinNeverAppearsInLogsEventsNotificationsOrAudit(CapturedOutput output) throws Exception {
         Setup setup = setupAroundNow();
-        String pin = issueCode(setup);
+        String pin = checkedInDeparturePin(setup);
         scan(setup, pin);
         DeviceCommand rejected = latestCommand(setup);
         sendAck(setup, rejected.getId(), "REJECTED");
@@ -219,8 +219,16 @@ class UnlockFailureAccessIntegrationTest extends DeviceTestSupport {
                 + "where b.id = ? and l.detail like ?", Integer.class, boxId, "%" + pin + "%")).isZero();
     }
 
-    private boolean arrivalConsumed(Setup setup) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("select arrival_consumed_at is not null from access_codes "
+    //the departure pin is used up when the compartment opens, so the failure rules are checked with it
+    //the arrival pin is used up only by the check-in, see ArrivalPinCheckInIntegrationTest
+    private String checkedInDeparturePin(Setup setup) throws Exception {
+        String pin = issueDepartureCode(setup);
+        assertThat(reservationService.markCheckedIn(UUID.fromString(setup.cabinId()), Instant.now())).isTrue();
+        return pin;
+    }
+
+    private boolean departureConsumed(Setup setup) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("select departure_consumed_at is not null from access_codes "
                 + "where reservation_id = ? and revoked_at is null", Boolean.class, UUID.fromString(setup.reservationId())));
     }
 

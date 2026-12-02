@@ -102,14 +102,19 @@ public class DeviceEventService {
         }
         Optional<Slot> foundSlot;
         UUID reservationId = null;
+        UUID checkInId = null;
         if (touchesReservation(event.type())) {
             Optional<Slot> candidate = slots.findByKeyBoxIdAndSlotNumber(box.getId(), event.slot());
             if (candidate.isPresent()) {
                 UUID cabinId = candidate.get().getCabinId();
                 cabins.lockForUpdate(cabinId);
-                reservationId = event.type() == EventType.KEY_REMOVED
-                        ? reservations.lockCheckInCandidate(cabinId, occurredAt).orElse(null)
-                        : reservations.lockCheckOutCandidate(cabinId).orElse(null);
+                if (event.type() != EventType.KEY_REMOVED) {
+                    reservationId = reservations.lockCheckOutCandidate(cabinId).orElse(null);
+                }
+                Instant keyRemovedAt = keyRemovedMoment(event.type(), occurredAt, candidate.get());
+                if (keyRemovedAt != null) {
+                    checkInId = reservations.lockCheckInCandidate(cabinId, keyRemovedAt).orElse(null);
+                }
                 foundSlot = findSlot(box, event.slot());
             } else {
                 foundSlot = Optional.empty();
@@ -128,7 +133,22 @@ public class DeviceEventService {
             return;
         }
         DeviceEvent recorded = recorder.record(box, event.slot(), occurredAt, event);
-        apply(box, foundSlot.get(), recorded, reservationId);
+        apply(box, foundSlot.get(), recorded, reservationId, checkInId);
+    }
+
+    //the moment the key left the box, when this event can be the one that completes the check-in of the opening
+    //it is the key event itself or the one stored from the earlier event, the other half must already be known
+    private Instant keyRemovedMoment(EventType type, Instant occurredAt, Slot slot) {
+        if (slot.getOpeningKind() == null || !slot.getOpeningKind().canCheckIn()) {
+            return null;
+        }
+        if (type == EventType.KEY_REMOVED && slot.getOpeningDoorClosedAt() != null) {
+            return occurredAt;
+        }
+        if (type == EventType.DOOR_CLOSED) {
+            return slot.getOpeningKeyRemovedAt();
+        }
+        return null;
     }
 
     private void warnInvalid(String deviceId, EventType type, Integer slot, String reason) {
@@ -173,12 +193,12 @@ public class DeviceEventService {
         };
     }
 
-    private void apply(KeyBox box, Slot slot, DeviceEvent event, UUID reservationId) {
+    private void apply(KeyBox box, Slot slot, DeviceEvent event, UUID reservationId, UUID checkInId) {
         Instant occurredAt = event.getOccurredAt();
         switch (event.getType()) {
             case DOOR_OPENED -> onDoorOpened(box, slot, event);
-            case DOOR_CLOSED -> onDoorClosed(slot, reservationId);
-            case KEY_REMOVED -> onKeyRemoved(box, slot, occurredAt, reservationId);
+            case DOOR_CLOSED -> onDoorClosed(slot, occurredAt, reservationId, checkInId);
+            case KEY_REMOVED -> onKeyRemoved(box, slot, occurredAt, checkInId);
             case KEY_RETURNED -> onKeyReturned(slot, reservationId);
             default -> {
                 //the other types are only history and alerts
@@ -190,6 +210,7 @@ public class DeviceEventService {
     //in degraded mode the box decides alone, so the opening must follow an offline code report instead
     private void onDoorOpened(KeyBox box, Slot slot, DeviceEvent door) {
         slot.doorOpened();
+        slot.openingDoorOpened();
         Instant occurredAt = door.getOccurredAt();
         if (wasDegradedAt(box, occurredAt)) {
             offlineDoors.onDoorOpened(door);
@@ -197,6 +218,8 @@ public class DeviceEventService {
         }
         Instant since = occurredAt.minus(properties.unlockGrace());
         if (commands.countRecentUnlocks(box.getId(), slot.getSlotNumber(), since) == 0) {
+            //an old opening must not turn this forced door into a check-in
+            slot.clearOpening();
             recorder.record(box, slot.getSlotNumber(), EventType.UNAUTHORIZED_DOOR_OPEN, occurredAt,
                     "door opened without an unlock command");
         }
@@ -204,8 +227,9 @@ public class DeviceEventService {
 
     //the box releases a key only behind an open door (waiting door open, then waiting key event)
     //unknown door state is accepted because a box may not have reported its doors yet
-    private void onKeyRemoved(KeyBox box, Slot slot, Instant occurredAt, UUID reservationId) {
-        if (slot.getDoorState() == DoorState.CLOSED) {
+    //a door close of the same opening may be processed first, the key then still left the box before it
+    private void onKeyRemoved(KeyBox box, Slot slot, Instant occurredAt, UUID checkInId) {
+        if (slot.getDoorState() == DoorState.CLOSED && !slot.openingDoorClosedNotBefore(occurredAt)) {
             warnInvalid(box.getDeviceId(), EventType.KEY_REMOVED, slot.getSlotNumber(), "door is closed");
             recorder.record(box, slot.getSlotNumber(), EventType.KEY_STATE_CONFLICT, occurredAt, null);
             return;
@@ -215,10 +239,20 @@ public class DeviceEventService {
             return;
         }
         slot.keyRemoved();
-        boolean updated = reservationId != null && reservations.markCheckedInReservation(reservationId);
-        if (!updated) {
+        slot.openingKeyRemoved(occurredAt);
+        completeCheckInIfReady(slot, checkInId);
+    }
+
+    //a stay starts only when one opening shows the key removed and the door closed, the order does not matter
+    //an opening of a staff card or of a departure pin never starts a stay
+    private void completeCheckInIfReady(Slot slot, UUID checkInId) {
+        if (!slot.openingReadyForCheckIn()) {
+            return;
+        }
+        if (checkInId == null || !reservations.markCheckedInReservation(checkInId)) {
             log.info("key removed from slot {} but no confirmed stay is running", slot.getSlotNumber());
         }
+        slot.clearOpening();
     }
 
     private void onKeyReturned(Slot slot, UUID reservationId) {
@@ -231,9 +265,11 @@ public class DeviceEventService {
         completeCheckOutIfReady(slot, reservationId);
     }
 
-    private void onDoorClosed(Slot slot, UUID reservationId) {
+    private void onDoorClosed(Slot slot, Instant occurredAt, UUID reservationId, UUID checkInId) {
         slot.doorClosed();
+        slot.openingDoorClosed(occurredAt);
         completeCheckOutIfReady(slot, reservationId);
+        completeCheckInIfReady(slot, checkInId);
     }
 
     //a stay ends only when the key is back in the box and the door is closed, in any event order

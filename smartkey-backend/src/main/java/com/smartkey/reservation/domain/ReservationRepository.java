@@ -128,7 +128,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
 
     @Query(value = """
             select * from reservations
-            where status = 'CHECKED_IN' and check_out_at < :before
+            where status = 'CHECKED_IN' and check_out_at <= :before
             order by check_out_at
             for update skip locked
             """, nativeQuery = true)

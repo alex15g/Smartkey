@@ -38,6 +38,8 @@ import com.smartkey.device.service.CommandPublisher;
 import com.smartkey.device.service.DeviceMessageRouter;
 import com.smartkey.reservation.domain.Reservation;
 import com.smartkey.reservation.domain.ReservationRepository;
+import com.smartkey.reservation.domain.ReservationStatus;
+import com.smartkey.reservation.service.ReservationService;
 import com.smartkey.support.PostgresTestBase;
 
 //shared steps of the device tests: an owner with a cabin, a box with a slot and a stay
@@ -71,6 +73,9 @@ public abstract class DeviceTestSupport extends PostgresTestBase {
 
     @Autowired
     protected JdbcTemplate jdbc;
+
+    @Autowired
+    protected ReservationService reservationService;
 
     @MockitoBean
     protected CommandPublisher publisher;
@@ -189,6 +194,31 @@ public abstract class DeviceTestSupport extends PostgresTestBase {
                         .header("Authorization", "Bearer " + setup.token()))
                 .andExpect(status().isCreated()).andReturn();
         return readField(result, "departureCode");
+    }
+
+    //arrival and departure pin of one issue call, they belong to the same code row
+    protected String[] issueBothCodes(Setup setup) throws Exception {
+        MvcResult result = mvc.perform(post("/api/reservations/" + setup.reservationId() + "/access-code")
+                        .header("Authorization", "Bearer " + setup.token()))
+                .andExpect(status().isCreated()).andReturn();
+        return new String[] {readField(result, "arrivalCode"), readField(result, "departureCode")};
+    }
+
+    //the real check-in flow: the arrival pin opens, then door opened, key removed and door closed one second apart
+    protected void checkInWithArrivalPin(Setup setup, String arrivalCode, Instant firstEventAt) {
+        scan(setup, arrivalCode);
+        sendEvent(setup, EventType.DOOR_OPENED, 1, firstEventAt);
+        sendEvent(setup, EventType.KEY_REMOVED, 1, firstEventAt.plusSeconds(1));
+        sendEvent(setup, EventType.DOOR_CLOSED, 1, firstEventAt.plusSeconds(2));
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+    }
+
+    //for tests about what happens after the check-in, when the stay is already over and no pin can be issued
+    //the key leaves the box and the stay is started through the service, without an opening
+    protected void checkInDirectly(Setup setup, Instant at) {
+        sendEvent(setup, EventType.KEY_REMOVED, 1, at);
+        assertThat(reservationService.markCheckedIn(UUID.fromString(setup.cabinId()), at)).isTrue();
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
     }
 
     //messages from the box

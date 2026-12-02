@@ -60,8 +60,9 @@ class SlotSnapshotReconcileIntegrationTest extends DeviceTestSupport {
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
         assertThat(reservationOf(setup).getVersion()).isEqualTo(version);
         assertThat(eventTypesOf(setup)).containsOnlyOnce(EventType.SLOT_STATE_RECONCILED);
-        assertThat(eventRepository.findFirstByKeyBoxIdAndSlotNumberOrderByOccurredAtDesc(
-                UUID.fromString(setup.keyBoxId()), 1).orElseThrow().getOccurredAt()).isEqualTo(now);
+        assertThat(eventRepository.findFirstByKeyBoxIdAndSlotNumberAndTypeInOrderByOccurredAtDesc(
+                UUID.fromString(setup.keyBoxId()), 1, java.util.Set.of(EventType.SLOT_STATE_RECONCILED))
+                .orElseThrow().getOccurredAt()).isEqualTo(now);
         assertThat(notificationsOf(setup, "DEVICE_SLOT_STATE_RECONCILED")).isEqualTo(1);
     }
 
@@ -167,9 +168,10 @@ class SlotSnapshotReconcileIntegrationTest extends DeviceTestSupport {
         assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.WITH_GUEST);
     }
 
-    //door opened, key taken, door closed a minute ago: the guest is checked in
+    //arrival pin, then door opened, key taken, door closed a minute ago: the guest is checked in
     private Setup checkedInStay() throws Exception {
         Setup setup = setupAroundNow();
+        scan(setup, issueCode(setup));
         sendEvent(setup, EventType.DOOR_OPENED, 1, now.minusSeconds(60));
         sendEvent(setup, EventType.KEY_REMOVED, 1, now.minusSeconds(59));
         sendEvent(setup, EventType.DOOR_CLOSED, 1, now.minusSeconds(58));

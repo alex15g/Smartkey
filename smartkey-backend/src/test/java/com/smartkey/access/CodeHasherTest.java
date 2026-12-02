@@ -53,6 +53,6 @@ class CodeHasherTest {
     }
 
     private CodeHasher hasher(String pepper) {
-        return new CodeHasher(new AccessProperties(pepper, "key", 5, Duration.ofMinutes(10), Duration.ofHours(2), Duration.ofHours(2)));
+        return new CodeHasher(new AccessProperties(pepper, "key", 5, Duration.ofMinutes(10), Duration.ofHours(2)));
     }
 }

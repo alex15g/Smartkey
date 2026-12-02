@@ -237,8 +237,8 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
     void stayThatKeepsTheKeyBecomesOverdueAndEndsWhenItIsReturned() throws Exception {
         Instant checkOut = Instant.now().minus(2, ChronoUnit.HOURS);
         Setup setup = setupStay(Instant.now().minus(3, ChronoUnit.HOURS), checkOut);
-        sendEvent(setup, EventType.KEY_REMOVED, 1, Instant.now().minus(150, ChronoUnit.MINUTES));
-        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+        //the stay is already over, so it is checked in directly, inside its own dates
+        checkInDirectly(setup, Instant.now().minus(150, ChronoUnit.MINUTES));
 
         //inside the tolerance nothing happens
         reservations.markOverdue(Instant.now().minus(3, ChronoUnit.HOURS));
@@ -272,7 +272,7 @@ class DeviceReliabilityIntegrationTest extends DeviceTestSupport {
     void concurrentOverdueJobsTransitionAStayOnlyOnce() throws Exception {
         Instant checkOut = Instant.now().minus(2, ChronoUnit.HOURS);
         Setup setup = setupStay(Instant.now().minus(3, ChronoUnit.HOURS), checkOut);
-        sendEvent(setup, EventType.KEY_REMOVED, 1, Instant.now().minus(150, ChronoUnit.MINUTES));
+        checkInDirectly(setup, Instant.now().minus(150, ChronoUnit.MINUTES));
         ExecutorService pool = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch go = new CountDownLatch(1);

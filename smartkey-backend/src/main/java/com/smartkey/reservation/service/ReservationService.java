@@ -387,6 +387,7 @@ public class ReservationService implements ReservationGateway {
                     reservation.markCheckedIn();
                     stayTimeRequests.rejectPendingOfKind(reservationId, StayTimeKind.EARLY_CHECK_IN,
                             "the guest already checked in", clock.instant());
+                    events.publishEvent(new ReservationCheckedInEvent(reservationId));
                     return true;
                 }).orElse(false);
     }
@@ -417,7 +418,8 @@ public class ReservationService implements ReservationGateway {
         return lockCheckOutCandidate(cabinId).map(this::markCheckedOutReservation).orElse(false);
     }
 
-    //checked-in stays that ended before the threshold and still have the key
+    //checked-in stays whose check-out is at or before the threshold and that still have the key
+    //the threshold is now minus the departure grace, so a stay is overdue exactly when its departure pin window ends
     @Transactional
     public int markOverdue(Instant threshold) {
         List<Reservation> late = reservations.lockOverdueBefore(threshold);

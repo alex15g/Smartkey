@@ -24,6 +24,7 @@ import com.smartkey.device.domain.KeyBoxRepository;
 import com.smartkey.device.domain.OfflineCode;
 import com.smartkey.device.domain.OfflineCodeKind;
 import com.smartkey.device.domain.OfflineCodeRepository;
+import com.smartkey.device.domain.OpeningKind;
 import com.smartkey.device.domain.Slot;
 import com.smartkey.device.domain.SlotRepository;
 import com.smartkey.device.protocol.EventMessage;
@@ -177,6 +178,8 @@ public class OfflineCodeService {
         DeviceEvent report = recorder.record(box, code.getSlotNumber(), occurredAt, event);
         offlineDoors.onOfflineCodeReported(report);
         attempts.save(AccessAttempt.offlineGranted(code.getCabinId(), code.getId(), occurredAt));
+        //the key removed and door closed that follow this report can check a guest in
+        slots.beginOpening(box.getId(), code.getSlotNumber(), OpeningKind.OFFLINE_CODE);
         //an older list is not a reason to refuse, the box really opened with the code it had
         long currentVersion = locked.getCodesVersion();
         locked.bumpCodesVersion();

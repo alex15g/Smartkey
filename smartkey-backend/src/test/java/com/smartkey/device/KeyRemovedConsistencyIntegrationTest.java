@@ -57,6 +57,7 @@ class KeyRemovedConsistencyIntegrationTest extends DeviceTestSupport {
     @Test
     void validSequenceAfterARejectedKeyEventIsStillApplied() throws Exception {
         Setup setup = setupAroundNow();
+        scan(setup, issueCode(setup));
         sendEvent(setup, EventType.DOOR_CLOSED, 1, at(1));
         sendEvent(setup, EventType.KEY_REMOVED, 1, at(2));
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
@@ -73,27 +74,34 @@ class KeyRemovedConsistencyIntegrationTest extends DeviceTestSupport {
     @Test
     void repeatedKeyRemovedWithANewIdDoesNotChangeTheStateAgain() throws Exception {
         Setup setup = setupAroundNow();
+        scan(setup, issueCode(setup));
         sendEvent(setup, EventType.DOOR_OPENED, 1, at(1));
         sendEvent(setup, EventType.KEY_REMOVED, 1, at(2));
-        long versionAfterCheckIn = reservationOf(setup).getVersion();
+        long versionBeforeTheRepeat = reservationOf(setup).getVersion();
 
         sendEvent(setup, EventType.KEY_REMOVED, 1, at(3));
 
         assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.WITH_GUEST);
-        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
-        assertThat(reservationOf(setup).getVersion()).isEqualTo(versionAfterCheckIn);
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
+        assertThat(reservationOf(setup).getVersion()).isEqualTo(versionBeforeTheRepeat);
         assertThat(eventTypesOf(setup).stream().filter(type -> type == EventType.KEY_REMOVED)).hasSize(2);
         assertThat(eventTypesOf(setup)).doesNotContain(EventType.KEY_STATE_CONFLICT);
+
+        //the door close of the same opening completes the check-in once
+        sendEvent(setup, EventType.DOOR_CLOSED, 1, at(4));
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
     }
 
     @Test
     void sameMessageDeliveredTwiceIsStoredOnce() throws Exception {
         Setup setup = setupAroundNow();
+        scan(setup, issueCode(setup));
         sendEvent(setup, EventType.DOOR_OPENED, 1, at(1));
         String message = event(UUID.randomUUID(), EventType.KEY_REMOVED, at(2));
 
         router.route(Topics.of(setup.deviceId(), Channel.EVENTS), message);
         router.route(Topics.of(setup.deviceId(), Channel.EVENTS), message);
+        sendEvent(setup, EventType.DOOR_CLOSED, 1, at(3));
 
         assertThat(eventTypesOf(setup)).containsOnlyOnce(EventType.KEY_REMOVED);
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
@@ -107,15 +115,14 @@ class KeyRemovedConsistencyIntegrationTest extends DeviceTestSupport {
         sendEvent(setup, EventType.KEY_REMOVED, 1, at(1));
 
         assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.WITH_GUEST);
-        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+        //no opening started this removal, so the stay is not checked in
+        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
     }
 
     @Test
     void lateKeyRemovedCannotOverwriteANewerReturn() throws Exception {
         Setup setup = setupStay(Instant.now().minus(2, ChronoUnit.DAYS), Instant.now().plus(3, ChronoUnit.HOURS));
-        sendEvent(setup, EventType.DOOR_OPENED, 1, at(1));
-        sendEvent(setup, EventType.KEY_REMOVED, 1, at(2));
-        sendEvent(setup, EventType.DOOR_CLOSED, 1, at(3));
+        checkInWithArrivalPin(setup, issueCode(setup), at(1));
         scan(setup, issueDepartureCode(setup));
         sendEvent(setup, EventType.DOOR_OPENED, 1, at(10));
         sendEvent(setup, EventType.KEY_RETURNED, 1, at(11));

@@ -66,6 +66,6 @@ class CardUidHasherTest {
     }
 
     private AccessProperties properties(String pepper) {
-        return new AccessProperties(pepper, "key", 5, Duration.ofMinutes(10), Duration.ofHours(2), Duration.ofHours(2));
+        return new AccessProperties(pepper, "key", 5, Duration.ofMinutes(10), Duration.ofHours(2));
     }
 }

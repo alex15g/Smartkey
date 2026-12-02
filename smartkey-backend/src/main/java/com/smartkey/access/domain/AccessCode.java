@@ -106,6 +106,13 @@ public class AccessCode {
         return phase;
     }
 
+    //the arrival pin is used up by the check-in of the stay, not by the opening of the compartment
+    public void useArrivalOnCheckIn(Instant now) {
+        if (arrivalCodeHmac != null && arrivalConsumedAt == null) {
+            arrivalConsumedAt = now;
+        }
+    }
+
     //undoes one consumption, used only when the box proved that the door stayed locked
     public boolean restore(AccessPhase phase) {
         if (revokedAt != null) {

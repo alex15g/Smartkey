@@ -70,12 +70,16 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
     private DeviceEventService deviceEvents;
 
     @Test
-    void ownerIssuesCodeAndDeviceOpensOnlyOnce() throws Exception {
+    void arrivalPinOpensAgainUntilTheStayIsCheckedIn() throws Exception {
         Setup setup = confirmedStayAroundNow();
         String code = issueCode(setup.token(), setup.reservationId());
 
         verify(setup.cabinId(), code, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("GRANTED"))
                 .andExpect(jsonPath("$.phase").value("ARRIVAL"));
+        //the arrival pin is used up by the check-in, not by the opening
+        verify(setup.cabinId(), code, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("GRANTED"));
+
+        assertThat(reservations.markCheckedIn(UUID.fromString(setup.cabinId()), Instant.now())).isTrue();
         verify(setup.cabinId(), code, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
     }
 
@@ -86,9 +90,8 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
         String code = issueDepartureCode(setup.token(), setup.reservationId());
 
         verify(setup.cabinId(), code, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("DENIED"));
-        String deviceId = jdbc.queryForObject("select device_id from key_boxes k join slots s on s.key_box_id = k.id "
-                + "where s.cabin_id = ?", String.class, UUID.fromString(setup.cabinId()));
-        deviceEvents.handle(deviceId, new EventMessage(UUID.randomUUID(), EventType.KEY_REMOVED, 1, Instant.now(), null));
+        //the physical check-in itself (opening, key removed, door closed) is covered by the device tests
+        assertThat(reservations.markCheckedIn(UUID.fromString(setup.cabinId()), Instant.now())).isTrue();
         assertThat(reservations.get(UUID.fromString(setup.reservationId())).getStatus())
                 .isEqualTo(com.smartkey.reservation.domain.ReservationStatus.CHECKED_IN);
         verify(setup.cabinId(), code, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("GRANTED"))
@@ -357,8 +360,12 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
         String code = issueCode(setup.token(), setup.reservationId());
         verify(setup.cabinId(), code, DEVICE_KEY).andExpect(jsonPath("$.outcome").value("GRANTED"));
 
+        //the opening does not use the arrival pin up, the check-in does
+        state(setup.token(), setup.reservationId()).andExpect(jsonPath("$.arrival").value("ACTIVE"))
+                .andExpect(jsonPath("$.validPair").value(true));
+        assertThat(reservations.markCheckedIn(UUID.fromString(setup.cabinId()), Instant.now())).isTrue();
         state(setup.token(), setup.reservationId()).andExpect(jsonPath("$.arrival").value("USED"))
-                .andExpect(jsonPath("$.validPair").value(false));
+                .andExpect(jsonPath("$.validPair").value(true));
 
         Setup expired = confirmedStayAroundNow();
         issue(expired.token(), expired.reservationId()).andExpect(status().isCreated());
@@ -416,7 +423,7 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
     }
 
     @Test
-    void onlyOneOfManyConcurrentScansWinsTheSameCode() throws Exception {
+    void everyConcurrentScanWithTheArrivalPinOpensAndTheCheckInUsesItUpOnce() throws Exception {
         Setup setup = confirmedStayAroundNow();
         String code = issueCode(setup.token(), setup.reservationId());
         UUID cabinId = UUID.fromString(setup.cabinId());
@@ -445,7 +452,10 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
         }
         pool.shutdown();
 
-        assertThat(granted).isEqualTo(1);
+        assertThat(granted).isEqualTo(threads);
+        assertThat(reservations.markCheckedIn(cabinId, Instant.now())).isTrue();
+        assertThat(reservations.markCheckedIn(cabinId, Instant.now())).isFalse();
+        assertThat(verification.verify(cabinId, code).outcome()).isEqualTo(AccessOutcome.DENIED);
     }
 
     @Test
@@ -484,7 +494,7 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
     }
 
     @Test
-    void scanAndKeyRemovalAreSerializedForTheSameCabin() throws Exception {
+    void scanAndKeyRemovalAreSerializedForTheSameCabinWithoutDeadlock() throws Exception {
         Setup setup = confirmedStayAroundNow();
         String arrivalCode = issueCode(setup.token(), setup.reservationId());
         String deviceId = jdbc.queryForObject("select device_id from key_boxes k join slots s on s.key_box_id = k.id "
@@ -512,9 +522,10 @@ class AccessCodeIntegrationTest extends PostgresTestBase {
         keyRemoved.get(30, TimeUnit.SECONDS);
         pool.shutdown();
 
+        //a key removal alone, without an opening and a door close, does not check the stay in
         assertThat(reservations.get(UUID.fromString(setup.reservationId())).getStatus())
-                .isEqualTo(com.smartkey.reservation.domain.ReservationStatus.CHECKED_IN);
-        assertThat(verification.verify(cabinId, arrivalCode).outcome()).isEqualTo(AccessOutcome.DENIED);
+                .isEqualTo(com.smartkey.reservation.domain.ReservationStatus.CONFIRMED);
+        assertThat(verification.verify(cabinId, arrivalCode).outcome()).isEqualTo(AccessOutcome.GRANTED);
     }
 
     @Test

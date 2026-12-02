@@ -93,7 +93,8 @@ smartkey:
     max-attempts: 5
     heartbeat-timeout: 90s
   reservation:
-    overdue-tolerance: 1h
+    #end of the departure pin window and moment a checked-in stay becomes overdue
+    departure-grace: ${SMARTKEY_DEPARTURE_GRACE:2h}
     stay-time-max-shift: ${SMARTKEY_RESERVATION_STAY_TIME_MAX_SHIFT:PT6H}
   owner-notifications:
     missing-codes-lead: 6h

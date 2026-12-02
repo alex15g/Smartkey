@@ -84,6 +84,10 @@ public class AccessVerificationService implements AccessGateway {
                     if (!permits(status, phase) || !candidate.isUsable(phase, now)) {
                         return AccessDecision.denied();
                     }
+                    if (phase == AccessPhase.ARRIVAL) {
+                        //the arrival pin is used up when the key leaves the box (check-in), until then it opens again
+                        return AccessDecision.granted(phase, candidate.getId());
+                    }
                     return codes.findActiveByCabinIdAndHmacForUpdate(cabinId, hmac)
                             .filter(locked -> locked.getReservationId().equals(candidate.getReservationId()))
                             .map(locked -> locked.phaseForHmac(hmac)

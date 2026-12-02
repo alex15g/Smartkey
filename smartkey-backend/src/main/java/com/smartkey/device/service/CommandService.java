@@ -20,6 +20,8 @@ import com.smartkey.device.domain.DeviceCommand;
 import com.smartkey.device.domain.DeviceCommandRepository;
 import com.smartkey.device.domain.KeyBox;
 import com.smartkey.device.domain.KeyBoxRepository;
+import com.smartkey.device.domain.OpeningKind;
+import com.smartkey.device.domain.SlotRepository;
 import com.smartkey.device.protocol.AckMessage;
 import com.smartkey.device.protocol.AckStatus;
 import com.smartkey.device.protocol.CommandMessage;
@@ -38,11 +40,13 @@ public class CommandService {
     private final Clock clock;
     private final UnlockOutcomes unlockOutcomes;
     private final KeyBoxRepository boxes;
+    private final SlotRepository slots;
 
     public CommandService(DeviceCommandRepository commands, DeviceProperties properties, ObjectMapper mapper,
                           ApplicationEventPublisher events, Clock clock, UnlockOutcomes unlockOutcomes,
-                          KeyBoxRepository boxes) {
+                          KeyBoxRepository boxes, SlotRepository slots) {
         this.boxes = boxes;
+        this.slots = slots;
         this.commands = commands;
         this.properties = properties;
         this.mapper = mapper;
@@ -59,6 +63,8 @@ public class CommandService {
         CommandMessage message = CommandMessage.unlock(id, slot, phase, now, expiresAt);
         DeviceCommand command = new DeviceCommand(id, box, slot, CommandType.UNLOCK, toJson(message), now, expiresAt);
         command.linkAccessCode(accessCodeId, phase);
+        slots.beginOpening(box.getId(), slot, phase == AccessPhase.ARRIVAL ? OpeningKind.ARRIVAL_PIN
+                : OpeningKind.DEPARTURE_PIN);
         return save(command);
     }
 
@@ -68,6 +74,7 @@ public class CommandService {
         Instant now = clock.instant();
         UUID id = UUID.randomUUID();
         Instant expiresAt = now.plus(properties.unlockTtl());
+        slots.beginOpening(box.getId(), slot, OpeningKind.OWNER);
         return save(box, slot, CommandType.UNLOCK, CommandMessage.ownerUnlock(id, slot, now, expiresAt), now, expiresAt);
     }
 
@@ -77,6 +84,7 @@ public class CommandService {
         Instant now = clock.instant();
         UUID id = UUID.randomUUID();
         Instant expiresAt = now.plus(properties.unlockTtl());
+        slots.beginOpening(box.getId(), slot, OpeningKind.STAFF_CARD);
         return save(box, slot, CommandType.UNLOCK, CommandMessage.staffUnlock(id, slot, now, expiresAt), now, expiresAt);
     }
 

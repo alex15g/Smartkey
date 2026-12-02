@@ -70,11 +70,9 @@ class CheckOutDoorRuleIntegrationTest extends DeviceTestSupport {
     @Test
     void doorNeverClosedKeepsTheStayOpenAndOverdueStillApplies() throws Exception {
         Setup setup = setupStay(Instant.now().minus(3, ChronoUnit.HOURS), Instant.now().minus(2, ChronoUnit.HOURS));
-        //events inside the past stay, so the check-in candidate is found
+        //the stay is already over, so no pin can open it: it is checked in directly, inside its own dates
         Instant inStay = Instant.now().minus(150, ChronoUnit.MINUTES);
-        sendEvent(setup, EventType.DOOR_OPENED, 1, inStay.plusSeconds(1));
-        sendEvent(setup, EventType.KEY_REMOVED, 1, inStay.plusSeconds(2));
-        sendEvent(setup, EventType.DOOR_CLOSED, 1, inStay.plusSeconds(3));
+        checkInDirectly(setup, inStay.plusSeconds(2));
         sendEvent(setup, EventType.DOOR_OPENED, 1, inStay.plusSeconds(10));
         sendEvent(setup, EventType.KEY_RETURNED, 1, inStay.plusSeconds(11));
         assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
@@ -126,13 +124,10 @@ class CheckOutDoorRuleIntegrationTest extends DeviceTestSupport {
         assertThat(slotOf(setup).getKeyState()).isEqualTo(KeyState.IN_BOX);
     }
 
-    //door opened, key removed, door closed
+    //arrival pin, door opened, key removed, door closed
     private Setup checkedInStay() throws Exception {
         Setup setup = setupStay(Instant.now().minus(2, ChronoUnit.DAYS), Instant.now().plus(3, ChronoUnit.HOURS));
-        sendEvent(setup, EventType.DOOR_OPENED, 1, at(1));
-        sendEvent(setup, EventType.KEY_REMOVED, 1, at(2));
-        sendEvent(setup, EventType.DOOR_CLOSED, 1, at(3));
-        assertThat(reservationOf(setup).getStatus()).isEqualTo(ReservationStatus.CHECKED_IN);
+        checkInWithArrivalPin(setup, issueCode(setup), at(1));
         return setup;
     }
 

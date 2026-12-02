@@ -10,11 +10,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.access.domain.AccessDecision;
 import com.smartkey.access.domain.AccessOutcome;
+import com.smartkey.access.domain.AccessPhase;
 import com.smartkey.access.domain.StaffCardDecision;
 import com.smartkey.access.service.AccessGateway;
 import com.smartkey.device.domain.EventType;
 import com.smartkey.device.domain.KeyBox;
 import com.smartkey.device.domain.KeyBoxRepository;
+import com.smartkey.device.domain.KeyState;
 import com.smartkey.device.domain.Slot;
 import com.smartkey.device.domain.SlotRepository;
 import com.smartkey.device.protocol.ScanMessage;
@@ -113,6 +115,10 @@ public class ScanService {
         if (decision.outcome() == AccessOutcome.GRANTED) {
             recorder.record(box, slot.getSlotNumber(), EventType.SCAN_ACCEPTED, scan.scannedAt(), null);
             commands.enqueueUnlock(box, slot.getSlotNumber(), decision.phase(), decision.codeId());
+            //the box opens anyway, the pin stays unused and the owner learns that the key is not where it should be
+            if (decision.phase() == AccessPhase.ARRIVAL && slot.getKeyState() == KeyState.WITH_GUEST) {
+                recorder.record(box, slot.getSlotNumber(), EventType.ARRIVAL_KEY_MISSING, scan.scannedAt(), null);
+            }
             return;
         }
         recorder.record(box, slot.getSlotNumber(), EventType.SCAN_REJECTED, scan.scannedAt(), decision.outcome().name());

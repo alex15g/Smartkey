@@ -16,6 +16,7 @@ import com.smartkey.access.service.AccessCodeState.PhaseState;
 import com.smartkey.cabin.service.CabinGateway;
 import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.service.ReservationGateway;
+import com.smartkey.reservation.service.ReservationProperties;
 import com.smartkey.reservation.service.ReservationView;
 import com.smartkey.shared.error.BusinessRuleException;
 
@@ -31,12 +32,15 @@ public class AccessCodeService {
     private final CodeHasher hasher;
     private final CanonicalDeviceIdentityProvider deviceIdentity;
     private final AccessProperties properties;
+    private final ReservationProperties reservationProperties;
     private final Clock clock;
     private final ApplicationEventPublisher events;
 
     public AccessCodeService(AccessCodeRepository codes, ReservationGateway reservations, CabinGateway cabins,
                              CodeGenerator generator, CodeHasher hasher, CanonicalDeviceIdentityProvider deviceIdentity,
-                             AccessProperties properties, Clock clock, ApplicationEventPublisher events) {
+                             AccessProperties properties, ReservationProperties reservationProperties, Clock clock,
+                             ApplicationEventPublisher events) {
+        this.reservationProperties = reservationProperties;
         this.codes = codes;
         this.reservations = reservations;
         this.cabins = cabins;
@@ -115,7 +119,7 @@ public class AccessCodeService {
 
         Instant now = clock.instant();
         AccessWindows windows = AccessWindows.forStay(reservation.checkIn(), reservation.checkOut(),
-                properties.departureLead(), properties.departureGrace());
+                properties.departureLead(), reservationProperties.departureGrace());
         boolean arrivalAllowed = reservation.status() == ReservationStatus.CONFIRMED;
         if (arrivalAllowed && !now.isBefore(windows.arrivalUntil())) {
             throw new BusinessRuleException("the arrival access window has expired");
