@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
@@ -20,14 +21,17 @@
 #include "digital_input.h"
 #include "display.h"
 #include "guard_store.h"
+#include "journal_store.h"
 #include "keypad.h"
 #include "lock.h"
 #include "net_service.h"
 #include "offline_check.h"
 #include "rfid_service.h"
 #include "scan_limiter.h"
+#include "screen_view.h"
 #include "secure_wipe.h"
 #include "serial_console.h"
+#include "uuid.h"
 
 static const char *TAG = "app";
 
@@ -98,23 +102,26 @@ static bool post_mode(bool online) {
     return post(online ? BOX_EV_LINK_UP : BOX_EV_LINK_DOWN, 0);
 }
 
+static void report(device_event_type_t type, const char *name) {
+    ESP_LOGI(TAG, "event %s", name);
+    if (!net_service_report(type)) {
+        ESP_LOGW(TAG, "event %s not saved in the journal", name);
+    }
+}
+
 static void report_physical_event(box_event_type_t type) {
     switch (type) {
     case BOX_EV_DOOR_OPENED:
-        ESP_LOGI(TAG, "event DOOR_OPENED");
-        net_service_report(DEVICE_EVENT_DOOR_OPENED);
+        report(DEVICE_EVENT_DOOR_OPENED, "DOOR_OPENED");
         break;
     case BOX_EV_DOOR_CLOSED:
-        ESP_LOGI(TAG, "event DOOR_CLOSED");
-        net_service_report(DEVICE_EVENT_DOOR_CLOSED);
+        report(DEVICE_EVENT_DOOR_CLOSED, "DOOR_CLOSED");
         break;
     case BOX_EV_KEY_REMOVED:
-        ESP_LOGI(TAG, "event KEY_REMOVED");
-        net_service_report(DEVICE_EVENT_KEY_REMOVED);
+        report(DEVICE_EVENT_KEY_REMOVED, "KEY_REMOVED");
         break;
     case BOX_EV_KEY_RETURNED:
-        ESP_LOGI(TAG, "event KEY_RETURNED");
-        net_service_report(DEVICE_EVENT_KEY_RETURNED);
+        report(DEVICE_EVENT_KEY_RETURNED, "KEY_RETURNED");
         break;
     default:
         break;
@@ -125,6 +132,7 @@ static void report_physical_event(box_event_type_t type) {
 static void refresh_display(void) {
     static screen_view_t shown;
     static bool first = true;
+    uint32_t now = now_ms();
     const screen_view_t view = {
         .screen = box_fsm_screen(&fsm),
         .code_len = box_fsm_code_len(&fsm),
@@ -132,6 +140,8 @@ static void refresh_display(void) {
         .wifi_up = net_service_wifi_up(),
         .mqtt_up = net_service_mqtt_up(),
         .rfid_missing = rfid_service_missing(),
+        .clock = screen_clock_state(clock_synced(), now),
+        .lockout_left_s = box_fsm_lockout_left_s(&fsm, now),
     };
     if (first || !screen_view_equal(&view, &shown)) {
         first = false;
@@ -149,6 +159,10 @@ static void check_offline(const char *code) {
     offline_seq++;
     if (!clock_synced()) {
         ESP_LOGW(TAG, "offline code refused, the box has no valid time since the boot");
+        post(BOX_EV_DENIED, 0);
+    } else if (!journal_store_has_room()) {
+        //a use that cannot be logged must not open the box
+        ESP_LOGW(TAG, "offline code refused, the offline log is full");
         post(BOX_EV_DENIED, 0);
     } else if (!offline_check_submit(offline_seq, &codes, device_id, own_slot, code, now_s())) {
         ESP_LOGW(TAG, "offline check not started, code refused");
@@ -274,13 +288,37 @@ static void run_command(device_command_t *command) {
     static const char *names[] = {"UNLOCK", "DENY", "unsupported", "invalid", "SYNC_CODES"};
     const char *reason = cmd_reason_text(command_handler_run(&commands, command));
     command_release(command);
+    if (command->type == COMMAND_SYNC_CODES) {
+        //a resent list never clears a used mark, only a list without the code after its report was sent
+        journal_store_prune(&codes);
+        journal_store_mark_list(&codes);
+    }
     ESP_LOGI(TAG, "%s command: %s", names[command->type], reason == NULL ? "ok" : reason);
     if (!net_service_send_ack(command->command_id, reason)) {
         ESP_LOGW(TAG, "ack not queued, the backend will ask again");
     }
 }
 
-//the code is consumed in the flash before the pulse, a reset cannot make it usable again
+//the report carries the code id from SYNC_CODES, never the pin
+static device_event_t make_code_report(const char *code_ref) {
+    device_event_t report = {
+        .type = DEVICE_EVENT_OFFLINE_CODE_USED,
+        .slot = own_slot,
+        .mono_ms = clock_mono_ms(),
+        .has_time = true,
+        .occurred_s = now_s(),
+        .sync_version = codes.version,
+        //an offline code works only while the box is not online
+        .late = true,
+    };
+    uint8_t random[16];
+    esp_fill_random(random, sizeof(random));
+    uuid_v4_format(random, report.message_id);
+    strcpy(report.code_ref, code_ref);
+    return report;
+}
+
+//the report and the used mark are saved in one write before the pulse, a reset cannot make the code usable again
 static bool consume_offline_code(const char *code_ref) {
     int index = offline_list_find(&codes, code_ref);
     if (index < 0 || codes.codes[index].consumed) {
@@ -292,11 +330,13 @@ static bool consume_offline_code(const char *code_ref) {
         ESP_LOGW(TAG, "lock busy, offline code kept");
         return false;
     }
-    codes.codes[index].consumed = true;
-    esp_err_t err = codes_store_save(&codes);
-    if (err != ESP_OK) {
-        codes.codes[index].consumed = false;
-        ESP_LOGE(TAG, "offline code not consumed, box stays locked: %s", esp_err_to_name(err));
+    if (!clock_synced()) {
+        ESP_LOGW(TAG, "no valid time for the offline log, box stays locked");
+        return false;
+    }
+    const device_event_t report = make_code_report(code_ref);
+    if (!journal_store_grant(&codes, index, &report)) {
+        ESP_LOGE(TAG, "offline code use not logged, box stays locked");
         return false;
     }
     return true;
@@ -379,6 +419,12 @@ static void start_commands(const device_config_t *device) {
     codes_store_load(&codes);
     ESP_LOGI(TAG, "offline code list version %lld, %u codes for this slot", (long long)codes.version,
              (unsigned)codes.count);
+    if (journal_store_init() != ESP_OK) {
+        //every grant then fails, so offline codes are refused
+        ESP_LOGE(TAG, "offline log not started, offline codes are refused");
+    }
+    //marks are forgotten only after a new list is stored, never because the stored one could not be read
+    journal_store_mark_list(&codes);
     if (offline_check_start(post_offline_result, offline_budget_ms) == ESP_OK) {
         command_handler_use_codes(&commands, &codes, save_codes);
     } else {

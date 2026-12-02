@@ -127,6 +127,9 @@ box_mode_t box_fsm_mode(const box_fsm_t *fsm);
 box_screen_t box_fsm_screen(const box_fsm_t *fsm);
 size_t box_fsm_code_len(const box_fsm_t *fsm);
 
+//whole seconds left of the lockout rounded up, 0 outside the lockout
+uint32_t box_fsm_lockout_left_s(const box_fsm_t *fsm, uint32_t now_ms);
+
 const char *box_state_name(box_state_t state);
 const char *box_screen_name(box_screen_t screen);
 

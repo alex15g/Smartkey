@@ -41,6 +41,38 @@ static void input_text(size_t code_len, box_mode_t mode, screen_text_t *out) {
     snprintf(out->hint, sizeof(out->hint), "%u/%u  #:OK  *:STERGE", (unsigned)count, (unsigned)target);
 }
 
+screen_clock_t screen_clock_state(bool synced, uint32_t since_boot_ms) {
+    if (synced) {
+        return SCREEN_CLOCK_OK;
+    }
+    return since_boot_ms < SCREEN_CLOCK_WAIT_MS ? SCREEN_CLOCK_STARTING : SCREEN_CLOCK_MISSING;
+}
+
+void screen_format_mmss(uint32_t seconds, char out[SCREEN_MMSS_LEN + 1]) {
+    uint32_t minutes = seconds / 60;
+    seconds %= 60;
+    if (minutes > 99) {
+        minutes = 99;
+        seconds = 59;
+    }
+    out[0] = (char)('0' + minutes / 10);
+    out[1] = (char)('0' + minutes % 10);
+    out[2] = ':';
+    out[3] = (char)('0' + seconds / 10);
+    out[4] = (char)('0' + seconds % 10);
+    out[5] = '\0';
+}
+
+//the idle screen of a box without a time; the keypad still works
+static void idle_label(screen_clock_t clock, screen_label_t *label) {
+    if (clock == SCREEN_CLOCK_STARTING) {
+        label->hint = "SE PORNESTE...";
+    } else if (clock == SCREEN_CLOCK_MISSING) {
+        label->title = "FARA ORA";
+        label->hint = "CODURI OFFLINE OPRITE";
+    }
+}
+
 void screen_view_text(const screen_view_t *view, screen_text_t *out) {
     snprintf(out->status, sizeof(out->status), "%-8s WIFI%c MQTT%c",
              view->mode == BOX_MODE_ONLINE ? "ONLINE" : "DEGRADED",
@@ -55,12 +87,20 @@ void screen_view_text(const screen_view_t *view, screen_text_t *out) {
     if (index >= sizeof(labels) / sizeof(labels[0])) {
         index = BOX_SCREEN_ERROR;
     }
-    const char *hint = labels[index].hint;
+    screen_label_t label = labels[index];
     if (index == BOX_SCREEN_INVALID_CODE && view->mode == BOX_MODE_DEGRADED) {
-        hint = "COD DE 6 SAU 8 CIFRE";
+        label.hint = "COD DE 6 SAU 8 CIFRE";
     }
-    snprintf(out->title, sizeof(out->title), "%s", labels[index].title);
-    snprintf(out->hint, sizeof(out->hint), "%s", hint);
+    if (index == BOX_SCREEN_IDLE) {
+        idle_label(view->clock, &label);
+    }
+    if (index == BOX_SCREEN_LOCKED_OUT) {
+        char left[SCREEN_MMSS_LEN + 1];
+        screen_format_mmss(view->lockout_left_s, left);
+        snprintf(out->note, sizeof(out->note), "ASTEAPTA %s", left);
+    }
+    snprintf(out->title, sizeof(out->title), "%s", label.title);
+    snprintf(out->hint, sizeof(out->hint), "%s", label.hint);
 }
 
 void screen_view_render(const screen_view_t *view, canvas_t *canvas) {
@@ -77,5 +117,5 @@ void screen_view_render(const screen_view_t *view, canvas_t *canvas) {
 bool screen_view_equal(const screen_view_t *a, const screen_view_t *b) {
     return a->screen == b->screen && a->code_len == b->code_len && a->mode == b->mode &&
            a->wifi_up == b->wifi_up && a->mqtt_up == b->mqtt_up &&
-           a->rfid_missing == b->rfid_missing;
+           a->rfid_missing == b->rfid_missing && a->clock == b->clock && a->lockout_left_s == b->lockout_left_s;
 }

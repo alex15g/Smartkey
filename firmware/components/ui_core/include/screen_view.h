@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "box_fsm.h"
 #include "canvas.h"
@@ -11,6 +12,17 @@
 #define SCREEN_TITLE_MAX 10
 #define SCREEN_HINT_MAX 21
 #define SCREEN_NOTE_MAX 21
+//after this long without a time from sntp the idle screen says so
+#define SCREEN_CLOCK_WAIT_MS 30000
+//"mm:ss"
+#define SCREEN_MMSS_LEN 5
+
+//what the idle screen says about the clock, offline codes need a time since the boot
+typedef enum {
+    SCREEN_CLOCK_OK,
+    SCREEN_CLOCK_STARTING,
+    SCREEN_CLOCK_MISSING
+} screen_clock_t;
 
 //everything the display needs, only the number of typed digits and never the digits
 typedef struct {
@@ -20,6 +32,9 @@ typedef struct {
     bool wifi_up;
     bool mqtt_up;
     bool rfid_missing;
+    screen_clock_t clock;
+    //0 outside the lockout, so the view changes every second only on that screen
+    uint32_t lockout_left_s;
 } screen_view_t;
 
 typedef struct {
@@ -29,6 +44,11 @@ typedef struct {
     //small line between the title and the hint, usually empty
     char note[SCREEN_NOTE_MAX + 1];
 } screen_text_t;
+
+screen_clock_t screen_clock_state(bool synced, uint32_t since_boot_ms);
+
+//minutes and seconds, at most 99:59
+void screen_format_mmss(uint32_t seconds, char out[SCREEN_MMSS_LEN + 1]);
 
 void screen_view_text(const screen_view_t *view, screen_text_t *out);
 

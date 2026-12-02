@@ -1,5 +1,6 @@
 #include "net_service.h"
 
+#include <stdatomic.h>
 #include <stdlib.h>
 
 #include "clock_sync.h"
@@ -9,6 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "journal_store.h"
 #include "mqtt_link.h"
 #include "secure_wipe.h"
 #include "wifi_link.h"
@@ -30,7 +32,8 @@
 static const char *TAG = "net";
 
 typedef enum {
-    MSG_EVENT,
+    //a door or key event already in the journal, only the sensor state for the snapshot
+    MSG_SENSOR,
     MSG_OUTGOING,
     MSG_PUBLISHED
 } msg_kind_t;
@@ -46,7 +49,7 @@ typedef struct {
 typedef struct {
     msg_kind_t kind;
     union {
-        device_event_t event;
+        device_event_type_t sensor;
         outgoing_t outgoing;
         int msg_id;
     };
@@ -55,9 +58,10 @@ typedef struct {
 static QueueHandle_t queue;
 static net_service_config_t service;
 static device_config_t device;
+//read by the app task to mark its events late
+static atomic_bool online_now;
 
 //everything below is used only in the net task
-static event_outbox_t outbox;
 static event_drain_t drain;
 static bool door_open;
 static bool key_present;
@@ -76,8 +80,18 @@ static void new_message_id(char out[UUID_LEN + 1]) {
     uuid_v4_format(bytes, out);
 }
 
+//an event without a real time gets one when the clock is synced
 static device_event_t make_event(device_event_type_t type) {
-    device_event_t event = {.type = type, .slot = device.slot, .mono_ms = clock_mono_ms()};
+    device_event_t event = {
+        .type = type,
+        .slot = device.slot,
+        .mono_ms = clock_mono_ms(),
+        .has_time = clock_synced(),
+        .late = !atomic_load(&online_now),
+    };
+    if (event.has_time) {
+        event.occurred_s = clock_now_ms() / 1000;
+    }
     new_message_id(event.message_id);
     return event;
 }
@@ -88,8 +102,8 @@ static void release(outgoing_t *out) {
     out->payload = NULL;
 }
 
-static void store_event(const device_event_t *event) {
-    switch (event->type) {
+static void track_sensor(device_event_type_t type) {
+    switch (type) {
     case DEVICE_EVENT_DOOR_OPENED:
         door_open = true;
         break;
@@ -105,9 +119,6 @@ static void store_event(const device_event_t *event) {
     default:
         break;
     }
-    if (!event_outbox_push(&outbox, event)) {
-        ESP_LOGW(TAG, "event outbox full, %lu dropped so far", (unsigned long)outbox.dropped);
-    }
 }
 
 static void send_outgoing(outgoing_t *out) {
@@ -121,14 +132,14 @@ static void send_outgoing(outgoing_t *out) {
 
 static void handle(net_msg_t *msg) {
     switch (msg->kind) {
-    case MSG_EVENT:
-        store_event(&msg->event);
+    case MSG_SENSOR:
+        track_sensor(msg->sensor);
         break;
     case MSG_OUTGOING:
         send_outgoing(&msg->outgoing);
         break;
     case MSG_PUBLISHED:
-        event_drain_confirm(&drain, &outbox, msg->msg_id);
+        journal_store_confirm(&drain, msg->msg_id);
         break;
     }
 }
@@ -143,9 +154,10 @@ static bool send_status(const status_message_t *status) {
     return true;
 }
 
+//the backend takes the mode from the status too, so ONLINE waits until the late events and the mode change are sent
 static status_message_t current_status(void) {
     const status_message_t status = {
-        .online_mode = online_reported,
+        .online_mode = online_reported && !journal_store_mode_pending(),
         .has_time = clock_synced(),
         .at_s = clock_now_ms() / 1000,
     };
@@ -159,7 +171,7 @@ static void send_snapshot(void) {
     while (xQueueReceive(queue, &msg, 0) == pdTRUE) {
         handle(&msg);
     }
-    if (event_outbox_count(&outbox) > 0) {
+    if (journal_store_count() > 0) {
         return;
     }
     status.has_snapshot = true;
@@ -177,24 +189,25 @@ static void send_snapshot(void) {
 static void send_next_event(void) {
     int64_t now = clock_mono_ms();
     bool unconfirmed;
-    const device_event_t *event = event_drain_next(&drain, &outbox, now, &unconfirmed);
+    device_event_t event;
+    bool found = journal_store_next(&drain, now, &unconfirmed, &event);
     if (unconfirmed) {
         ESP_LOGW(TAG, "event not confirmed, sending it again");
     }
-    if (event == NULL) {
+    if (!found || !event.has_time) {
         return;
     }
     char payload[MESSAGE_MAX];
-    int64_t occurred_ms = clock_now_ms() - (now - event->mono_ms);
-    size_t len = message_build_event(payload, sizeof(payload), event, occurred_ms / 1000);
+    //the time it really happened, never the time of sending
+    size_t len = message_build_event(payload, sizeof(payload), &event, event.occurred_s);
     if (len == 0) {
-        ESP_LOGE(TAG, "event could not be built, dropped");
-        event_outbox_confirm(&outbox, event->message_id);
+        ESP_LOGE(TAG, "event seq %lu could not be built, dropped", (unsigned long)event.seq);
+        journal_store_discard(event.message_id);
         return;
     }
     int msg_id = mqtt_link_publish(CHANNEL_EVENTS, payload, len, false);
     //the publish may have waited for the network, the time starts after it
-    event_drain_sent(&drain, event, msg_id, clock_mono_ms());
+    event_drain_sent(&drain, &event, msg_id, clock_mono_ms());
 }
 
 //false when there is no memory, the backend then sends the same command again
@@ -291,9 +304,11 @@ static void update_link(void) {
     bool online = session_up && clock_synced();
     if (online != online_reported && service.on_mode(online)) {
         online_reported = online;
-        ESP_LOGI(TAG, "mode %s", online ? "ONLINE" : "DEGRADED");
+        atomic_store(&online_now, online);
+        ESP_LOGI(TAG, "mode %s -> %s", online ? "DEGRADED" : "ONLINE", online ? "ONLINE" : "DEGRADED");
+        //kept in the journal, a lost broker gets it when it comes back
         const device_event_t event = make_event(online ? DEVICE_EVENT_MODE_ONLINE : DEVICE_EVENT_MODE_DEGRADED);
-        store_event(&event);
+        journal_store_add(&event);
     }
 }
 
@@ -303,8 +318,9 @@ static void service_link(void) {
         return;
     }
     if (clock_synced()) {
+        journal_store_set_times(clock_now_ms(), clock_mono_ms());
         send_next_event();
-        if (snapshot_due && event_outbox_count(&outbox) == 0 && clock_mono_ms() >= next_snapshot_ms) {
+        if (snapshot_due && journal_store_count() == 0 && clock_mono_ms() >= next_snapshot_ms) {
             send_snapshot();
         }
     }
@@ -349,7 +365,6 @@ esp_err_t net_service_start(const net_service_config_t *cfg) {
     service.device = &device;
     door_open = cfg->door_open;
     key_present = cfg->key_present;
-    event_outbox_init(&outbox);
     event_drain_reset(&drain);
     queue = xQueueCreate(QUEUE_LEN, sizeof(net_msg_t));
     if (queue == NULL) {
@@ -412,8 +427,13 @@ bool net_service_report(device_event_type_t type) {
     if (queue == NULL) {
         return false;
     }
-    const net_msg_t msg = {.kind = MSG_EVENT, .event = make_event(type)};
-    return xQueueSend(queue, &msg, 0) == pdTRUE;
+    const device_event_t event = make_event(type);
+    bool saved = journal_store_add(&event);
+    const net_msg_t msg = {.kind = MSG_SENSOR, .sensor = type};
+    if (xQueueSend(queue, &msg, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "sensor state not queued, the next snapshot may be old");
+    }
+    return saved;
 }
 
 bool net_service_wifi_up(void) {

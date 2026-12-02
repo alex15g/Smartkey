@@ -66,8 +66,18 @@ codul de scanare este unul dintre cele doua coduri numerice de 6 cifre emise sep
 | `POWER_LOST` | nu | istoric + alerta |
 | `POWER_RESTORED` | nu | istoric |
 | `BATTERY_LOW` | nu | istoric + alerta |
-| `MODE_CHANGED` | nu | `detail` = `ONLINE` sau `DEGRADED`, schimba modul cutiei |
+| `MODE_CHANGED` | nu | `detail` = `ONLINE` sau `DEGRADED`, schimba modul cutiei; optional `previousMode` = modul de dinainte (vezi mai jos) |
 | `OFFLINE_CODE_USED` | da | cutia raporteaza ca un cod offline a deschis compartimentul cat timp era fara legatura (vezi sectiunea de mai jos) |
+
+#### campuri optionale `late` si `previousMode` (etapa 7b, aprobate de utilizator la 2 decembrie 2026)
+```json
+{ "messageId": "c3d4...", "type": "MODE_CHANGED", "occurredAt": "2026-11-12T10:00:05Z",
+  "detail": "DEGRADED", "previousMode": "ONLINE", "late": true }
+```
+- `late` (`true`/`false`, la orice eveniment al cutiei): `true` inseamna ca evenimentul a fost inregistrat cat timp cutia nu era `ONLINE` si este trimis dupa ce s-a intamplat. `occurredAt` ramane momentul real al evenimentului, niciodata momentul trimiterii
+- `previousMode` (`ONLINE`/`DEGRADED`, doar la `MODE_CHANGED`): modul de dinainte; `detail` ramane modul nou, exact ca inainte
+- ambele sunt optionale; backend-ul actual le ignora (campurile necunoscute sunt ignorate), deci un firmware vechi si unul nou sunt compatibile. Citirea lor in backend este un task separat, NOT IMPLEMENTED
+- firmware esp32 (etapa 7b): le trimite pe ambele, IMPLEMENTED, TESTED LOCALLY, NOT VERIFIED pe placa
 
 `detail` este păstrat numai pentru `MODE_CHANGED` când valoarea este exact `ONLINE` sau `DEGRADED`. Pentru orice alt tip de eveniment sau valoare, istoricul păstrează tipul și identificatorii evenimentului, iar `detail` este `null`. Valorile istorice arbitrare sunt eliminate de migrarea V12. Detaliul nu este inclus în loguri.
 
@@ -159,6 +169,7 @@ status-ul trimis la conectare si la reconectare poate contine starea curenta a s
 - un cod este valabil intre `validFrom` (inclusiv) si `validUntil` (exclusiv), dupa ceasul cutiei
 - PIN-ul nu se trimite niciodata; datele de verificare sunt tratate ca secrete (un PIN scurt poate fi aflat prin forta bruta dintr-un verificator): nu apar in loguri, nu se expun prin API, iar `device_commands.payload` este rescris fara lista (`{"commandId":"...","type":"SYNC_CODES","redacted":true}`) imediat ce comanda se incheie (`ACKED`, `REJECTED`, `EXPIRED`, `FAILED`)
 - backend-ul o trimite cand `codes_version` difera de ultima versiune confirmata: dupa fiecare schimbare facuta de proprietar (daca cutia e online), la fiecare heartbeat al unei cutii cu lista nesincronizata si la cererea proprietarului. O sincronizare in zbor pentru aceeasi versiune se refoloseste, una mai veche este inlocuita (`EXPIRED`)
+- stare firmware esp32 (etapa 7a, 2 decembrie 2026, IMPLEMENTED, TESTED LOCALLY, NOT VERIFIED pe placa): lista este salvata in NVS inainte de ack-ul `OK`; cutia pastreaza doar codurile compartimentului ei si raspunde `REJECTED` cu `invalid` la o lista cu mai mult de 16 coduri pentru compartiment sau cu `iterations` peste 1.000.000; fara ora primita prin SNTP de la ultima pornire refuza orice cod offline. Etapa 7b (2 decembrie 2026, IMPLEMENTED, TESTED LOCALLY, NOT VERIFIED pe placa): `OFFLINE_CODE_USED` este scris in NVS impreuna cu marcajul de cod folosit inainte de deschidere si trimis la revenirea legaturii, in ordine, cu `late` = `true`. Detalii in `docs/firmware/FIRMWARE.md`
 
 ### OFFLINE_CODE_USED (cutie spre backend)
 ```json
@@ -198,7 +209,7 @@ status-ul trimis la conectare si la reconectare poate contine starea curenta a s
 - rotatie: `POST /api/key-boxes/{id}/mqtt-credentials` seteaza o parola noua (versiune +1). Broker-ul inchide imediat si sesiunea deschisa cu parola veche, deci cutia trebuie sa primeasca parola noua inainte de urmatoarea conectare
 - revocare: `DELETE /api/key-boxes/{id}/mqtt-credentials` dezactiveaza contul, inchide sesiunea activa si blocheaza reconectarea; o emitere noua il reactiveaza cu alta parola
 - consistenta: baza de date se schimba doar dupa confirmarea broker-ului; daca broker-ul nu raspunde, API-ul intoarce 503, starea si parola anterioara raman valide, eroarea se pastreaza in `last_error`, iar apelul poate fi repetat (operatiile sunt idempotente). O cutie inregistrata cand broker-ul e indisponibil ramane `PENDING` pana la o emitere reusita
-- limitare: daca broker-ul confirma o parola noua dar commit-ul in baza de date esueaza, parola returnata se pierde; recuperarea este o emitere noua. Livrarea parolei catre cutie este manuala (nu exista firmware in repository)
+- limitare: daca broker-ul confirma o parola noua dar commit-ul in baza de date esueaza, parola returnata se pierde; recuperarea este o emitere noua. Livrarea parolei catre cutie este manuala, prin consola seriala a firmware-ului (`docs/firmware/FIRMWARE.md`)
 - pentru hardware: broker autentificat cu utilizator separat pentru fiecare cutie si ACL care limiteaza dispozitivul la propriile topicuri; backend-ul foloseste credentalele sale. Exemplele sunt in `mosquitto/production.conf.example` si `mosquitto/acl.example`; fisierul activ din compose ramane exclusiv development
 - in exemplul ACL, numele de utilizator MQTT al cutiei trebuie sa fie identic cu `deviceId`-ul canonic inregistrat in baza de date
 - fara ACL, oricine poate publica pe topicul altei cutii, iar scanarea nu are alta autentificare pe cale mqtt

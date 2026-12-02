@@ -92,6 +92,14 @@ size_t message_build_ack(char *out, size_t size, const char *message_id, const c
         quote, reason == NULL ? "null" : reason, quote, at));
 }
 
+static const char *json_bool(bool value) {
+    return value ? "true" : "false";
+}
+
+static const char *mode_name(bool online) {
+    return online ? "ONLINE" : "DEGRADED";
+}
+
 static const char *event_name(device_event_type_t type) {
     switch (type) {
     case DEVICE_EVENT_DOOR_OPENED:
@@ -105,8 +113,22 @@ static const char *event_name(device_event_type_t type) {
     case DEVICE_EVENT_MODE_ONLINE:
     case DEVICE_EVENT_MODE_DEGRADED:
         return "MODE_CHANGED";
+    case DEVICE_EVENT_OFFLINE_CODE_USED:
+        return "OFFLINE_CODE_USED";
     }
     return NULL;
+}
+
+//the report carries the code id and the list version, never the pin
+static size_t build_code_used(char *out, size_t size, const device_event_t *event, const char *at) {
+    if (!is_safe(event->code_ref) || event->sync_version < 0) {
+        return 0;
+    }
+    return finish(out, size, snprintf(out, size,
+        "{\"messageId\":\"%s\",\"type\":\"OFFLINE_CODE_USED\",\"slot\":%ld,\"occurredAt\":\"%s\","
+        "\"codeRef\":\"%s\",\"outcome\":\"GRANTED\",\"syncVersion\":%lld,\"late\":%s}",
+        event->message_id, (long)event->slot, at, event->code_ref, (long long)event->sync_version,
+        json_bool(event->late)));
 }
 
 size_t message_build_event(char *out, size_t size, const device_event_t *event, int64_t occurred_at_s) {
@@ -115,22 +137,23 @@ size_t message_build_event(char *out, size_t size, const device_event_t *event, 
     if (name == NULL || !is_safe(event->message_id) || !iso8601_format_utc(occurred_at_s, at, sizeof(at))) {
         return 0;
     }
-    //the mode belongs to the whole box, so it has no slot
+    //the mode belongs to the whole box, so it has no slot; with two modes the previous one is the other one
     if (event->type == DEVICE_EVENT_MODE_ONLINE || event->type == DEVICE_EVENT_MODE_DEGRADED) {
+        bool online = event->type == DEVICE_EVENT_MODE_ONLINE;
         return finish(out, size, snprintf(out, size,
-            "{\"messageId\":\"%s\",\"type\":\"%s\",\"occurredAt\":\"%s\",\"detail\":\"%s\"}",
-            event->message_id, name, at, event->type == DEVICE_EVENT_MODE_ONLINE ? "ONLINE" : "DEGRADED"));
+            "{\"messageId\":\"%s\",\"type\":\"%s\",\"occurredAt\":\"%s\",\"detail\":\"%s\","
+            "\"previousMode\":\"%s\",\"late\":%s}",
+            event->message_id, name, at, mode_name(online), mode_name(!online), json_bool(event->late)));
     }
     if (event->slot < 1) {
         return 0;
     }
+    if (event->type == DEVICE_EVENT_OFFLINE_CODE_USED) {
+        return build_code_used(out, size, event, at);
+    }
     return finish(out, size, snprintf(out, size,
-        "{\"messageId\":\"%s\",\"type\":\"%s\",\"slot\":%ld,\"occurredAt\":\"%s\",\"detail\":null}",
-        event->message_id, name, (long)event->slot, at));
-}
-
-static const char *json_bool(bool value) {
-    return value ? "true" : "false";
+        "{\"messageId\":\"%s\",\"type\":\"%s\",\"slot\":%ld,\"occurredAt\":\"%s\",\"detail\":null,\"late\":%s}",
+        event->message_id, name, (long)event->slot, at, json_bool(event->late)));
 }
 
 size_t message_build_status(char *out, size_t size, const char *firmware, const status_message_t *status) {

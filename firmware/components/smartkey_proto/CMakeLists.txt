@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS "src/command_handler.c" "src/command_parser.c" "src/event_drain.c" "src/event_outbox.c" "src/messages.c"
-         "src/offline_crypto.c" "src/topics.c"
+         "src/offline_crypto.c" "src/offline_journal.c" "src/topics.c"
     INCLUDE_DIRS "include"
     REQUIRES smartkey_core
     PRIV_REQUIRES json mbedtls

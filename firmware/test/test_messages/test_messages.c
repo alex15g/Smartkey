@@ -143,21 +143,54 @@ static void test_slot_events(void) {
         char expected[MESSAGE_MAX];
         snprintf(expected, sizeof(expected),
                  "{\"messageId\":\"" ID "\",\"type\":\"%s\",\"slot\":1,"
-                 "\"occurredAt\":\"2026-11-12T10:00:00Z\",\"detail\":null}", cases[i].name);
+                 "\"occurredAt\":\"2026-11-12T10:00:00Z\",\"detail\":null,\"late\":false}", cases[i].name);
         device_event_t event = {.type = cases[i].type, .slot = 1, .message_id = ID};
         expect(message_build_event(out, sizeof(out), &event, AT), expected);
     }
 }
 
+//stage 7b: the optional previousMode and late fields were added to the contract
 static void test_mode_events_have_no_slot(void) {
     device_event_t event = {.type = DEVICE_EVENT_MODE_ONLINE, .slot = 1, .message_id = ID};
     expect(message_build_event(out, sizeof(out), &event, AT),
            "{\"messageId\":\"" ID "\",\"type\":\"MODE_CHANGED\","
-           "\"occurredAt\":\"2026-11-12T10:00:00Z\",\"detail\":\"ONLINE\"}");
+           "\"occurredAt\":\"2026-11-12T10:00:00Z\",\"detail\":\"ONLINE\",\"previousMode\":\"DEGRADED\","
+           "\"late\":false}");
     event.type = DEVICE_EVENT_MODE_DEGRADED;
+    event.late = true;
     expect(message_build_event(out, sizeof(out), &event, AT),
            "{\"messageId\":\"" ID "\",\"type\":\"MODE_CHANGED\","
-           "\"occurredAt\":\"2026-11-12T10:00:00Z\",\"detail\":\"DEGRADED\"}");
+           "\"occurredAt\":\"2026-11-12T10:00:00Z\",\"detail\":\"DEGRADED\",\"previousMode\":\"ONLINE\","
+           "\"late\":true}");
+}
+
+static void test_late_slot_event(void) {
+    device_event_t event = {.type = DEVICE_EVENT_KEY_REMOVED, .slot = 2, .message_id = ID, .late = true};
+    expect(message_build_event(out, sizeof(out), &event, AT),
+           "{\"messageId\":\"" ID "\",\"type\":\"KEY_REMOVED\",\"slot\":2,"
+           "\"occurredAt\":\"2026-11-12T10:00:00Z\",\"detail\":null,\"late\":true}");
+}
+
+static void test_offline_code_used(void) {
+    device_event_t event = {.type = DEVICE_EVENT_OFFLINE_CODE_USED, .slot = 1, .message_id = ID,
+                            .code_ref = CMD, .sync_version = 7, .late = true};
+    expect(message_build_event(out, sizeof(out), &event, AT),
+           "{\"messageId\":\"" ID "\",\"type\":\"OFFLINE_CODE_USED\",\"slot\":1,"
+           "\"occurredAt\":\"2026-11-12T10:00:00Z\",\"codeRef\":\"" CMD "\",\"outcome\":\"GRANTED\","
+           "\"syncVersion\":7,\"late\":true}");
+}
+
+static void test_offline_code_used_refuses_bad_input(void) {
+    device_event_t event = {.type = DEVICE_EVENT_OFFLINE_CODE_USED, .slot = 1, .message_id = ID, .sync_version = 7};
+    TEST_ASSERT_EQUAL_UINT(0, message_build_event(out, sizeof(out), &event, AT));
+    strcpy(event.code_ref, "a\"b");
+    TEST_ASSERT_EQUAL_UINT(0, message_build_event(out, sizeof(out), &event, AT));
+    strcpy(event.code_ref, CMD);
+    event.sync_version = -1;
+    TEST_ASSERT_EQUAL_UINT(0, message_build_event(out, sizeof(out), &event, AT));
+    event.sync_version = 7;
+    event.slot = 0;
+    TEST_ASSERT_EQUAL_UINT(0, message_build_event(out, sizeof(out), &event, AT));
 }
 
 static void test_event_refuses_bad_input(void) {
@@ -195,6 +228,11 @@ static void test_status_without_clock(void) {
 static void test_the_largest_messages_fit(void) {
     device_event_t event = {.type = DEVICE_EVENT_KEY_RETURNED, .slot = INT32_MAX, .message_id = ID};
     TEST_ASSERT_TRUE(message_build_event(out, sizeof(out), &event, AT) > 0);
+    //longest code id, largest json integer as version
+    device_event_t report = {.type = DEVICE_EVENT_OFFLINE_CODE_USED, .slot = INT32_MAX, .message_id = ID,
+                             .sync_version = 9007199254740991LL, .late = true};
+    memset(report.code_ref, 'a', OFFLINE_REF_MAX);
+    TEST_ASSERT_TRUE(message_build_event(out, sizeof(out), &report, AT) > 0);
     status_message_t status = {.has_time = true, .at_s = AT, .has_snapshot = true, .slot = INT32_MAX};
     TEST_ASSERT_TRUE(message_build_status(out, sizeof(out), "10.20.30", &status) > 0);
     char command[41];
@@ -226,6 +264,9 @@ int main(void) {
     RUN_TEST(test_slot_events);
     RUN_TEST(test_mode_events_have_no_slot);
     RUN_TEST(test_event_refuses_bad_input);
+    RUN_TEST(test_late_slot_event);
+    RUN_TEST(test_offline_code_used);
+    RUN_TEST(test_offline_code_used_refuses_bad_input);
     RUN_TEST(test_heartbeat_has_no_slots);
     RUN_TEST(test_status_with_snapshot);
     RUN_TEST(test_status_without_clock);

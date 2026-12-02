@@ -393,8 +393,65 @@ static void test_card_is_refused_while_typing_offline(void) {
     TEST_ASSERT_EQUAL_UINT(0, box_fsm_code_len(&fsm));
 }
 
+static void lock_out(const char *code) {
+    for (int i = 0; i < cfg.max_denials; i++) {
+        type_and_submit(code);
+        send(BOX_EV_DENIED);
+    }
+    TEST_ASSERT_EQUAL(BOX_LOCKOUT, box_fsm_state(&fsm));
+}
+
+static void check_countdown(void) {
+    TEST_ASSERT_EQUAL_UINT32(300, box_fsm_lockout_left_s(&fsm, now));
+    TEST_ASSERT_EQUAL_UINT32(300, box_fsm_lockout_left_s(&fsm, now + 1));
+    TEST_ASSERT_EQUAL_UINT32(299, box_fsm_lockout_left_s(&fsm, now + 1000));
+    TEST_ASSERT_EQUAL_UINT32(61, box_fsm_lockout_left_s(&fsm, now + 239000));
+    TEST_ASSERT_EQUAL_UINT32(60, box_fsm_lockout_left_s(&fsm, now + 240000));
+    TEST_ASSERT_EQUAL_UINT32(1, box_fsm_lockout_left_s(&fsm, now + 299999));
+    TEST_ASSERT_EQUAL_UINT32(0, box_fsm_lockout_left_s(&fsm, now + 300000));
+    //the rules did not change: 5 minutes, then locked again with the counter cleared
+    wait_ms(cfg.lockout_ms - 1);
+    TEST_ASSERT_EQUAL(BOX_LOCKOUT, box_fsm_state(&fsm));
+    TEST_ASSERT_EQUAL_UINT32(1, box_fsm_lockout_left_s(&fsm, now));
+    wait_ms(1);
+    TEST_ASSERT_EQUAL(BOX_LOCKED, box_fsm_state(&fsm));
+    TEST_ASSERT_EQUAL_UINT32(0, box_fsm_lockout_left_s(&fsm, now));
+    TEST_ASSERT_EQUAL(0, fsm.denials);
+}
+
+static void test_lockout_countdown_online(void) {
+    TEST_ASSERT_EQUAL_UINT32(0, box_fsm_lockout_left_s(&fsm, now));
+    lock_out("000000");
+    check_countdown();
+}
+
+static void test_lockout_countdown_degraded(void) {
+    send(BOX_EV_LINK_DOWN);
+    lock_out("00000000");
+    check_countdown();
+}
+
+static void test_lockout_countdown_survives_counter_wrap(void) {
+    now = UINT32_MAX - 1000;
+    box_fsm_init(&fsm, &cfg, now);
+    lock_out("00000000");
+    TEST_ASSERT_EQUAL_UINT32(300, box_fsm_lockout_left_s(&fsm, now));
+    TEST_ASSERT_EQUAL_UINT32(298, box_fsm_lockout_left_s(&fsm, now + 2000));
+}
+
+static void test_no_countdown_outside_the_lockout(void) {
+    type_and_submit("000000");
+    TEST_ASSERT_EQUAL_UINT32(0, box_fsm_lockout_left_s(&fsm, now));
+    send(BOX_EV_GRANTED);
+    TEST_ASSERT_EQUAL_UINT32(0, box_fsm_lockout_left_s(&fsm, now));
+}
+
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_lockout_countdown_online);
+    RUN_TEST(test_lockout_countdown_degraded);
+    RUN_TEST(test_lockout_countdown_survives_counter_wrap);
+    RUN_TEST(test_no_countdown_outside_the_lockout);
     RUN_TEST(test_starts_locked_and_degraded);
     RUN_TEST(test_six_digits_and_hash_submit_the_code);
     RUN_TEST(test_short_code_is_refused);

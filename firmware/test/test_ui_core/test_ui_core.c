@@ -182,8 +182,112 @@ static void test_card_screens(void) {
     TEST_ASSERT_EQUAL_STRING("CARD NEACCEPTAT", text.hint);
 }
 
+static void assert_fits(const screen_text_t *t) {
+    TEST_ASSERT_TRUE(canvas_text_width(t->title, 2) <= CANVAS_WIDTH);
+    TEST_ASSERT_TRUE(canvas_text_width(t->note, 1) <= CANVAS_WIDTH);
+    TEST_ASSERT_TRUE(canvas_text_width(t->hint, 1) <= CANVAS_WIDTH);
+    const char *parts[] = {t->title, t->note, t->hint};
+    for (size_t p = 0; p < 3; p++) {
+        for (const char *c = parts[p]; *c != '\0'; c++) {
+            TEST_ASSERT_NOT_NULL_MESSAGE(font5x7_glyph(*c), parts[p]);
+        }
+    }
+}
+
+static void expect_mmss(uint32_t seconds, const char *expected) {
+    char out[SCREEN_MMSS_LEN + 1];
+    screen_format_mmss(seconds, out);
+    TEST_ASSERT_EQUAL_STRING(expected, out);
+}
+
+static void test_countdown_format_at_the_edges(void) {
+    expect_mmss(300, "05:00");
+    expect_mmss(299, "04:59");
+    expect_mmss(272, "04:32");
+    expect_mmss(61, "01:01");
+    expect_mmss(60, "01:00");
+    expect_mmss(59, "00:59");
+    expect_mmss(1, "00:01");
+    expect_mmss(0, "00:00");
+    expect_mmss(99 * 60 + 59, "99:59");
+    expect_mmss(100 * 60, "99:59");
+    expect_mmss(UINT32_MAX, "99:59");
+}
+
+static void test_lockout_screen_counts_down(void) {
+    view.screen = BOX_SCREEN_LOCKED_OUT;
+    view.lockout_left_s = 272;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("BLOCAT", text.title);
+    TEST_ASSERT_EQUAL_STRING("ASTEAPTA 04:32", text.note);
+    TEST_ASSERT_EQUAL_STRING("PREA MULTE INCERCARI", text.hint);
+    assert_fits(&text);
+    //same text online
+    view.mode = BOX_MODE_ONLINE;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("ASTEAPTA 04:32", text.note);
+    //every second is a new view, so the display redraws
+    screen_view_t next = view;
+    next.lockout_left_s = 271;
+    TEST_ASSERT_FALSE(screen_view_equal(&view, &next));
+    canvas_t before;
+    canvas_t after;
+    screen_view_render(&view, &before);
+    screen_view_render(&next, &after);
+    TEST_ASSERT_TRUE(memcmp(before.data, after.data, CANVAS_SIZE) != 0);
+}
+
+static void test_clock_state_from_boot(void) {
+    TEST_ASSERT_EQUAL(SCREEN_CLOCK_STARTING, screen_clock_state(false, 0));
+    TEST_ASSERT_EQUAL(SCREEN_CLOCK_STARTING, screen_clock_state(false, SCREEN_CLOCK_WAIT_MS - 1));
+    TEST_ASSERT_EQUAL(SCREEN_CLOCK_MISSING, screen_clock_state(false, SCREEN_CLOCK_WAIT_MS));
+    TEST_ASSERT_EQUAL(SCREEN_CLOCK_MISSING, screen_clock_state(false, UINT32_MAX));
+    //a sync clears both on its own, also a late one
+    TEST_ASSERT_EQUAL(SCREEN_CLOCK_OK, screen_clock_state(true, 0));
+    TEST_ASSERT_EQUAL(SCREEN_CLOCK_OK, screen_clock_state(true, 10 * SCREEN_CLOCK_WAIT_MS));
+}
+
+static void test_startup_screens_replace_only_the_idle_screen(void) {
+    view.clock = SCREEN_CLOCK_STARTING;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("SMARTKEY", text.title);
+    TEST_ASSERT_EQUAL_STRING("SE PORNESTE...", text.hint);
+    assert_fits(&text);
+    view.clock = SCREEN_CLOCK_MISSING;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("FARA ORA", text.title);
+    TEST_ASSERT_EQUAL_STRING("CODURI OFFLINE OPRITE", text.hint);
+    assert_fits(&text);
+    view.clock = SCREEN_CLOCK_OK;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("SMARTKEY", text.title);
+    TEST_ASSERT_EQUAL_STRING("INTRODU CODUL", text.hint);
+    //the keypad keeps working: typing shows the input screen whatever the clock
+    view.clock = SCREEN_CLOCK_MISSING;
+    view.screen = BOX_SCREEN_INPUT;
+    view.code_len = 2;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("**", text.title);
+    view.screen = BOX_SCREEN_DENIED;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("REFUZAT", text.title);
+}
+
+static void test_startup_change_redraws(void) {
+    screen_view_t other = view;
+    other.clock = SCREEN_CLOCK_STARTING;
+    TEST_ASSERT_FALSE(screen_view_equal(&view, &other));
+    other.clock = SCREEN_CLOCK_MISSING;
+    TEST_ASSERT_FALSE(screen_view_equal(&view, &other));
+}
+
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_countdown_format_at_the_edges);
+    RUN_TEST(test_lockout_screen_counts_down);
+    RUN_TEST(test_clock_state_from_boot);
+    RUN_TEST(test_startup_screens_replace_only_the_idle_screen);
+    RUN_TEST(test_startup_change_redraws);
     RUN_TEST(test_pixels_use_the_page_layout);
     RUN_TEST(test_pixels_outside_are_ignored);
     RUN_TEST(test_scaled_text_doubles_every_pixel);

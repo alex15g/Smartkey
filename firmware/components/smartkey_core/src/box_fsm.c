@@ -340,6 +340,15 @@ size_t box_fsm_code_len(const box_fsm_t *fsm) {
     return fsm->code_len;
 }
 
+uint32_t box_fsm_lockout_left_s(const box_fsm_t *fsm, uint32_t now_ms) {
+    uint32_t passed = elapsed(fsm, now_ms);
+    if (fsm->state != BOX_LOCKOUT || passed >= fsm->cfg.lockout_ms) {
+        return 0;
+    }
+    uint32_t left_ms = fsm->cfg.lockout_ms - passed;
+    return left_ms / 1000 + (left_ms % 1000 != 0);
+}
+
 const char *box_state_name(box_state_t state) {
     static const char *names[] = {
         "LOCKED", "INPUT", "VALIDATING", "UNLOCKING", "WAITING_DOOR_OPEN",
