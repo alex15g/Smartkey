@@ -8,6 +8,6 @@ import com.smartkey.device.mqtt.MqttProvisioningProperties;
 
 @Configuration
 @EnableConfigurationProperties({DeviceProperties.class, OfflineCodeProperties.class, MqttProperties.class,
-        MqttProvisioningProperties.class})
+        MqttProvisioningProperties.class, DoorAlertProperties.class})
 public class DeviceConfiguration {
 }

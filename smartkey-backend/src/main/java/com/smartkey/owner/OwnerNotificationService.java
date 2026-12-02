@@ -75,6 +75,8 @@ public class OwnerNotificationService {
             case ARRIVAL_KEY_MISSING -> where + ": oaspetele a introdus codul de sosire valid, iar cutia s-a deschis, "
                     + "dar senzorul arată că cheia nu este în compartiment. Sosirea nu este înregistrată până când "
                     + "cheia nu este scoasă din cutie și ușa nu este închisă. Verifică unde se află cheia.";
+            case DOOR_LEFT_OPEN -> where + ": ușa a rămas deschisă mai mult decât limita permisă. Verifică dacă "
+                    + "oaspetele a închis ușa; notificarea nu se repetă până când ușa este închisă și deschisă din nou.";
             case STAFF_CARD_REJECTED -> where + ": un card RFID a fost respins. Cardul nu este înregistrat, a fost revocat "
                     + "sau nu are voie la această cabană. Dacă îl recunoști, verifică lista de carduri din secțiunea Echipă.";
             default -> where + " a raportat evenimentul " + event.type() + ". Verifică starea cutiei în portal.";

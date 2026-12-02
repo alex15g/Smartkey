@@ -30,6 +30,14 @@ public interface SlotRepository extends JpaRepository<Slot, UUID> {
     int beginOpening(@Param("keyBoxId") UUID keyBoxId, @Param("slotNumber") int slotNumber,
                      @Param("kind") OpeningKind kind);
 
+    //doors that are open now on boxes that are connected and in normal mode
+    @Query("""
+            select s from Slot s where s.doorState = com.smartkey.device.domain.DoorState.OPEN
+              and s.keyBoxId in (select b.id from KeyBox b where b.online = true
+                                 and b.mode = com.smartkey.device.domain.KeyBoxMode.ONLINE)
+            """)
+    List<Slot> findOpenOnOnlineBoxes();
+
     Optional<Slot> findByCabinId(UUID cabinId);
 
     List<Slot> findByKeyBoxIdOrderBySlotNumber(UUID keyBoxId);

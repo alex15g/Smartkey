@@ -22,6 +22,9 @@ public interface DeviceEventRepository extends JpaRepository<DeviceEvent, UUID> 
     Optional<DeviceEvent> findFirstByKeyBoxIdAndSlotNumberAndTypeInOrderByOccurredAtDesc(
             UUID keyBoxId, Integer slotNumber, Collection<EventType> types);
 
+    boolean existsByKeyBoxIdAndSlotNumberAndTypeAndOccurredAtGreaterThanEqual(
+            UUID keyBoxId, Integer slotNumber, EventType type, Instant occurredAt);
+
     //the last valid mode change at or before a moment tells the mode the box had then
     @Query("""
             select e from DeviceEvent e where e.keyBoxId = :keyBoxId

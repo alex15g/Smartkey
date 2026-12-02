@@ -1,9 +1,12 @@
 package com.smartkey.access.service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -112,10 +115,23 @@ public class AccessVerificationService implements AccessGateway {
         };
     }
 
-    //too many recent failures, even the right code waits
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isLockedOut(UUID cabinId) {
+        return isLockedOut(cabinId, clock.instant());
+    }
+
+    //the failure that is the max-th within one window starts the lock, it lasts one window from that failure
+    //a refused scan during the lock is not a failure, so the lock never extends itself
     private boolean isLockedOut(UUID cabinId, Instant now) {
-        Instant since = now.minus(properties.lockoutWindow());
-        long failures = attempts.countByCabinIdAndOutcomeAndAttemptedAtAfter(cabinId, AccessOutcome.DENIED, since);
-        return failures >= properties.maxFailedAttempts();
+        int max = properties.maxFailedAttempts();
+        Duration window = properties.lockoutWindow();
+        List<Instant> latest = attempts.findLatestAttemptTimes(cabinId, AccessOutcome.DENIED, PageRequest.of(0, max));
+        if (latest.size() < max) {
+            return false;
+        }
+        Instant newest = latest.get(0);
+        Instant oldest = latest.get(max - 1);
+        return newest.isAfter(now.minus(window)) && oldest.isAfter(newest.minus(window));
     }
 }

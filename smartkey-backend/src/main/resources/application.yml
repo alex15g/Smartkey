@@ -71,7 +71,7 @@ smartkey:
     #shared key of the key box until each box has its own identity
     device-key: ${SMARTKEY_DEVICE_KEY:}
     max-failed-attempts: ${SMARTKEY_ACCESS_MAX_FAILED:5}
-    lockout-window: ${SMARTKEY_ACCESS_LOCKOUT:10m}
+    lockout-window: ${SMARTKEY_ACCESS_LOCKOUT:5m}
   mqtt:
     #off until a broker runs (docker compose up -d)
     enabled: ${SMARTKEY_MQTT_ENABLED:false}
@@ -92,6 +92,9 @@ smartkey:
     ack-timeout: 15s
     max-attempts: 5
     heartbeat-timeout: 90s
+  door-alert:
+    #a door open longer than this alerts the owner once
+    open-limit: ${SMARTKEY_DOOR_OPEN_LIMIT:5m}
   reservation:
     #end of the departure pin window and moment a checked-in stay becomes overdue
     departure-grace: ${SMARTKEY_DEPARTURE_GRACE:2h}

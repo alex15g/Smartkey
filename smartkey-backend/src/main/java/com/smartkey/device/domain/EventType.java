@@ -28,7 +28,8 @@ public enum EventType {
     SLOT_STATE_RECONCILED,
     STAFF_CARD_USED,
     STAFF_CARD_REJECTED,
-    ARRIVAL_KEY_MISSING;
+    ARRIVAL_KEY_MISSING,
+    DOOR_LEFT_OPEN;
 
     //events that the owner must hear about
     public boolean isAlert() {
@@ -36,7 +37,7 @@ public enum EventType {
             case TAMPER, POWER_LOST, BATTERY_LOW, UNAUTHORIZED_DOOR_OPEN, DEVICE_OFFLINE, COMMAND_FAILED,
                     ACCESS_LOCKED_OUT, KEY_NOT_RETURNED, KEY_STATE_CONFLICT,
                     UNLOCK_UNCONFIRMED, DEVICE_MESSAGE_REJECTED, BACKUP_CODE_USED, SLOT_STATE_RECONCILED,
-                    STAFF_CARD_REJECTED, ARRIVAL_KEY_MISSING -> true;
+                    STAFF_CARD_REJECTED, ARRIVAL_KEY_MISSING, DOOR_LEFT_OPEN -> true;
             default -> false;
         };
     }

@@ -47,6 +47,17 @@ import ch.qos.logback.core.read.ListAppender;
 class OfflineCodesIntegrationTest extends DeviceTestSupport {
 
     @Test
+    void backupCodeWithoutValidDaysLivesThirtyDays() throws Exception {
+        Setup setup = onlineSetup();
+
+        MvcResult created = createCode(setup.token(), setup.keyBoxId(), 1, "{}").andExpect(status().isCreated()).andReturn();
+
+        Instant validFrom = Instant.parse(readField(created, "validFrom"));
+        Instant validUntil = Instant.parse(readField(created, "validUntil"));
+        assertThat(java.time.Duration.between(validFrom, validUntil)).isEqualTo(java.time.Duration.ofDays(30));
+    }
+
+    @Test
     void ownerCreatesABackupCodeThatIsShownOnceAndStoredWithoutThePin() throws Exception {
         Setup setup = onlineSetup();
 

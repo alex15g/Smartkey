@@ -13,13 +13,20 @@ public class DeviceScheduler {
     private final DeviceWatchdog watchdog;
     private final DeviceCleanupService cleanup;
     private final OfflineDoorCheck offlineDoors;
+    private final DoorLeftOpenWatchdog doorWatchdog;
 
     public DeviceScheduler(CommandDispatcher dispatcher, DeviceWatchdog watchdog, DeviceCleanupService cleanup,
-                           OfflineDoorCheck offlineDoors) {
+                           OfflineDoorCheck offlineDoors, DoorLeftOpenWatchdog doorWatchdog) {
         this.dispatcher = dispatcher;
         this.watchdog = watchdog;
         this.cleanup = cleanup;
         this.offlineDoors = offlineDoors;
+        this.doorWatchdog = doorWatchdog;
+    }
+
+    @Scheduled(fixedDelayString = "PT30S", initialDelayString = "PT30S")
+    public void alertDoorsLeftOpen() {
+        doorWatchdog.alertDoorsLeftOpen();
     }
 
     //an offline door opening still waiting for its code report is alerted after door-match-wait

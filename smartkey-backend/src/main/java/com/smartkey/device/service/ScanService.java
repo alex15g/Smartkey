@@ -122,7 +122,8 @@ public class ScanService {
             return;
         }
         recorder.record(box, slot.getSlotNumber(), EventType.SCAN_REJECTED, scan.scannedAt(), decision.outcome().name());
-        if (decision.outcome() == AccessOutcome.LOCKED_OUT) {
+        //only the refusal that starts the lock alerts the owner, the refused scans during the lock do not
+        if (decision.outcome() == AccessOutcome.DENIED && access.isLockedOut(slot.getCabinId())) {
             recorder.record(box, slot.getSlotNumber(), EventType.ACCESS_LOCKED_OUT, scan.scannedAt(),
                     "access temporarily locked after repeated invalid attempts");
         }
