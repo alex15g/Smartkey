@@ -22,6 +22,57 @@ public interface DeviceEventRepository extends JpaRepository<DeviceEvent, UUID> 
     Optional<DeviceEvent> findFirstByKeyBoxIdAndSlotNumberAndTypeInOrderByOccurredAtDesc(
             UUID keyBoxId, Integer slotNumber, Collection<EventType> types);
 
+    //the last valid mode change at or before a moment tells the mode the box had then
+    @Query("""
+            select e from DeviceEvent e where e.keyBoxId = :keyBoxId
+              and e.type = com.smartkey.device.domain.EventType.MODE_CHANGED and e.detail is not null
+              and e.occurredAt <= :at
+            order by e.occurredAt desc, e.receivedAt desc
+            """)
+    List<DeviceEvent> findModeChangesUpTo(@Param("keyBoxId") UUID keyBoxId, @Param("at") Instant at,
+                                          Pageable pageable);
+
+    //offline code reports of a slot in a time range that no door opening uses yet
+    @Query("""
+            select c from DeviceEvent c where c.keyBoxId = :keyBoxId and c.slotNumber = :slot
+              and c.type = com.smartkey.device.domain.EventType.OFFLINE_CODE_USED
+              and c.occurredAt >= :from and c.occurredAt <= :to
+              and not exists (select d.id from DeviceEvent d where d.matchedEventId = c.id)
+            order by c.occurredAt asc, c.receivedAt asc
+            """)
+    List<DeviceEvent> findFreeOfflineCodeReports(@Param("keyBoxId") UUID keyBoxId, @Param("slot") Integer slot,
+                                                 @Param("from") Instant from, @Param("to") Instant to);
+
+    @Query("""
+            select d from DeviceEvent d where d.keyBoxId = :keyBoxId and d.slotNumber = :slot
+              and d.offlineCheck = com.smartkey.device.domain.OfflineCheck.PENDING
+              and d.occurredAt >= :from and d.occurredAt <= :to
+            order by d.occurredAt asc, d.receivedAt asc
+            """)
+    List<DeviceEvent> findPendingDoorOpenings(@Param("keyBoxId") UUID keyBoxId, @Param("slot") Integer slot,
+                                              @Param("from") Instant from, @Param("to") Instant to);
+
+    @Query("""
+            select d from DeviceEvent d where d.keyBoxId = :keyBoxId
+              and d.offlineCheck = com.smartkey.device.domain.OfflineCheck.PENDING and d.occurredAt <= :until
+            order by d.occurredAt asc, d.receivedAt asc
+            """)
+    List<DeviceEvent> findPendingDoorOpeningsUntil(@Param("keyBoxId") UUID keyBoxId, @Param("until") Instant until);
+
+    @Query("""
+            select d from DeviceEvent d where d.keyBoxId = :keyBoxId
+              and d.offlineCheck = com.smartkey.device.domain.OfflineCheck.PENDING and d.receivedAt <= :cutoff
+            order by d.occurredAt asc, d.receivedAt asc
+            """)
+    List<DeviceEvent> findPendingDoorOpeningsReceivedBefore(@Param("keyBoxId") UUID keyBoxId,
+                                                            @Param("cutoff") Instant cutoff);
+
+    @Query("""
+            select distinct d.keyBoxId from DeviceEvent d
+            where d.offlineCheck = com.smartkey.device.domain.OfflineCheck.PENDING and d.receivedAt <= :cutoff
+            """)
+    List<UUID> findBoxesWithPendingDoorOpeningsReceivedBefore(@Param("cutoff") Instant cutoff);
+
     @Query("""
             select e from DeviceEvent e where e.keyBoxId = :keyBoxId
               and (e.occurredAt, e.id) < (:beforeAt, :beforeId)

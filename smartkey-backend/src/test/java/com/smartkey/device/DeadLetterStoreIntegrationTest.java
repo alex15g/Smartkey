@@ -117,6 +117,19 @@ class DeadLetterStoreIntegrationTest extends DeviceTestSupport {
     }
 
     @Test
+    void eventKeepsTheLateFlagAndThePreviousModeForAReplay() {
+        UUID modeId = UUID.randomUUID();
+        String topic = Topics.of(newDeviceId(), Channel.EVENTS);
+
+        deadLetters.save(topic, "{\"messageId\":\"" + modeId + "\",\"type\":\"MODE_CHANGED\",\"detail\":\"ONLINE\","
+                + "\"previousMode\":\"DEGRADED\",\"late\":true,\"other\":{\"nested\":1}}",
+                DeadLetterStore.Reason.PROCESSING_FAILED, "java.lang.NullPointerException");
+
+        assertThat(rowFor(modeId).get("payload")).isEqualTo("{\"messageId\":\"" + modeId
+                + "\",\"type\":\"MODE_CHANGED\",\"late\":true,\"previousMode\":\"DEGRADED\",\"detail\":\"ONLINE\"}");
+    }
+
+    @Test
     void ackDropsTheFreeTextReason() {
         UUID messageId = UUID.randomUUID();
         UUID commandId = UUID.randomUUID();
@@ -193,8 +206,9 @@ class DeadLetterStoreIntegrationTest extends DeviceTestSupport {
         UUID messageId = UUID.randomUUID();
         String topic = Topics.of(setup.deviceId(), Channel.EVENTS);
         String payload = "{\"messageId\":\"" + messageId + "\",\"type\":\"TAMPER\",\"detail\":\"opened\"}";
+        //events from the box are recorded with their delivery flags, through this overload
         doThrow(new IllegalStateException("unexpected bug")).doCallRealMethod()
-                .when(recorder).record(any(), any(), any(), any(), any());
+                .when(recorder).record(any(), any(), any(), any(com.smartkey.device.protocol.EventMessage.class));
 
         //the handler fails, its transaction rolls back together with the processed id
         assertThatThrownBy(() -> router.route(topic, payload)).isInstanceOf(IllegalStateException.class);

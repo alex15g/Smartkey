@@ -12,11 +12,20 @@ public class DeviceScheduler {
     private final CommandDispatcher dispatcher;
     private final DeviceWatchdog watchdog;
     private final DeviceCleanupService cleanup;
+    private final OfflineDoorCheck offlineDoors;
 
-    public DeviceScheduler(CommandDispatcher dispatcher, DeviceWatchdog watchdog, DeviceCleanupService cleanup) {
+    public DeviceScheduler(CommandDispatcher dispatcher, DeviceWatchdog watchdog, DeviceCleanupService cleanup,
+                           OfflineDoorCheck offlineDoors) {
         this.dispatcher = dispatcher;
         this.watchdog = watchdog;
         this.cleanup = cleanup;
+        this.offlineDoors = offlineDoors;
+    }
+
+    //an offline door opening still waiting for its code report is alerted after door-match-wait
+    @Scheduled(fixedDelayString = "PT30S", initialDelayString = "PT30S")
+    public void alertOverdueOfflineDoors() {
+        offlineDoors.alertOverdue();
     }
 
     //safety net for the commands that the immediate dispatch could not send

@@ -8,10 +8,12 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.smartkey.device.domain.DeviceCommandRepository;
+import com.smartkey.device.domain.DeviceEvent;
 import com.smartkey.device.domain.DeviceEventRepository;
 import com.smartkey.device.domain.DoorState;
 import com.smartkey.device.domain.EventType;
@@ -47,14 +49,16 @@ public class DeviceEventService {
     private final DeviceProperties properties;
     private final Clock clock;
     private final OfflineCodeService offlineCodes;
+    private final OfflineDoorCheck offlineDoors;
 
     public DeviceEventService(MessageDeduplicator deduplicator, KeyBoxRepository boxes, SlotRepository slots,
                               DeviceCommandRepository commands, DeviceEventRepository events,
                               ReservationGateway reservations,
                               CabinGateway cabins,
                               DeviceEventRecorder recorder, DeviceProperties properties, Clock clock,
-                              OfflineCodeService offlineCodes) {
+                              OfflineCodeService offlineCodes, OfflineDoorCheck offlineDoors) {
         this.offlineCodes = offlineCodes;
+        this.offlineDoors = offlineDoors;
         this.deduplicator = deduplicator;
         this.boxes = boxes;
         this.slots = slots;
@@ -87,12 +91,12 @@ public class DeviceEventService {
             return;
         }
         if (event.type() == EventType.MODE_CHANGED) {
-            recorder.record(box, event.slot(), event.type(), occurredAt, event.detail());
-            changeMode(box, event.detail());
+            recorder.record(box, event.slot(), occurredAt, event);
+            changeMode(box, event.detail(), occurredAt);
             return;
         }
         if (event.slot() == null) {
-            recorder.record(box, null, event.type(), occurredAt, event.detail());
+            recorder.record(box, null, occurredAt, event);
             if (requiresSlot(event.type())) warnInvalid(deviceId, event.type(), null, "missing slot");
             return;
         }
@@ -114,17 +118,17 @@ public class DeviceEventService {
             foundSlot = findSlot(box, event.slot());
         }
         if (foundSlot.isEmpty()) {
-            recorder.record(box, event.slot(), event.type(), occurredAt, event.detail());
+            recorder.record(box, event.slot(), occurredAt, event);
             warnInvalid(deviceId, event.type(), event.slot(), "unknown slot");
             return;
         }
         if (isStale(box.getId(), event.slot(), event.type(), occurredAt)) {
-            recorder.record(box, event.slot(), event.type(), occurredAt, event.detail());
+            recorder.record(box, event.slot(), occurredAt, event);
             warnInvalid(deviceId, event.type(), event.slot(), "stale event");
             return;
         }
-        recorder.record(box, event.slot(), event.type(), occurredAt, event.detail());
-        apply(box, foundSlot.get(), event.type(), occurredAt, reservationId);
+        DeviceEvent recorded = recorder.record(box, event.slot(), occurredAt, event);
+        apply(box, foundSlot.get(), recorded, reservationId);
     }
 
     private void warnInvalid(String deviceId, EventType type, Integer slot, String reason) {
@@ -169,9 +173,10 @@ public class DeviceEventService {
         };
     }
 
-    private void apply(KeyBox box, Slot slot, EventType type, Instant occurredAt, UUID reservationId) {
-        switch (type) {
-            case DOOR_OPENED -> onDoorOpened(box, slot, occurredAt);
+    private void apply(KeyBox box, Slot slot, DeviceEvent event, UUID reservationId) {
+        Instant occurredAt = event.getOccurredAt();
+        switch (event.getType()) {
+            case DOOR_OPENED -> onDoorOpened(box, slot, event);
             case DOOR_CLOSED -> onDoorClosed(slot, reservationId);
             case KEY_REMOVED -> onKeyRemoved(box, slot, occurredAt, reservationId);
             case KEY_RETURNED -> onKeyReturned(slot, reservationId);
@@ -181,10 +186,13 @@ public class DeviceEventService {
         }
     }
 
-    //a door that opens without a fresh unlock is suspicious, except in degraded mode where the box decides alone
-    private void onDoorOpened(KeyBox box, Slot slot, Instant occurredAt) {
+    //a door that opens without a fresh unlock is suspicious
+    //in degraded mode the box decides alone, so the opening must follow an offline code report instead
+    private void onDoorOpened(KeyBox box, Slot slot, DeviceEvent door) {
         slot.doorOpened();
-        if (box.getMode() == KeyBoxMode.DEGRADED) {
+        Instant occurredAt = door.getOccurredAt();
+        if (wasDegradedAt(box, occurredAt)) {
+            offlineDoors.onDoorOpened(door);
             return;
         }
         Instant since = occurredAt.minus(properties.unlockGrace());
@@ -238,11 +246,28 @@ public class DeviceEventService {
         }
     }
 
-    private void changeMode(KeyBox box, String detail) {
+    //the mode at the moment of the event comes from the mode changes, not from the mode at arrival
+    //a box without any mode change in the history falls back to its current mode
+    private boolean wasDegradedAt(KeyBox box, Instant at) {
+        return events.findModeChangesUpTo(box.getId(), at, PageRequest.of(0, 1)).stream().findFirst()
+                .map(change -> KeyBoxMode.DEGRADED.name().equals(change.getDetail()))
+                .orElse(box.getMode() == KeyBoxMode.DEGRADED);
+    }
+
+    //a late mode change older than the known mode is history only
+    private void changeMode(KeyBox box, String detail, Instant occurredAt) {
+        KeyBoxMode mode;
         try {
-            box.changeMode(KeyBoxMode.valueOf(detail));
+            mode = KeyBoxMode.valueOf(detail);
         } catch (IllegalArgumentException | NullPointerException ex) {
             log.atWarn().addKeyValue("deviceId", box.getDeviceId()).log("invalid mode change ignored");
+            return;
+        }
+        if (!box.changeMode(mode, occurredAt)) {
+            log.atInfo().addKeyValue("deviceId", box.getDeviceId()).log("older mode change kept as history only");
+        }
+        if (mode == KeyBoxMode.ONLINE) {
+            offlineDoors.onBackOnline(box, occurredAt);
         }
     }
 }

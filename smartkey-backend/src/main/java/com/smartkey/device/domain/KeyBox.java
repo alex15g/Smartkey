@@ -39,6 +39,10 @@ public class KeyBox {
     @Column(nullable = false, length = 20)
     private KeyBoxMode mode;
 
+    //time of the newest mode information, from a mode change event or from a heartbeat
+    @Column(name = "mode_changed_at")
+    private Instant modeChangedAt;
+
     @Column(name = "firmware_version", length = 40)
     private String firmwareVersion;
 
@@ -74,7 +78,8 @@ public class KeyBox {
     }
 
     //returns true when the box was offline before
-    public boolean heartbeat(Instant now, String firmware, KeyBoxMode reportedMode) {
+    //the reported mode is taken only when it is not older than the mode already known
+    public boolean heartbeat(Instant now, String firmware, KeyBoxMode reportedMode, Instant reportedAt) {
         boolean wasOffline = !online;
         this.online = true;
         this.lastSeenAt = now;
@@ -82,7 +87,7 @@ public class KeyBox {
             this.firmwareVersion = firmware;
         }
         if (reportedMode != null) {
-            this.mode = reportedMode;
+            changeMode(reportedMode, reportedAt);
         }
         return wasOffline;
     }
@@ -94,8 +99,18 @@ public class KeyBox {
         return wasOnline;
     }
 
-    public void changeMode(KeyBoxMode newMode) {
+    //the newest information wins, a mode reported for an older moment changes nothing
+    public boolean changeMode(KeyBoxMode newMode, Instant at) {
+        if (modeChangedAt != null && at.isBefore(modeChangedAt)) {
+            return false;
+        }
         this.mode = newMode;
+        this.modeChangedAt = at;
+        return true;
+    }
+
+    public Instant getModeChangedAt() {
+        return modeChangedAt;
     }
 
     //the caller holds the row lock, so two changes never get the same version

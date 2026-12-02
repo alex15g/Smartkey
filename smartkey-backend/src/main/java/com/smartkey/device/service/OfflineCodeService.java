@@ -17,6 +17,7 @@ import com.smartkey.access.domain.AccessAttempt;
 import com.smartkey.access.domain.AccessAttemptRepository;
 import com.smartkey.access.service.CodeHasher;
 import com.smartkey.device.domain.DeviceCommand;
+import com.smartkey.device.domain.DeviceEvent;
 import com.smartkey.device.domain.EventType;
 import com.smartkey.device.domain.KeyBox;
 import com.smartkey.device.domain.KeyBoxRepository;
@@ -54,13 +55,15 @@ public class OfflineCodeService {
     private final DeviceEventRecorder recorder;
     private final OwnerAuditService audit;
     private final RateLimitService rateLimit;
+    private final OfflineDoorCheck offlineDoors;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
     public OfflineCodeService(KeyBoxRepository boxes, SlotRepository slots, OfflineCodeRepository codes,
                               AccessAttemptRepository attempts, CodeHasher hasher, OfflineCodeProperties properties,
                               CodeSyncService sync, DeviceEventRecorder recorder, OwnerAuditService audit,
-                              RateLimitService rateLimit, Clock clock) {
+                              RateLimitService rateLimit, OfflineDoorCheck offlineDoors, Clock clock) {
+        this.offlineDoors = offlineDoors;
         this.boxes = boxes;
         this.slots = slots;
         this.codes = codes;
@@ -167,20 +170,31 @@ public class OfflineCodeService {
             return;
         }
         boolean revokedBefore = code.getRevokedAt() != null;
-        if (!code.markUsed(occurredAt)) {
+        if (!code.markUsed(occurredAt, event.syncVersion())) {
             log.debug("repeated offline code report ignored");
             return;
         }
-        recorder.record(box, code.getSlotNumber(), EventType.OFFLINE_CODE_USED, occurredAt, null);
+        DeviceEvent report = recorder.record(box, code.getSlotNumber(), occurredAt, event);
+        offlineDoors.onOfflineCodeReported(report);
         attempts.save(AccessAttempt.offlineGranted(code.getCabinId(), code.getId(), occurredAt));
+        //an older list is not a reason to refuse, the box really opened with the code it had
+        long currentVersion = locked.getCodesVersion();
         locked.bumpCodesVersion();
         audit.record(box.getOwnerId(), "BACKUP_CODE_USED", "BACKUP_CODE", code.getId(),
                 "box=" + box.getId() + " slot=" + code.getSlotNumber() + " inWindow=" + inWindow(code, occurredAt)
-                        + " afterRevocation=" + revokedBefore);
+                        + " afterRevocation=" + revokedBefore + listVersionText(event.syncVersion(), currentVersion));
         if (code.getKind() == OfflineCodeKind.BACKUP) {
             recorder.record(box, code.getSlotNumber(), EventType.BACKUP_CODE_USED, occurredAt, null);
         }
         syncWhenOnline(locked);
+    }
+
+    private String listVersionText(Long syncVersion, long currentVersion) {
+        if (syncVersion == null) {
+            return " syncVersion=unknown currentVersion=" + currentVersion;
+        }
+        return " syncVersion=" + syncVersion + " currentVersion=" + currentVersion
+                + " olderList=" + (syncVersion < currentVersion);
     }
 
     private boolean inWindow(OfflineCode code, Instant at) {

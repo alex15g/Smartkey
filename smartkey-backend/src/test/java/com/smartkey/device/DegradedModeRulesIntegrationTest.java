@@ -31,7 +31,8 @@ class DegradedModeRulesIntegrationTest extends DegradedBrokerTestSupport {
         line.modeChanged("DEGRADED");
         eventually(() -> assertThat(boxOf(setup).getMode()).isEqualTo(KeyBoxMode.DEGRADED));
 
-        //the box decides alone in this mode, so a door that opens without an unlock is not a forced door
+        //the box decides alone in this mode, so the opening is not judged by unlock commands right away,
+        //it waits for an offline code report of the same slot
         line.event(EventType.DOOR_OPENED, 1);
         eventually(() -> assertThat(slotDoor(setup)).isEqualTo(DoorState.OPEN));
         awaitHandled(line, setup);
@@ -44,11 +45,17 @@ class DegradedModeRulesIntegrationTest extends DegradedBrokerTestSupport {
         assertThat(commandRepository.findByKeyBoxIdOrderByCreatedAtDesc(UUID.fromString(setup.keyBoxId()),
                 org.springframework.data.domain.PageRequest.of(0, 20))).isEmpty();
 
-        //back to normal mode the same door event is suspicious again and the remote unlock works
+        //back online no code report came for that opening, so the owner gets the offline alert now
         line.modeChanged("ONLINE");
         eventually(() -> assertThat(boxOf(setup).getMode()).isEqualTo(KeyBoxMode.ONLINE));
-        line.event(EventType.DOOR_OPENED, 1);
         eventually(() -> assertThat(countEvents(setup, EventType.UNAUTHORIZED_DOOR_OPEN)).isEqualTo(1));
+        assertThat(jdbc.queryForObject("select detail from device_events where key_box_id = ? "
+                + "and type = 'UNAUTHORIZED_DOOR_OPEN'", String.class, UUID.fromString(setup.keyBoxId())))
+                .isEqualTo("OFFLINE");
+
+        //in normal mode the same door event is suspicious right away and the remote unlock works
+        line.event(EventType.DOOR_OPENED, 1);
+        eventually(() -> assertThat(countEvents(setup, EventType.UNAUTHORIZED_DOOR_OPEN)).isEqualTo(2));
         line.event(EventType.DOOR_CLOSED, 1);
         eventually(() -> assertThat(slotDoor(setup)).isEqualTo(DoorState.CLOSED));
         line.status("{\"online\":true,\"firmware\":\"1.0.0\",\"mode\":\"ONLINE\"}");

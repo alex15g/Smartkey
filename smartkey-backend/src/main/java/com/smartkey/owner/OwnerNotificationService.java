@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.smartkey.device.domain.DeviceEvent;
+import com.smartkey.device.domain.EventType;
 import com.smartkey.device.service.DeviceAlertEvent;
 import com.smartkey.ical.IcalEventAlert;
 import com.smartkey.messaging.domain.MessageType;
@@ -51,6 +53,11 @@ public class OwnerNotificationService {
     private String alertBody(DeviceAlertEvent event) {
         String where = "Dispozitivul " + event.deviceId() + ", slot "
                 + (event.slotNumber() == null ? "necunoscut" : event.slotNumber());
+        if (event.type() == EventType.UNAUTHORIZED_DOOR_OPEN && DeviceEvent.OFFLINE_DETAIL.equals(event.detail())) {
+            return where + ": ușa s-a deschis la " + event.at() + " (UTC), în timp ce cutia era fără conexiune "
+                    + "(mod degradat), fără un cod de rezervă folosit înainte. Cutia a raportat deschiderea abia după "
+                    + "reconectare; verifică fizic cutia și cheia.";
+        }
         return switch (event.type()) {
             case COMMAND_FAILED, UNLOCK_UNCONFIRMED -> where + ": comanda trimisă cutiei (de exemplu o deblocare) "
                     + "nu a fost confirmată. Codul folosit de oaspete nu se reactivează automat, pentru că ușa "

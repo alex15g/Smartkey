@@ -11,7 +11,7 @@ flowchart LR
     FE -->|BFF route handler /api| BE[Spring Boot backend<br/>modular monolith]
     BE -->|JDBC, Flyway| DB[(PostgreSQL 16)]
     BE <-->|MQTT QoS 1, TLS in production| MQ[Mosquitto broker<br/>Dynamic Security]
-    BOX[Key box<br/>ESP32 planned / Java simulator] <-->|MQTT| MQ
+    BOX[Key box<br/>ESP32 firmware / Java simulator] <-->|MQTT| MQ
     BE -->|SMTP, disabled by default| MAIL[Mail server]
     BE -->|HTTPS fetch| ICAL[External iCal feeds]
 ```
@@ -97,10 +97,41 @@ stateDiagram-v2
     OVERDUE --> CHECKED_OUT: KEY_RETURNED
 ```
 
-- The firmware state machine (planned, from the master plan) is `LOCKED → INPUT → VALIDATING → UNLOCKING → WAITING_DOOR_OPEN → WAITING_KEY_EVENT → WAITING_DOOR_CLOSE → LOCKED`. The backend rules follow it.
+- The firmware state machine (`firmware/components/smartkey_core`, plus `LOCKOUT` and `ERROR`) is `LOCKED → INPUT → VALIDATING → UNLOCKING → WAITING_DOOR_OPEN → WAITING_KEY_EVENT → WAITING_DOOR_CLOSE → LOCKED`. The backend rules follow it.
 - `KEY_REMOVED` behind a `CLOSED` door changes nothing and raises `KEY_STATE_CONFLICT`.
 - Events older than the last event of the slot are kept in history only.
 - Checkout publishes `ReservationCheckedOutEvent`, which creates a cleaning task.
+
+## Degraded mode and the offline journal
+
+While the broker is away the box is `DEGRADED`: it opens only with offline backup codes (PBKDF2 list kept in NVS), never with RFID cards. After the reconnect it sends its journal in order, each event with its real `occurredAt` and `late=true`:
+
+```mermaid
+sequenceDiagram
+    participant Box as Key box
+    participant BE as Backend
+    Box->>BE: MODE_CHANGED DEGRADED (previousMode ONLINE, late)
+    Box->>BE: OFFLINE_CODE_USED (codeRef, syncVersion)
+    Box->>BE: DOOR_OPENED, KEY_REMOVED, KEY_RETURNED, DOOR_CLOSED
+    Box->>BE: MODE_CHANGED ONLINE
+    Box->>BE: status (mode, at, sensor snapshot)
+    BE->>Box: SYNC_CODES without the used code
+```
+
+- **Mode at a moment:** taken from the last `MODE_CHANGED` with `occurredAt` at or before that moment, not from the mode at arrival. A box with no mode change in its history falls back to its current mode.
+- **Current mode:** the newest information wins. `MODE_CHANGED` counts at `occurredAt`, the status counts at `at` (arrival time when `at` is missing); `key_boxes.mode_changed_at` (V44) keeps the time. An older heartbeat or a late mode change is history only.
+- **Door opened in degraded mode** (`OfflineDoorCheck`): it must follow an accepted `OFFLINE_CODE_USED` of the same box and slot, at most `smartkey.offline.door-match-window` before it (default 2 minutes, both ends included). One report justifies one opening (`device_events.matched_event_id`, unique index). The arrival order does not matter: an opening without a report stays `PENDING` and a later report of the batch can still match it. At `MODE_CHANGED ONLINE` (end of the journal) every opening still `PENDING` up to that moment gets the owner alert `UNAUTHORIZED_DOOR_OPEN` with the opening's `occurredAt` and `detail=OFFLINE`. If `ONLINE` never comes, a job alerts openings waiting longer than `smartkey.offline.door-match-wait` (default 5 minutes). An opening is alerted at most once.
+- **Door opened online:** unchanged, it needs a recent `UNLOCK` command (`unlock-grace`, 2 minutes) and the alert is immediate.
+- **Event history:** `late` (every box event, default `false` for old rows) and `previousMode` (only `MODE_CHANGED`) are stored (V44) and returned by `GET /api/key-boxes/{id}/events` and `/alerts`. The owner portal does not show them yet.
+- **Reported list version:** `syncVersion` of `OFFLINE_CODE_USED` is stored in `offline_codes.used_sync_version`. A report from an older list is accepted and the audit says `olderList=true`; dedup by `codeRef` is unchanged.
+
+| Part | Status |
+|---|---|
+| Firmware stage 7a: offline check, list in NVS | IMPLEMENTED, TESTED ON THE BOARD (2 December 2026) |
+| Firmware stage 7b: offline journal in NVS, `OFFLINE_CODE_USED` saved before the relay, queue sent after the reconnect with real times, `late`/`previousMode` | IMPLEMENTED, TESTED ON THE BOARD (2 December 2026) |
+| Backend `OFFLINE_CODE_USED` handling and new list after the report | IMPLEMENTED, TESTED LOCALLY, checked by the user on the board (2 December 2026) |
+| Backend: degraded door matching, heartbeat/mode timestamps, `late`/`previousMode` in history and API, `syncVersion` (V44) | IMPLEMENTED, TESTED LOCALLY |
+| Whole chain (board + broker + backend + owner portal) for the rules above | NOT VERIFIED END-TO-END |
 
 ## Notifications and scheduled jobs
 
@@ -117,6 +148,7 @@ flowchart LR
 |---|---|
 | command dispatch, unacknowledged requeue (`DeviceScheduler`) | every 1 s |
 | device watchdog (offline boxes) | every 30 s |
+| offline door openings still waiting for a code report (`OfflineDoorCheck`) | every 30 s |
 | expired rate-limit counters purge | every 5 minutes |
 | device cleanup (old processed message ids, finished commands) | 03:30 daily |
 | overdue reservations (`ReservationScheduler`) | every 1 minute |
@@ -147,7 +179,7 @@ sequenceDiagram
 - **Rotation:** the same call, with a new password. The broker closes sessions opened with the old one.
 - **Revocation:** `disableClient` closes the open session and blocks reconnects.
 - **Bootstrap:** the admin and backend accounts are created by `mosquitto/dynsec-setup.sh`.
-- **Not covered:** the password reaching the physical box is outside the backend (BLOCKED until firmware exists).
+- **Not covered:** the password reaching the physical box is outside the backend: it is typed in the serial console of the firmware and kept in NVS (`docs/firmware/FIRMWARE.md`; NOT VERIFIED on the board).
 
 ## Frontend language (RO/EN)
 

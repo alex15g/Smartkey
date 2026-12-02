@@ -57,7 +57,7 @@ codul de scanare este unul dintre cele doua coduri numerice de 6 cifre emise sep
 
 | type | slot | efect in backend |
 |:--|:--|:--|
-| `DOOR_OPENED` | da | usa devine OPEN. fara un unlock recent (2 minute) apare si `UNAUTHORIZED_DOOR_OPEN` (nu in mod DEGRADED) |
+| `DOOR_OPENED` | da | usa devine OPEN. Daca la momentul `occurredAt` cutia era `ONLINE`: fara un unlock recent (2 minute) apare imediat `UNAUTHORIZED_DOOR_OPEN`. Daca era `DEGRADED`: deschiderea trebuie sa urmeze unui `OFFLINE_CODE_USED` al aceluiasi compartiment (vezi "deschideri in modul degradat") |
 | `DOOR_CLOSED` | da | usa devine CLOSED; daca cheia este deja IN_BOX, o rezervare CHECKED_IN sau OVERDUE trece in CHECKED_OUT |
 | `KEY_REMOVED` | da | cheia WITH_GUEST, rezervarea confirmata care ruleaza trece in CHECKED_IN. Acceptat doar cu usa OPEN (sau UNKNOWN, cutie fara raport de usa); cu usa CLOSED starea nu se schimba si apare alerta `KEY_STATE_CONFLICT`. Un KEY_REMOVED repetat cand cheia este deja WITH_GUEST ramane doar in istoric |
 | `KEY_RETURNED` | da | se aplica doar daca starea anterioara a cheii este WITH_GUEST (apoi cheia este IN_BOX); altfel evenimentul ramane in istoric si nu schimba starea. Rezervarea trece in CHECKED_OUT numai cand cheia este IN_BOX si usa este CLOSED, indiferent de ordinea KEY_RETURNED / DOOR_CLOSED; cu usa OPEN sau UNKNOWN ramane CHECKED_IN (sau OVERDUE) pana la DOOR_CLOSED |
@@ -66,7 +66,7 @@ codul de scanare este unul dintre cele doua coduri numerice de 6 cifre emise sep
 | `POWER_LOST` | nu | istoric + alerta |
 | `POWER_RESTORED` | nu | istoric |
 | `BATTERY_LOW` | nu | istoric + alerta |
-| `MODE_CHANGED` | nu | `detail` = `ONLINE` sau `DEGRADED`, schimba modul cutiei; optional `previousMode` = modul de dinainte (vezi mai jos) |
+| `MODE_CHANGED` | nu | `detail` = `ONLINE` sau `DEGRADED`, schimba modul cutiei daca nu exista o informatie mai noua (vezi "modul cutiei"); optional `previousMode` = modul de dinainte (vezi mai jos). `ONLINE` inchide jurnalul offline si decide deschiderile din modul degradat ramase fara cod |
 | `OFFLINE_CODE_USED` | da | cutia raporteaza ca un cod offline a deschis compartimentul cat timp era fara legatura (vezi sectiunea de mai jos) |
 
 #### campuri optionale `late` si `previousMode` (etapa 7b, aprobate de utilizator la 2 decembrie 2026)
@@ -76,10 +76,17 @@ codul de scanare este unul dintre cele doua coduri numerice de 6 cifre emise sep
 ```
 - `late` (`true`/`false`, la orice eveniment al cutiei): `true` inseamna ca evenimentul a fost inregistrat cat timp cutia nu era `ONLINE` si este trimis dupa ce s-a intamplat. `occurredAt` ramane momentul real al evenimentului, niciodata momentul trimiterii
 - `previousMode` (`ONLINE`/`DEGRADED`, doar la `MODE_CHANGED`): modul de dinainte; `detail` ramane modul nou, exact ca inainte
-- ambele sunt optionale; backend-ul actual le ignora (campurile necunoscute sunt ignorate), deci un firmware vechi si unul nou sunt compatibile. Citirea lor in backend este un task separat, NOT IMPLEMENTED
-- firmware esp32 (etapa 7b): le trimite pe ambele, IMPLEMENTED, TESTED LOCALLY, NOT VERIFIED pe placa
+- ambele sunt optionale si raman compatibile in ambele sensuri: lipsa lor inseamna `late` = `false` si `previousMode` necunoscut; un camp necunoscut in plus este ignorat
+- backend (migrarea V44): `late` se salveaza la fiecare eveniment trimis de cutie (`device_events.late`, implicit `false`, deci si randurile vechi apar `false`); `previousMode` se salveaza doar la `MODE_CHANGED` si doar daca este exact `ONLINE` sau `DEGRADED`, altfel ramane `null` fara sa respinga evenimentul. Ambele apar in `GET /api/key-boxes/{id}/events` si `/alerts` (`late`, `previousMode`). Evenimentele create de server au `late` = `false`. Copia din `device_dead_letters` le pastreaza. Backend: IMPLEMENTED, TESTED LOCALLY
+- firmware esp32 (etapa 7b): le trimite pe ambele, IMPLEMENTED, TESTED ON THE BOARD (2 decembrie 2026)
+- `late` este informativ: backend-ul nu decide nimic dupa el; modul de la un moment dat se afla din intervalele `MODE_CHANGED`, dupa `occurredAt`
 
-`detail` este păstrat numai pentru `MODE_CHANGED` când valoarea este exact `ONLINE` sau `DEGRADED`. Pentru orice alt tip de eveniment sau valoare, istoricul păstrează tipul și identificatorii evenimentului, iar `detail` este `null`. Valorile istorice arbitrare sunt eliminate de migrarea V12. Detaliul nu este inclus în loguri.
+`detail` este păstrat numai pentru `MODE_CHANGED` când valoarea este exact `ONLINE` sau `DEGRADED`. Singura altă valoare este `OFFLINE`, pusă de server (nu de cutie) pe `UNAUTHORIZED_DOOR_OPEN` pentru o deschidere din modul degradat (V44). Pentru orice alt tip de eveniment sau valoare, istoricul păstrează tipul și identificatorii evenimentului, iar `detail` este `null`. Valorile istorice arbitrare sunt eliminate de migrarea V12. Detaliul nu este inclus în loguri.
+
+#### modul cutiei: cea mai noua informatie castiga
+- modul cutiei (`key_boxes.mode`) vine din doua surse: evenimentul `MODE_CHANGED` (momentul este `occurredAt`) si campul `mode` din status (momentul este `at`). Backend-ul tine si momentul ultimei informatii (`key_boxes.mode_changed_at`, V44)
+- o informatie mai veche decat cea stiuta nu schimba modul: un heartbeat retained vechi sau un `MODE_CHANGED` intarziat raman doar istoric. La timp egal se aplica ultima sosita
+- un status fara `at` (firmware-ul il omite cat timp nu are ora) conteaza ca informatie de la momentul sosirii, pe ceasul backend-ului. Nu a fost nevoie de schimbare de contract
 
 ### status: heartbeat
 trimis la conectare si la fiecare 30 de secunde, retained.
@@ -169,7 +176,7 @@ status-ul trimis la conectare si la reconectare poate contine starea curenta a s
 - un cod este valabil intre `validFrom` (inclusiv) si `validUntil` (exclusiv), dupa ceasul cutiei
 - PIN-ul nu se trimite niciodata; datele de verificare sunt tratate ca secrete (un PIN scurt poate fi aflat prin forta bruta dintr-un verificator): nu apar in loguri, nu se expun prin API, iar `device_commands.payload` este rescris fara lista (`{"commandId":"...","type":"SYNC_CODES","redacted":true}`) imediat ce comanda se incheie (`ACKED`, `REJECTED`, `EXPIRED`, `FAILED`)
 - backend-ul o trimite cand `codes_version` difera de ultima versiune confirmata: dupa fiecare schimbare facuta de proprietar (daca cutia e online), la fiecare heartbeat al unei cutii cu lista nesincronizata si la cererea proprietarului. O sincronizare in zbor pentru aceeasi versiune se refoloseste, una mai veche este inlocuita (`EXPIRED`)
-- stare firmware esp32 (etapa 7a, 2 decembrie 2026, IMPLEMENTED, TESTED LOCALLY, NOT VERIFIED pe placa): lista este salvata in NVS inainte de ack-ul `OK`; cutia pastreaza doar codurile compartimentului ei si raspunde `REJECTED` cu `invalid` la o lista cu mai mult de 16 coduri pentru compartiment sau cu `iterations` peste 1.000.000; fara ora primita prin SNTP de la ultima pornire refuza orice cod offline. Etapa 7b (2 decembrie 2026, IMPLEMENTED, TESTED LOCALLY, NOT VERIFIED pe placa): `OFFLINE_CODE_USED` este scris in NVS impreuna cu marcajul de cod folosit inainte de deschidere si trimis la revenirea legaturii, in ordine, cu `late` = `true`. Detalii in `docs/firmware/FIRMWARE.md`
+- stare firmware esp32 (etapa 7a, IMPLEMENTED, TESTED ON THE BOARD la 2 decembrie 2026): lista este salvata in NVS inainte de ack-ul `OK`; cutia pastreaza doar codurile compartimentului ei si raspunde `REJECTED` cu `invalid` la o lista cu mai mult de 16 coduri pentru compartiment sau cu `iterations` peste 1.000.000; fara ora primita prin SNTP de la ultima pornire refuza orice cod offline. Etapa 7b (IMPLEMENTED, TESTED ON THE BOARD la 2 decembrie 2026): `OFFLINE_CODE_USED` este scris in NVS impreuna cu marcajul de cod folosit inainte de releu si trimis la revenirea legaturii, in ordine, fiecare eveniment cu momentul lui real si `late` = `true`. Ordinea la reconectare: `MODE_CHANGED` (`DEGRADED`, `previousMode` `ONLINE`, `late`), apoi jurnalul (`OFFLINE_CODE_USED`, `DOOR_OPENED`, `KEY_REMOVED`, `KEY_RETURNED`, `DOOR_CLOSED`), apoi `MODE_CHANGED` (`ONLINE`), apoi status-ul. Detalii in `docs/firmware/FIRMWARE.md`
 
 ### OFFLINE_CODE_USED (cutie spre backend)
 ```json
@@ -184,6 +191,16 @@ status-ul trimis la conectare si la reconectare poate contine starea curenta a s
 - idempotent: acelasi `messageId` se ignora; acelasi `codeRef` raportat din nou cu alt `messageId` nu schimba nimic (prima raportare castiga)
 - un raport fara `codeRef` valid al acestei cutii, cu alt `outcome` sau cu alt `slot` decat codul este respins: nu schimba nimic si apare alerta `DEVICE_MESSAGE_REJECTED`
 - o folosire dupa revocare sau in afara ferestrei (cu o toleranta de 5 minute pentru ceasul cutiei) se pastreaza si ramane marcata pentru verificare (`afterRevocation`, `inWindow` in audit)
+- `syncVersion` (optional) se salveaza cu raportul (`offline_codes.used_sync_version`, V44). Un raport dintr-o lista mai veche decat versiunea curenta NU este respins (codul chiar a deschis cutia); auditul `BACKUP_CODE_USED` contine `syncVersion=<n> currentVersion=<m> olderList=true/false`, iar fara `syncVersion` contine `syncVersion=unknown`. Deduplicarea dupa `codeRef` ramane aceeasi. Backend: IMPLEMENTED, TESTED LOCALLY
+
+### deschideri in modul degradat (backend, V44)
+- backend-ul afla modul cutiei la momentul `occurredAt` al unui `DOOR_OPENED` din ultimul `MODE_CHANGED` cu `occurredAt` mai mic sau egal (nu din modul de la sosire). O cutie fara niciun `MODE_CHANGED` in istoric foloseste modul curent
+- o deschidere din modul `DEGRADED` este justificata de un `OFFLINE_CODE_USED` acceptat al aceleiasi cutii si al aceluiasi compartiment, cu `occurredAt` in intervalul `[deschidere - fereastra, deschidere]`. Fereastra implicita este 2 minute, configurabila cu `smartkey.offline.door-match-window`; capetele sunt incluse
+- un raport justifica o singura deschidere (`device_events.matched_event_id`, unic). Din mai multe rapoarte libere se ia cel mai vechi; un raport sosit dupa deschideri o justifica pe cea mai veche care asteapta in fereastra lui
+- ordinea de sosire nu conteaza: o deschidere fara raport ramane `PENDING` (`device_events.offline_check`) si poate fi justificata de un raport sosit mai tarziu in acelasi lot. Decizia finala se ia la `MODE_CHANGED` `ONLINE` (cutia il trimite dupa tot jurnalul): fiecare deschidere inca `PENDING` cu `occurredAt` pana la acel moment primeste alerta. Plasa de siguranta: daca `ONLINE` nu mai vine, un job (la 30 de secunde) alerteaza deschiderile `PENDING` primite de mai mult de `smartkey.offline.door-match-wait` (implicit 5 minute)
+- alerta este aceeasi ca pentru o deschidere neautorizata online: eveniment `UNAUTHORIZED_DOOR_OPEN` (cu `occurredAt` al deschiderii, `detail` = `OFFLINE`), notificare pentru proprietar cu textul ca deschiderea s-a petrecut cat cutia era fara conexiune. O deschidere primeste cel mult o alerta (`offline_check` devine `ALERTED` sau `MATCHED`, niciodata inapoi)
+- o deschidere online nu este afectata: ea este judecata ca inainte, dupa comenzile `UNLOCK` recente, si alerta (fara `detail`) apare imediat
+- Backend: IMPLEMENTED, TESTED LOCALLY. Neverificat inca manual cu placa
 
 ## livrare si fiabilitate
 1. scanarea si comanda se salveaza in aceeasi tranzactie (outbox, tabela `device_commands`). daca ceva pica, codul ramane valid si nu exista comanda
@@ -217,7 +234,9 @@ status-ul trimis la conectare si la reconectare poate contine starea curenta a s
 ## limitari cunoscute
 - cardurile rfid de personal nu functioneaza fara legatura cu serverul (nu exista verificare locala a cardurilor)
 - modul degradat: o revocare se aplica pe cutie abia dupa urmatoarea sincronizare, deci un cod revocat poate functiona offline pana atunci; ceasul cutiei este necrezut (fereastra se verifica cu o toleranta); o cutie resetata la fabrica isi pierde lista si backend-ul nu o stie pana la o sincronizare manuala; codurile de rezervare (`ARRIVAL`/`DEPARTURE`) nu sunt preincarcate inca
-- evenimentele pentru slot sosite cu `occurredAt` mai vechi decat ultimul eveniment al slotului sunt pastrate in istoric, dar nu schimba starea
+- evenimentele pentru slot sosite cu `occurredAt` mai vechi decat ultimul eveniment al slotului sunt pastrate in istoric, dar nu schimba starea. Un `DOOR_OPENED` astfel ignorat nu trece nici prin verificarea de unlock / cod offline
+- potrivirea deschiderilor din modul degradat foloseste ceasul cutiei (`occurredAt`) cu rezolutie de o secunda. Daca `MODE_CHANGED` `ONLINE` are aceeasi secunda ca o deschidere, deschiderea este tratata ca online. Un raport `OFFLINE_CODE_USED` sosit dupa `MODE_CHANGED` `ONLINE` (firmware-ul nu face asta) ar veni prea tarziu si alerta ar fi deja trimisa
+- `previousMode` si `late` sunt doar istoric; portalul proprietarului nu le afiseaza inca
 - scanarea pentru o cabana dezactivata nu primeste raspuns (se logheaza eroarea), cutia afiseaza "fara raspuns" dupa timeout
 
 ## completari de fiabilitate backend
@@ -231,7 +250,7 @@ status-ul trimis la conectare si la reconectare poate contine starea curenta a s
 - Erorile tranzitorii sunt numai cele de conexiune, timeout, deadlock/serializare sau oprire a PostgreSQL (inclusiv când apar ca și cauză a altei excepții). Orice altă excepție a handlerului, precum și un payload ilizibil (JSON invalid, `null`, topic necunoscut), sunt permanente.
 - Un mesaj permanent eșuat este salvat în `device_dead_letters` (migrarea V28), într-o tranzacție separată de cea a handlerului, și abia apoi primește PUBACK. Dacă salvarea eșuează, mesajul rămâne neconfirmat și este livrat din nou. Erorile tranzitorii nu ajung în această tabelă.
 - `device_dead_letters` păstrează topicul, device-ul, canalul, motivul (`INVALID_PAYLOAD` sau `PROCESSING_FAILED`), numele claselor de excepție (fără mesajul lor), momentul primului și al ultimului eșec și numărul de eșecuri. Același mesaj nu creează rânduri noi: cheia este `messageId`, iar fără el un hash SHA-256 al topicului și payload-ului; packet ID-ul MQTT nu este folosit.
-- Payload-ul salvat este o copie reconstruită numai din câmpurile citite de handler, cu valori scalare: `events` fără `detail` (în afară de `MODE_CHANGED` cu `ONLINE`/`DEGRADED`), `acks` fără `reason`, `status` complet (inclusiv `slots`, doar cu `slot` întreg și `doorOpen`/`keyPresent` booleene). La `scan` se păstrează doar `messageId` (UUID valid) și `slot`; codul nu este salvat, nu este hash-uit și nu apare în loguri, iar scanarea nu poate fi reluată (oaspetele reintroduce codul). Payload-urile ilizibile nu sunt salvate deloc.
+- Payload-ul salvat este o copie reconstruită numai din câmpurile citite de handler, cu valori scalare: `events` fără `detail` (în afară de `MODE_CHANGED` cu `ONLINE`/`DEGRADED`), cu `late` și `previousMode` când sunt valori simple, `acks` fără `reason`, `status` complet (inclusiv `slots`, doar cu `slot` întreg și `doorOpen`/`keyPresent` booleene). La `scan` se păstrează doar `messageId` (UUID valid) și `slot`; codul nu este salvat, nu este hash-uit și nu apare în loguri, iar scanarea nu poate fi reluată (oaspetele reintroduce codul). Payload-urile ilizibile nu sunt salvate deloc.
 - Reprocesarea este manuală: copia salvată se trimite din nou prin router cu `messageId`-ul original, iar `processed_messages` împiedică aplicarea dublă. Nu există încă API de administrare sau replay automat.
 - Retenție: un job zilnic (03:45) șterge în loturi de câte 1000 rândurile cu `last_failed_at` mai vechi decât `smartkey.device.dead-letter-retention` (implicit `90d`, valoare provizorie până la decizia DEC-11). Un mesaj care continuă să eșueze își actualizează `last_failed_at`, deci nu este șters cât timp eșuează.
 - Simulatorul păstrează evenimentele cât timp procesul rulează fără legătură și le trimite la reconnect, înainte de status-ul cu snapshot-ul senzorilor. Comanda `set-slot <n> <door> <key>` schimbă senzorii fără eveniment, pentru a testa reconcilierea. Coada este în memorie: o terminare reală a procesului pierde evenimentele nepublicate; aceasta rămâne limitare până la simularea persistenței firmware-ului.

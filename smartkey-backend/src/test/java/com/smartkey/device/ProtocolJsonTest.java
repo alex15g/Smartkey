@@ -243,6 +243,19 @@ class ProtocolJsonTest {
         assertThat(event.codeRef()).isNull();
         assertThat(event.outcome()).isNull();
         assertThat(event.syncVersion()).isNull();
+        assertThat(event.late()).isNull();
+        assertThat(event.deliveredLate()).isFalse();
+        assertThat(event.previousMode()).isNull();
+    }
+
+    @Test
+    void readsTheLateFlagAndThePreviousModeOfAModeChange() throws Exception {
+        EventMessage event = mapper.readValue("{\"messageId\":\"" + UUID.randomUUID()
+                + "\",\"type\":\"MODE_CHANGED\",\"occurredAt\":\"2026-12-02T10:00:00Z\",\"detail\":\"DEGRADED\","
+                + "\"previousMode\":\"ONLINE\",\"late\":true}", EventMessage.class);
+
+        assertThat(event.deliveredLate()).isTrue();
+        assertThat(event.previousMode()).isEqualTo("ONLINE");
     }
 
     @Test

@@ -38,7 +38,9 @@ public class DeviceStatusService {
         boxes.findByDeviceId(deviceId).ifPresentOrElse(box -> {
             Instant now = clock.instant();
             if (Boolean.TRUE.equals(status.online())) {
-                boolean cameBack = box.heartbeat(now, status.firmware(), status.mode());
+                //a status without a time (box clock not known yet) counts as information of its arrival
+                Instant reportedAt = status.at() == null ? now : status.at();
+                boolean cameBack = box.heartbeat(now, status.firmware(), status.mode(), reportedAt);
                 if (cameBack) {
                     recorder.record(box, null, EventType.DEVICE_ONLINE, now, "box is online");
                 }

@@ -38,7 +38,7 @@ public class DeadLetterStore {
     private static final int MAX_TEXT = 100;
     private static final List<String> ACK_FIELDS = List.of("messageId", "commandId", "status", "at");
     private static final List<String> EVENT_FIELDS = List.of("messageId", "type", "slot", "occurredAt",
-            "codeRef", "outcome", "syncVersion");
+            "codeRef", "outcome", "syncVersion", "late", "previousMode");
     private static final List<String> STATUS_FIELDS = List.of("online", "firmware", "mode", "at");
 
     private static final Duration ALERT_INTERVAL = Duration.ofHours(1);

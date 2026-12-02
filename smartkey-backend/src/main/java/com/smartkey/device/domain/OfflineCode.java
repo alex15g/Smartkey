@@ -62,6 +62,9 @@ public class OfflineCode {
     @Column(name = "used_at")
     private Instant usedAt;
 
+    @Column(name = "used_sync_version")
+    private Long usedSyncVersion;
+
     @Column(name = "needs_review", nullable = false)
     private boolean needsReview;
 
@@ -119,12 +122,22 @@ public class OfflineCode {
 
     //a code works once, the first report wins and a repeated one changes nothing
     public boolean markUsed(Instant at) {
+        return markUsed(at, null);
+    }
+
+    //the list version is the one the box had when it accepted the code, unknown for an older firmware
+    public boolean markUsed(Instant at, Long syncVersion) {
         if (usedAt != null) {
             return false;
         }
         this.usedAt = at;
+        this.usedSyncVersion = syncVersion;
         this.needsReview = true;
         return true;
+    }
+
+    public Long getUsedSyncVersion() {
+        return usedSyncVersion;
     }
 
     //only a live code can be revoked, returns false when nothing changed

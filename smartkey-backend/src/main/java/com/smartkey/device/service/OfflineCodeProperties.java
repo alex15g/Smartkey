@@ -9,12 +9,16 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 //max backup codes: live backup codes of one slot
 //backup validity: default life of a new backup code
 //clock tolerance: how far a box timestamp may fall outside the validity window and still count as in time
+//door match window: a door opened in degraded mode is justified by a code report of the same slot this long before it
+//door match wait: the longest wait for that report when the box never says it is back online
 @ConfigurationProperties(prefix = "smartkey.offline")
 public record OfflineCodeProperties(
         @DefaultValue("120000") int pbkdf2Iterations,
         @DefaultValue("3") int maxBackupCodesPerSlot,
         @DefaultValue("90d") Duration backupValidity,
-        @DefaultValue("5m") Duration clockTolerance) {
+        @DefaultValue("5m") Duration clockTolerance,
+        @DefaultValue("2m") Duration doorMatchWindow,
+        @DefaultValue("5m") Duration doorMatchWait) {
 
     public OfflineCodeProperties {
         if (pbkdf2Iterations < 1) {
@@ -28,6 +32,12 @@ public record OfflineCodeProperties(
         }
         if (clockTolerance == null || clockTolerance.isNegative()) {
             throw new IllegalArgumentException("smartkey.offline.clock-tolerance must not be negative");
+        }
+        if (doorMatchWindow == null || doorMatchWindow.isZero() || doorMatchWindow.isNegative()) {
+            throw new IllegalArgumentException("smartkey.offline.door-match-window must be a positive duration");
+        }
+        if (doorMatchWait == null || doorMatchWait.isZero() || doorMatchWait.isNegative()) {
+            throw new IllegalArgumentException("smartkey.offline.door-match-wait must be a positive duration");
         }
     }
 }
