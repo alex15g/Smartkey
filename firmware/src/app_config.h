@@ -27,6 +27,21 @@
 #define RFID_SCAN_WINDOW_MS 60000
 #define RFID_MIN_GAP_MS 2000
 
+//pbkdf2 implementation of the offline check, all three give the same bytes (see offline_crypto.h)
+#define OFFLINE_VARIANT_MBEDTLS 0
+#define OFFLINE_VARIANT_CLONED 1
+#define OFFLINE_VARIANT_WORDS 2
+#define OFFLINE_PBKDF2_VARIANT OFFLINE_VARIANT_WORDS
+//above the idle priority the derivation pauses one tick every OFFLINE_PBKDF2_STEP iterations for the idle task
+//only the cloned and words variants can pause, the mbedtls one needs priority 0
+#define OFFLINE_TASK_PRIORITY 1
+//the core without the wifi task
+#define OFFLINE_TASK_CORE 1
+//the check stops this long before the state machine gives up on it, so its answer still arrives
+#define OFFLINE_CHECK_MARGIN_MS 5000
+//dev only: above 0 the offline task first runs the pbkdf2 benchmark with this many iterations per run
+#define OFFLINE_BENCH_ITERATIONS 0
+
 #define APP_TICK_MS 50
 #define APP_QUEUE_LEN 16
 #define APP_TASK_STACK 6144

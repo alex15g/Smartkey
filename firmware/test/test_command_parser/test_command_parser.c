@@ -59,12 +59,22 @@ static void test_deny_reasons(void) {
     TEST_ASSERT_FALSE(cmd.locked_out);
 }
 
-static void test_unsupported_types_keep_the_id(void) {
+//stage 7: SYNC_CODES is no longer unsupported, the list itself is read by command_parse_codes
+static void test_sync_codes_keeps_the_id(void) {
     TEST_ASSERT_TRUE(parse("{\"commandId\":\"" ID "\",\"type\":\"SYNC_CODES\",\"version\":7,\"codes\":[]," TIMES "}"));
-    TEST_ASSERT_EQUAL(COMMAND_UNSUPPORTED, cmd.type);
+    TEST_ASSERT_EQUAL(COMMAND_SYNC_CODES, cmd.type);
     TEST_ASSERT_EQUAL_STRING(ID, cmd.command_id);
+    TEST_ASSERT_EQUAL_INT64(EXPIRES, cmd.expires_at_s);
+    TEST_ASSERT_NULL(cmd.codes);
+    //without expiresAt it is answered with invalid
+    TEST_ASSERT_TRUE(parse("{\"commandId\":\"" ID "\",\"type\":\"SYNC_CODES\",\"version\":7,\"codes\":[]}"));
+    TEST_ASSERT_EQUAL(COMMAND_INVALID, cmd.type);
+}
+
+static void test_unsupported_types_keep_the_id(void) {
     TEST_ASSERT_TRUE(parse("{\"commandId\":\"" ID "\",\"type\":\"CAPTURE\"}"));
     TEST_ASSERT_EQUAL(COMMAND_UNSUPPORTED, cmd.type);
+    TEST_ASSERT_EQUAL_STRING(ID, cmd.command_id);
     TEST_ASSERT_TRUE(parse("{\"commandId\":\"" ID "\",\"type\":\"unlock\",\"slot\":1," TIMES "}"));
     TEST_ASSERT_EQUAL(COMMAND_UNSUPPORTED, cmd.type);
 }
@@ -133,6 +143,7 @@ int main(void) {
     RUN_TEST(test_unknown_fields_are_ignored);
     RUN_TEST(test_instant_with_fraction);
     RUN_TEST(test_deny_reasons);
+    RUN_TEST(test_sync_codes_keeps_the_id);
     RUN_TEST(test_unsupported_types_keep_the_id);
     RUN_TEST(test_bad_fields_are_invalid_but_answerable);
     RUN_TEST(test_messages_without_a_usable_id_are_ignored);

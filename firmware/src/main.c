@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <string.h>
 
 #include "esp_log.h"
 #include "esp_system.h"
@@ -13,6 +14,7 @@
 #include "box_fsm.h"
 #include "buzzer.h"
 #include "clock_sync.h"
+#include "codes_store.h"
 #include "command_handler.h"
 #include "config_store.h"
 #include "digital_input.h"
@@ -21,6 +23,7 @@
 #include "keypad.h"
 #include "lock.h"
 #include "net_service.h"
+#include "offline_check.h"
 #include "rfid_service.h"
 #include "scan_limiter.h"
 #include "secure_wipe.h"
@@ -30,7 +33,8 @@ static const char *TAG = "app";
 
 typedef enum {
     APP_MSG_EVENT,
-    APP_MSG_COMMAND
+    APP_MSG_COMMAND,
+    APP_MSG_OFFLINE_RESULT
 } app_msg_kind_t;
 
 typedef struct {
@@ -38,6 +42,7 @@ typedef struct {
     union {
         box_event_t event;
         device_command_t command;
+        offline_result_t offline;
     };
 } app_msg_t;
 
@@ -50,6 +55,15 @@ static command_handler_t commands;
 static scan_limiter_t card_limiter;
 //the tapped card while its event is handled, empty otherwise
 static rfid_uid_t card;
+//offline code list, replaced only by the command handler after it was saved
+static offline_list_t codes;
+//the device id is part of the pbkdf2 password, it is not a secret
+static char device_id[CONFIG_DEVICE_ID_MAX + 1];
+static int32_t own_slot;
+//the local check whose answer the fsm waits for
+static uint32_t offline_seq;
+//longest offline check, a little shorter than the wait of the fsm for it
+static uint32_t offline_budget_ms;
 
 static uint32_t now_ms(void) {
     return (uint32_t)(esp_timer_get_time() / 1000);
@@ -67,6 +81,12 @@ static bool post(box_event_type_t type, char key_char) {
 //called from the network tasks, the fsm itself stays in the app task
 static bool post_command(const device_command_t *command) {
     const app_msg_t msg = {.kind = APP_MSG_COMMAND, .command = *command};
+    return xQueueSend(app_queue, &msg, 0) == pdTRUE;
+}
+
+//called from the offline check task
+static bool post_offline_result(const offline_result_t *result) {
+    app_msg_t msg = {.kind = APP_MSG_OFFLINE_RESULT, .offline = *result};
     return xQueueSend(app_queue, &msg, 0) == pdTRUE;
 }
 
@@ -120,14 +140,30 @@ static void refresh_display(void) {
     }
 }
 
+static int64_t now_s(void) {
+    return clock_now_ms() / 1000;
+}
+
+//without a time from sntp since this boot the validity window cannot be checked, so the box stays locked
+static void check_offline(const char *code) {
+    offline_seq++;
+    if (!clock_synced()) {
+        ESP_LOGW(TAG, "offline code refused, the box has no valid time since the boot");
+        post(BOX_EV_DENIED, 0);
+    } else if (!offline_check_submit(offline_seq, &codes, device_id, own_slot, code, now_s())) {
+        ESP_LOGW(TAG, "offline check not started, code refused");
+        post(BOX_EV_DENIED, 0);
+    }
+}
+
 static void validate_code(void) {
-    char code[BOX_CODE_LEN + 1];
+    char code[BOX_CODE_MAX + 1];
+    bool local = box_fsm_checks_locally(&fsm);
     size_t len = box_fsm_take_code(&fsm, code, sizeof(code));
     //the code itself is never logged
     ESP_LOGI(TAG, "code submitted, %u digits", (unsigned)len);
-    if (box_fsm_mode(&fsm) == BOX_MODE_DEGRADED) {
-        //the offline list arrives with SYNC_CODES in the degraded mode stage, until then it is empty
-        post(BOX_EV_DENIED, 0);
+    if (local) {
+        check_offline(code);
     } else if (!net_service_send_scan(code)) {
         //the fsm shows no response after its timeout
         ESP_LOGW(TAG, "scan not queued");
@@ -214,10 +250,6 @@ static void deny(bool locked_out) {
     handle((box_event_t){.type = locked_out ? BOX_EV_LOCKED_OUT : BOX_EV_DENIED});
 }
 
-static int64_t now_s(void) {
-    return clock_now_ms() / 1000;
-}
-
 static bool save_guard(const cmd_guard_t *guard) {
     esp_err_t err = guard_store_save(guard);
     if (err != ESP_OK) {
@@ -226,13 +258,62 @@ static bool save_guard(const cmd_guard_t *guard) {
     return err == ESP_OK;
 }
 
-static void run_command(const device_command_t *command) {
-    static const char *names[] = {"UNLOCK", "DENY", "unsupported", "invalid"};
+//the list holds verifiers, so only its version and size are logged
+static bool save_codes(const offline_list_t *list) {
+    esp_err_t err = codes_store_save(list);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "code list not saved, the previous one stays: %s", esp_err_to_name(err));
+        return false;
+    }
+    ESP_LOGI(TAG, "code list version %lld saved, %u codes for this slot", (long long)list->version,
+             (unsigned)list->count);
+    return true;
+}
+
+static void run_command(device_command_t *command) {
+    static const char *names[] = {"UNLOCK", "DENY", "unsupported", "invalid", "SYNC_CODES"};
     const char *reason = cmd_reason_text(command_handler_run(&commands, command));
+    command_release(command);
     ESP_LOGI(TAG, "%s command: %s", names[command->type], reason == NULL ? "ok" : reason);
     if (!net_service_send_ack(command->command_id, reason)) {
         ESP_LOGW(TAG, "ack not queued, the backend will ask again");
     }
+}
+
+//the code is consumed in the flash before the pulse, a reset cannot make it usable again
+static bool consume_offline_code(const char *code_ref) {
+    int index = offline_list_find(&codes, code_ref);
+    if (index < 0 || codes.codes[index].consumed) {
+        //a newer list without this code arrived during the check
+        ESP_LOGW(TAG, "matched code is no longer in the list, box stays locked");
+        return false;
+    }
+    if (!lock_is_ready()) {
+        ESP_LOGW(TAG, "lock busy, offline code kept");
+        return false;
+    }
+    codes.codes[index].consumed = true;
+    esp_err_t err = codes_store_save(&codes);
+    if (err != ESP_OK) {
+        codes.codes[index].consumed = false;
+        ESP_LOGE(TAG, "offline code not consumed, box stays locked: %s", esp_err_to_name(err));
+        return false;
+    }
+    return true;
+}
+
+//an answer for an older code or after the fsm gave up is dropped, it must not open the box late
+static void apply_offline_result(const offline_result_t *result) {
+    if (result->seq != offline_seq || !box_fsm_checks_locally(&fsm)) {
+        ESP_LOGW(TAG, "late offline check result ignored");
+        return;
+    }
+    const char *why = result->over_budget ? ", over the time limit" : result->error ? ", stopped by an error" : "";
+    ESP_LOGI(TAG, "offline check: %lu derivations in %lu ms%s", (unsigned long)result->derivations,
+             (unsigned long)result->elapsed_ms, why);
+    bool granted = result->index >= 0 && !result->error && consume_offline_code(result->code_ref);
+    ESP_LOGI(TAG, "offline code %s", granted ? "accepted" : "refused");
+    handle((box_event_t){.type = granted ? BOX_EV_GRANTED : BOX_EV_DENIED});
 }
 
 static void app_task(void *arg) {
@@ -243,6 +324,8 @@ static void app_task(void *arg) {
         if (xQueueReceive(app_queue, &msg, pdMS_TO_TICKS(APP_TICK_MS)) == pdTRUE) {
             if (msg.kind == APP_MSG_COMMAND) {
                 run_command(&msg.command);
+            } else if (msg.kind == APP_MSG_OFFLINE_RESULT) {
+                apply_offline_result(&msg.offline);
             } else if (msg.event.type == BOX_EV_CARD) {
                 handle_card();
             } else {
@@ -277,7 +360,7 @@ static void input_task(void *arg) {
     }
 }
 
-static void start_commands(int32_t own_slot) {
+static void start_commands(const device_config_t *device) {
     const command_port_t port = {
         .clock_synced = clock_synced,
         .now_s = now_s,
@@ -289,7 +372,19 @@ static void start_commands(int32_t own_slot) {
     //static, the main task stack is small
     static cmd_guard_t saved;
     guard_store_load(&saved);
-    command_handler_init(&commands, &port, own_slot, &saved);
+    command_handler_init(&commands, &port, device->slot, &saved);
+
+    strcpy(device_id, device->device_id);
+    own_slot = device->slot;
+    codes_store_load(&codes);
+    ESP_LOGI(TAG, "offline code list version %lld, %u codes for this slot", (long long)codes.version,
+             (unsigned)codes.count);
+    if (offline_check_start(post_offline_result, offline_budget_ms) == ESP_OK) {
+        command_handler_use_codes(&commands, &codes, save_codes);
+    } else {
+        //without the check task the list is useless, SYNC_CODES is answered unsupported
+        ESP_LOGE(TAG, "offline check task not started, offline codes are refused");
+    }
 }
 
 static void start_reader(void) {
@@ -341,7 +436,7 @@ static void start_services(void) {
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "configuration not read: %s", esp_err_to_name(err));
     }
-    start_commands(device.slot);
+    start_commands(&device);
     if (serial_console_start(&device) != ESP_OK) {
         ESP_LOGW(TAG, "serial console not started");
     }
@@ -403,6 +498,7 @@ void app_main(void) {
     box_fsm_config_t cfg = box_fsm_default_config();
     cfg.pulse_ms = LOCK_PULSE_MS;
     box_fsm_init(&fsm, &cfg, now_ms());
+    offline_budget_ms = cfg.offline_validate_timeout_ms - OFFLINE_CHECK_MARGIN_MS;
 
     const scan_limiter_config_t limiter_cfg = {
         .max_scans = RFID_MAX_SCANS,

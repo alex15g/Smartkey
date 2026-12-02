@@ -8,6 +8,7 @@ box_fsm_config_t box_fsm_default_config(void) {
     box_fsm_config_t cfg = {
         .input_timeout_ms = 30000,
         .validate_timeout_ms = 15000,
+        .offline_validate_timeout_ms = 60000,
         .pulse_ms = 1000,
         .door_open_timeout_ms = 15000,
         .key_event_timeout_ms = 120000,
@@ -75,6 +76,7 @@ static void submit_card(box_fsm_t *fsm, box_actions_t *out, uint32_t now_ms) {
     }
     out->submit_card = true;
     fsm->card_pending = true;
+    fsm->local_check = false;
     enter(fsm, out, BOX_VALIDATING, BOX_SCREEN_WAIT, now_ms);
 }
 
@@ -119,13 +121,22 @@ static void on_locked(box_fsm_t *fsm, box_event_t ev, box_actions_t *out, uint32
     }
 }
 
+//online only guest codes exist, offline a backup code has more digits
+static size_t max_digits(const box_fsm_t *fsm) {
+    return fsm->mode == BOX_MODE_DEGRADED ? BOX_CODE_MAX : BOX_CODE_LEN;
+}
+
+static bool complete_code(const box_fsm_t *fsm) {
+    return fsm->code_len == BOX_CODE_LEN || (fsm->mode == BOX_MODE_DEGRADED && fsm->code_len == BOX_CODE_MAX);
+}
+
 static void on_input(box_fsm_t *fsm, box_event_t ev, box_actions_t *out, uint32_t now_ms) {
     switch (ev.type) {
     case BOX_EV_KEY:
         //the timeout counts from the last key
         fsm->entered_at = now_ms;
         if (is_digit(ev.key)) {
-            if (fsm->code_len < BOX_CODE_LEN) {
+            if (fsm->code_len < max_digits(fsm)) {
                 fsm->code[fsm->code_len++] = ev.key;
                 fsm->code[fsm->code_len] = '\0';
                 set_screen(fsm, out, BOX_SCREEN_INPUT);
@@ -136,9 +147,10 @@ static void on_input(box_fsm_t *fsm, box_event_t ev, box_actions_t *out, uint32_
             wipe_code(fsm);
             enter(fsm, out, BOX_LOCKED, BOX_SCREEN_IDLE, now_ms);
         } else if (ev.key == '#') {
-            if (fsm->code_len == BOX_CODE_LEN) {
+            if (complete_code(fsm)) {
                 out->submit_code = true;
                 fsm->card_pending = false;
+                fsm->local_check = fsm->mode == BOX_MODE_DEGRADED;
                 enter(fsm, out, BOX_VALIDATING, BOX_SCREEN_WAIT, now_ms);
             } else {
                 wipe_code(fsm);
@@ -162,7 +174,8 @@ static void on_input(box_fsm_t *fsm, box_event_t ev, box_actions_t *out, uint32_
 }
 
 static void on_validating(box_fsm_t *fsm, box_event_t ev, box_actions_t *out, uint32_t now_ms) {
-    if (ev.type == BOX_EV_TICK && elapsed(fsm, now_ms) >= fsm->cfg.validate_timeout_ms) {
+    uint32_t timeout = fsm->local_check ? fsm->cfg.offline_validate_timeout_ms : fsm->cfg.validate_timeout_ms;
+    if (ev.type == BOX_EV_TICK && elapsed(fsm, now_ms) >= timeout) {
         wipe_code(fsm);
         out->beep_error = true;
         enter(fsm, out, BOX_LOCKED, BOX_SCREEN_NO_RESPONSE, now_ms);
@@ -305,6 +318,10 @@ size_t box_fsm_take_code(box_fsm_t *fsm, char *out, size_t out_size) {
     out[len] = '\0';
     wipe_code(fsm);
     return len;
+}
+
+bool box_fsm_checks_locally(const box_fsm_t *fsm) {
+    return fsm->state == BOX_VALIDATING && fsm->local_check;
 }
 
 box_state_t box_fsm_state(const box_fsm_t *fsm) {

@@ -299,6 +299,100 @@ static void test_timeouts_survive_counter_wrap(void) {
     TEST_ASSERT_EQUAL(BOX_LOCKED, box_fsm_state(&fsm));
 }
 
+static void test_online_code_is_checked_by_the_backend(void) {
+    type_and_submit("123456");
+    TEST_ASSERT_FALSE(box_fsm_checks_locally(&fsm));
+}
+
+static void test_offline_backup_code_has_eight_digits(void) {
+    send(BOX_EV_LINK_DOWN);
+    for (int i = 0; i < BOX_CODE_MAX; i++) {
+        TEST_ASSERT_FALSE(press('1').beep_error);
+    }
+    TEST_ASSERT_TRUE(press('2').beep_error);
+    TEST_ASSERT_EQUAL_UINT(BOX_CODE_MAX, box_fsm_code_len(&fsm));
+    box_actions_t a = press('#');
+    TEST_ASSERT_TRUE(a.submit_code);
+    TEST_ASSERT_TRUE(box_fsm_checks_locally(&fsm));
+
+    char code[BOX_CODE_MAX + 1];
+    TEST_ASSERT_EQUAL_UINT(BOX_CODE_MAX, box_fsm_take_code(&fsm, code, sizeof(code)));
+    TEST_ASSERT_EQUAL_STRING("11111111", code);
+    TEST_ASSERT_EQUAL_STRING("", fsm.code);
+}
+
+static void test_offline_six_digits_are_checked_locally(void) {
+    send(BOX_EV_LINK_DOWN);
+    TEST_ASSERT_TRUE(type_and_submit("123456").submit_code);
+    TEST_ASSERT_TRUE(box_fsm_checks_locally(&fsm));
+}
+
+static void test_offline_seven_digits_are_refused(void) {
+    send(BOX_EV_LINK_DOWN);
+    box_actions_t a = type_and_submit("1234567");
+    TEST_ASSERT_FALSE(a.submit_code);
+    TEST_ASSERT_EQUAL(BOX_SCREEN_INVALID_CODE, a.screen);
+    TEST_ASSERT_EQUAL_UINT(0, box_fsm_code_len(&fsm));
+}
+
+static void test_eight_digits_are_refused_when_the_link_comes_back(void) {
+    send(BOX_EV_LINK_DOWN);
+    for (int i = 0; i < BOX_CODE_MAX; i++) {
+        press('1');
+    }
+    send(BOX_EV_LINK_UP);
+    box_actions_t a = press('#');
+    TEST_ASSERT_FALSE(a.submit_code);
+    TEST_ASSERT_EQUAL(BOX_LOCKED, box_fsm_state(&fsm));
+    TEST_ASSERT_EQUAL_UINT(0, box_fsm_code_len(&fsm));
+}
+
+static void test_local_check_has_its_own_timeout(void) {
+    send(BOX_EV_LINK_DOWN);
+    type_and_submit("12345678");
+    wait_ms(cfg.validate_timeout_ms);
+    TEST_ASSERT_EQUAL(BOX_VALIDATING, box_fsm_state(&fsm));
+    box_actions_t a = wait_ms(cfg.offline_validate_timeout_ms - cfg.validate_timeout_ms);
+    TEST_ASSERT_EQUAL(BOX_LOCKED, box_fsm_state(&fsm));
+    TEST_ASSERT_EQUAL(BOX_SCREEN_NO_RESPONSE, a.screen);
+    TEST_ASSERT_FALSE(a.pulse_lock);
+    //a late result must find nothing waiting for it
+    TEST_ASSERT_FALSE(box_fsm_checks_locally(&fsm));
+}
+
+static void test_local_grant_opens(void) {
+    send(BOX_EV_LINK_DOWN);
+    type_and_submit("12345678");
+    box_actions_t a = send(BOX_EV_GRANTED);
+    TEST_ASSERT_TRUE(a.pulse_lock);
+    TEST_ASSERT_EQUAL(BOX_UNLOCKING, box_fsm_state(&fsm));
+    TEST_ASSERT_FALSE(box_fsm_checks_locally(&fsm));
+}
+
+static void test_local_refusals_lock_out(void) {
+    send(BOX_EV_LINK_DOWN);
+    for (int i = 0; i < cfg.max_denials - 1; i++) {
+        type_and_submit("00000000");
+        send(BOX_EV_DENIED);
+        TEST_ASSERT_EQUAL(BOX_LOCKED, box_fsm_state(&fsm));
+    }
+    type_and_submit("00000000");
+    box_actions_t a = send(BOX_EV_DENIED);
+    TEST_ASSERT_EQUAL(BOX_LOCKOUT, box_fsm_state(&fsm));
+    TEST_ASSERT_EQUAL(BOX_SCREEN_LOCKED_OUT, a.screen);
+    //no code is taken during the lockout
+    TEST_ASSERT_FALSE(type_and_submit("12345678").submit_code);
+}
+
+static void test_card_is_refused_while_typing_offline(void) {
+    send(BOX_EV_LINK_DOWN);
+    press('1');
+    box_actions_t a = send(BOX_EV_CARD);
+    TEST_ASSERT_FALSE(a.submit_card);
+    TEST_ASSERT_EQUAL(BOX_SCREEN_CARD_OFFLINE, a.screen);
+    TEST_ASSERT_EQUAL_UINT(0, box_fsm_code_len(&fsm));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_starts_locked_and_degraded);
@@ -331,5 +425,14 @@ int main(void) {
     RUN_TEST(test_card_is_ignored_in_lockout);
     RUN_TEST(test_message_returns_to_idle);
     RUN_TEST(test_timeouts_survive_counter_wrap);
+    RUN_TEST(test_online_code_is_checked_by_the_backend);
+    RUN_TEST(test_offline_backup_code_has_eight_digits);
+    RUN_TEST(test_offline_six_digits_are_checked_locally);
+    RUN_TEST(test_offline_seven_digits_are_refused);
+    RUN_TEST(test_eight_digits_are_refused_when_the_link_comes_back);
+    RUN_TEST(test_local_check_has_its_own_timeout);
+    RUN_TEST(test_local_grant_opens);
+    RUN_TEST(test_local_refusals_lock_out);
+    RUN_TEST(test_card_is_refused_while_typing_offline);
     return UNITY_END();
 }

@@ -77,11 +77,32 @@ static void test_input_shows_only_asterisks(void) {
     TEST_ASSERT_EQUAL_STRING("4/6  #:OK  *:STERGE", text.hint);
 }
 
+//stage 7: offline a backup code has 8 digits, online the limit stays 6
 static void test_input_never_overflows(void) {
     view.screen = BOX_SCREEN_INPUT;
     view.code_len = 200;
     screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("********", text.title);
+    TEST_ASSERT_EQUAL_STRING("8/8  #:OK  *:STERGE", text.hint);
+    view.mode = BOX_MODE_ONLINE;
+    screen_view_text(&view, &text);
     TEST_ASSERT_EQUAL_STRING("******", text.title);
+    TEST_ASSERT_EQUAL_STRING("6/6  #:OK  *:STERGE", text.hint);
+}
+
+static void test_backup_code_input_offline(void) {
+    view.screen = BOX_SCREEN_INPUT;
+    view.code_len = 7;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("*******", text.title);
+    TEST_ASSERT_EQUAL_STRING("7/8  #:OK  *:STERGE", text.hint);
+    view.screen = BOX_SCREEN_INVALID_CODE;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("COD DE 6 SAU 8 CIFRE", text.hint);
+    TEST_ASSERT_TRUE(canvas_text_width(text.hint, 1) <= CANVAS_WIDTH);
+    view.mode = BOX_MODE_ONLINE;
+    screen_view_text(&view, &text);
+    TEST_ASSERT_EQUAL_STRING("CODUL ARE 6 CIFRE", text.hint);
 }
 
 static void test_status_bar_shows_mode_and_links(void) {
@@ -169,6 +190,7 @@ int main(void) {
     RUN_TEST(test_every_screen_fits_and_has_glyphs);
     RUN_TEST(test_input_shows_only_asterisks);
     RUN_TEST(test_input_never_overflows);
+    RUN_TEST(test_backup_code_input_offline);
     RUN_TEST(test_status_bar_shows_mode_and_links);
     RUN_TEST(test_unknown_screen_shows_the_error);
     RUN_TEST(test_render_draws_the_bar_and_the_title);

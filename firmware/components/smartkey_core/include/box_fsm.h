@@ -5,7 +5,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+//guest codes, checked by the backend
 #define BOX_CODE_LEN 6
+//backup codes are longer, they are typed only in degraded mode
+#define BOX_CODE_MAX 8
 
 typedef enum {
     BOX_LOCKED,
@@ -78,6 +81,8 @@ typedef struct {
 typedef struct {
     uint32_t input_timeout_ms;
     uint32_t validate_timeout_ms;
+    //a local pbkdf2 check takes seconds for every stored code
+    uint32_t offline_validate_timeout_ms;
     uint32_t pulse_ms;
     uint32_t door_open_timeout_ms;
     uint32_t key_event_timeout_ms;
@@ -91,12 +96,14 @@ typedef struct {
     box_state_t state;
     box_mode_t mode;
     box_screen_t screen;
-    char code[BOX_CODE_LEN + 1];
+    char code[BOX_CODE_MAX + 1];
     size_t code_len;
     uint32_t entered_at;
     uint8_t denials;
     //what the backend is checking now
     bool card_pending;
+    //the submitted code is checked on the box against the offline list
+    bool local_check;
 } box_fsm_t;
 
 box_fsm_config_t box_fsm_default_config(void);
@@ -111,6 +118,9 @@ bool box_fsm_accepts_card(const box_fsm_t *fsm);
 
 //copies the submitted code out and wipes it from the fsm, returns its length
 size_t box_fsm_take_code(box_fsm_t *fsm, char *out, size_t out_size);
+
+//true while a code submitted in degraded mode waits for the local check
+bool box_fsm_checks_locally(const box_fsm_t *fsm);
 
 box_state_t box_fsm_state(const box_fsm_t *fsm);
 box_mode_t box_fsm_mode(const box_fsm_t *fsm);

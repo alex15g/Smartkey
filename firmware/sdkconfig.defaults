@@ -8,6 +8,8 @@ CONFIG_ESP_TASK_WDT_TIMEOUT_S=5
 CONFIG_ESP_BROWNOUT_DET=y
 CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+#the offline pbkdf2 check is cpu bound; 240 instead of 160 mhz costs more current, see FIRMWARE.md before the battery stage
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 #a scan typed while the link was down must not be sent long after
 CONFIG_MQTT_SKIP_PUBLISH_IF_DISCONNECTED=y
 CONFIG_MQTT_USE_CUSTOM_CONFIG=y

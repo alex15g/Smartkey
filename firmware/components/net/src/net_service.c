@@ -197,6 +197,20 @@ static void send_next_event(void) {
     event_drain_sent(&drain, event, msg_id, clock_mono_ms());
 }
 
+//false when there is no memory, the backend then sends the same command again
+static bool attach_codes(device_command_t *command, const char *payload, size_t len) {
+    command->codes = malloc(sizeof(offline_list_t));
+    if (command->codes == NULL) {
+        return false;
+    }
+    if (!command_parse_codes(payload, len, device.slot, command->codes)) {
+        //answered with REJECTED invalid, the stored list stays as it is
+        command_release(command);
+        command->type = COMMAND_INVALID;
+    }
+    return true;
+}
+
 //the payload may hold secrets, only its size is logged
 static void on_command_payload(const char *payload, size_t len) {
     device_command_t command;
@@ -204,8 +218,13 @@ static void on_command_payload(const char *payload, size_t len) {
         ESP_LOGW(TAG, "command without a usable id ignored, %u bytes", (unsigned)len);
         return;
     }
+    if (command.type == COMMAND_SYNC_CODES && !attach_codes(&command, payload, len)) {
+        ESP_LOGW(TAG, "no memory for a code list, command dropped");
+        return;
+    }
     if (!service.on_command(&command)) {
         ESP_LOGW(TAG, "command dropped, the box is busy");
+        command_release(&command);
     }
 }
 

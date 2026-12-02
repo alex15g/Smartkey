@@ -1,0 +1,97 @@
+# firmware smartkey
+
+firmware pentru cutia de chei (ESP32 DevKit 30 de pini), scris in C pe ESP-IDF 5.4 si FreeRTOS, construit cu PlatformIO (`espressif32 @ 6.10.0`). contractul cu backend-ul este `docs/mqtt-protocol.md`, iar cerintele sunt in sectiunea 7 din `SMARTKEY_MASTER_PLAN.md`.
+
+## structura
+
+| director | continut |
+|:--|:--|
+| `components/smartkey_core` | logica fara hardware: masina de stari, garda comenzilor, debounce, timp iso 8601, uuid, backoff, validarea configuratiei, linia de comanda seriala |
+| `components/smartkey_proto` | protocolul mqtt fara ESP-IDF: topicuri, mesaje json, parsarea si decizia pentru comenzi, coada de evenimente |
+| `components/ui_core` | font 5x7, desen in memorie, textul fiecarui ecran |
+| `components/rfid_core` | protocolul cardurilor iso 14443a, registrele rc522, filtrul pentru acelasi card si limita de scanari, fara hardware |
+| `components/rfid` | cititorul rc522 pe spi si task-ul lui |
+| `components/board` | drivere: incuietoare (releu), tastatura, senzori, buzzer, pini |
+| `components/display` | oled ssd1306 pe i2c |
+| `components/config_store` | configuratia si comenzile vazute in NVS, consola seriala |
+| `components/net` | wifi, sntp, mqtt si task-ul de retea |
+| `src` | aplicatia: task-uri FreeRTOS si legatura dintre module |
+| `test` | teste Unity care ruleaza pe PC (mediul native) |
+| `sdkconfig.defaults` | watchdog, brownout, partitie mare, optiuni mqtt |
+
+`smartkey_core`, `smartkey_proto`, `ui_core` si `rfid_core` nu includ headere ESP-IDF, de aceea se testeaza pe PC. detalii: `docs/firmware/FIRMWARE.md` din backend, conexiuni: `docs/hardware/WIRING.md`.
+
+## comenzi
+
+| ce | comanda |
+|:--|:--|
+| teste pe PC (cer `gcc`) | `pio test -e native` |
+| compilare | `pio run -e esp32dev` |
+| incarcare pe placa | `pio run -e esp32dev -t upload` |
+| monitor serial | `pio device monitor` |
+
+daca `pio` nu este in PATH: `C:\Users\<utilizator>\.platformio\penv\Scripts\pio.exe`. se ruleaza din PowerShell, cate o comanda odata.
+
+daca apare `undefined reference` dupa adaugarea unui fisier sursa intr-o componenta, PlatformIO a pastrat configurarea CMake veche: se salveaza din nou `src/CMakeLists.txt` (data noua) sau se ruleaza `pio run -e esp32dev -t fullclean`.
+
+`sdkconfig.esp32dev` este generat si nu intra in git. `sdkconfig.defaults` se citeste doar cand el lipseste, deci dupa o schimbare in defaults fisierul generat trebuie sters sau editat.
+
+la incarcare: alimentarea de 12 V a incuietorii scoasa din priza, USB si VIN niciodata impreuna.
+
+## configurare seriala
+
+in monitorul serial (115200). fara configuratie completa reteaua nu porneste.
+
+```
+wifi <ssid> <parola>
+mqtt <host> <port> [user] [parola]
+device <deviceId> <slot>
+show
+reboot
+```
+
+- `show` afiseaza setarile fara parole, `clear` le sterge. schimbarile se aplica dupa `reboot`.
+- valorile cu spatii se pun intre ghilimele. la tastare parolele apar ca `*`.
+- `host` fara `mqtt://`. `deviceId` trebuie sa fie identic cu cel inregistrat in portal.
+- parolele stau in NVS necriptat: cine are placa in mana le poate citi. nu exista valori implicite in cod.
+## decizii
+
+- **masina de stari separata de hardware.** `box_fsm_handle(event) -> actions` nu atinge pini: primeste evenimente si intoarce actiuni (puls, trimite cod, beep, ecran). asa se testeaza fiecare tranzitie pe PC, inclusiv timeout-urile si depasirea contorului de milisecunde. alternativa (logica direct in task-uri) nu se poate testa fara placa.
+- **modul separat de stare.** planul enumera DEGRADED langa stari. in cod, `mode` (ONLINE sau DEGRADED) este separat de `state`, pentru ca o cutie degradata trece prin acelasi flux (cod, validare, deblocare, usa, cheie); se schimba doar cine valideaza codul. altfel fiecare stare ar fi trebuit dublata.
+- **cutia porneste LOCKED si DEGRADED.** dupa reboot nimic nu este deschis, iar pana la conectare nu exista validare online.
+- **releu activ pe HIGH.** modulul de kit folosit se aprinde cu 3,3 V pe S (`RELAY_ACTIVE_LOW false` in `src/app_config.h`), cu rezistor de 10 kohm de la S la GND. driverul suporta si un modul activ pe LOW (iesire open-drain), dar HW-307 a fost respins: 3,3 V nu il opreste. nivelul de oprire se scrie inainte ca pinul sa devina iesire, iar incuietoarea se initializeaza prima in `app_main`.
+- **puls fara blocare.** `lock_pulse` porneste bobina si o opreste dintr-un `esp_timer`; durata maxima si pauza intre pulsuri protejeaza bobina (~2 A). daca timerul nu porneste, bobina se opreste imediat.
+- **codul nu ramane in memorie.** `box_fsm_take_code` copiaza codul si il sterge din fsm; copia se sterge dupa trimitere cu `secure_wipe`. tastele si codul nu apar in log.
+- **garda comenzilor.** `cmd_guard` retine ultimele 32 de `commandId` cu rezultatul lor: o comanda repetata nu se executa din nou, doar se retrimite ack-ul. fara ceas sincronizat orice comanda este refuzata (`no_clock`), pentru ca `expiresAt` nu se poate verifica.
+- **id-ul unui UNLOCK se salveaza inainte de puls.** comenzile vazute sunt in NVS, deci un reset in timpul pulsului nu duce la o a doua deschidere. daca salvarea esueaza, cutia ramane incuiata (`storage`). o comanda refuzata ramane refuzata, pentru ca backend-ul poate reda deja codul.
+- **reteaua si afisajul au task-uri proprii.** esp-mqtt isi tine lock-ul intern pana la 10 s la conectare, iar i2c asteapta fara timeout. `app_task` (fsm si incuietoare) le atinge doar prin cozi care nu blocheaza.
+- **evenimentele pleaca pe rand.** un eveniment se sterge din coada abia dupa confirmarea broker-ului, iar urmatorul pleaca imediat dupa ea (`event_drain`); fara confirmare se retrimite dupa 15 s cu acelasi `messageId`. dupa golirea cozii se trimite status-ul cu starea senzorilor, ca in contract.
+- **timp monoton pentru evenimente.** un eveniment produs inainte de prima sincronizare SNTP primeste ora corecta la trimitere.
+- **cardul este decis doar de backend.** cutia citeste uid-ul si il trimite ca pe un cod; nu il compara cu nimic, nu il scrie in log si il sterge din memorie. in mod DEGRADED cardul este refuzat si ecranul cere un cod. un card refuzat nu intra in blocarea locala, ca sa nu blocheze oaspetii.
+- **cititorul lipsa nu opreste cutia.** daca rc522 nu raspunde, apare o singura avertizare si un text pe ecran; tastatura, fsm-ul si incuietoarea merg mai departe, iar task-ul incearca din nou la 10 s.
+- **watchdog pe task-uri.** daca `input` sau `app` se blocheaza 5 secunde, placa reporneste in LOCKED.
+
+## stadiu
+
+| etapa | continut | stare |
+|:--|:--|:--|
+| 1 | structura, build, teste pe PC, CI | scrisa, CI nerulat pe GitHub |
+| 2 | masina de stari, garda comenzilor, timp, debounce | scrisa, teste pe PC, verificata pe placa de utilizator |
+| 3 | drivere: incuietoare, tastatura, senzori, buzzer; aplicatia cu task-uri | scrisa, verificata pe placa de utilizator |
+| 4 | afisaj OLED | scrisa, teste pe PC, neverificata pe placa |
+| 5 | configurare seriala, Wi-Fi, SNTP, MQTT (scan, commands, acks, events, status) | scrisa, teste pe PC pentru logica pura, rulata pe placa de utilizator; corectia pentru evenimente intarziate este neverificata pe placa |
+| 6 | RFID (RC522) | scrisa, teste pe PC pentru logica pura, neverificata pe placa |
+| 7a | mod degradat: SYNC_CODES salvat in NVS, verificare PBKDF2 locala a codurilor offline | scrisa, teste pe PC, neverificata pe placa |
+| 7a+ | viteza PBKDF2: bucla SHA-256 proprie, task la prioritate 1, 240 MHz, limita de timp, benchmark de dezvoltare | scrisa, teste pe PC, neverificata pe placa (28.7 s masurat inainte, aprox. 4-5 s estimat) |
+| 7b | OFFLINE_CODE_USED, jurnal offline in NVS | urmeaza |
+| 8 | alimentare (POWER_LOST, BATTERY_LOW) | urmeaza, asteapta piesele |
+
+in mod DEGRADED cutia verifica local codul tastat (6 sau 8 cifre) fata de lista primita prin SYNC_CODES. verificarea ruleaza in task-ul `offline` si poate dura cateva secunde; timpul apare in log. o verificare care nu incape in 55 s este refuzata (cutia ramane incuiata). benchmark-ul de dezvoltare se porneste cu `OFFLINE_BENCH_ITERATIONS` din `src/app_config.h` (0 = oprit). fara ora primita prin SNTP de la ultima pornire orice cod offline este refuzat. dupa 5 coduri refuzate cutia intra in LOCKOUT 5 minute.
+
+## limitari cunoscute
+
+- buzzer-ul este tratat ca activ (pornit/oprit); un buzzer pasiv ar avea nevoie de PWM.
+- senzorii nelegati apar ca usa deschisa si cheie absenta (pull-up intern).
+- mqtt fara tls deocamdata (codul este pregatit, dar oprit); coada de evenimente este in RAM (64), un reboot o pierde.
+- backend-ul nu afla inca ca un cod a fost folosit offline (`OFFLINE_CODE_USED` vine in etapa 7b).
+- NVS nu este criptat: verificatorii codurilor se pot citi cu acces fizic la placa.
