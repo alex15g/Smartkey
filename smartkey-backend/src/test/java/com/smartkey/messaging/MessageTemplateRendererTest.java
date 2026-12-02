@@ -61,6 +61,20 @@ class MessageTemplateRendererTest {
     }
 
     @Test
+    void departurePinTemplateNeedsTheDepartureCodeAndCannotUseTheArrivalCode() {
+        renderer.validateTemplate(MessageType.D4A_DEPARTURE_PIN, "New PIN",
+                "<p>{{departureCode}} {{departureFrom}} {{departureUntil}}</p>");
+        assertThatThrownBy(() -> renderer.validateTemplate(MessageType.D4A_DEPARTURE_PIN, "New PIN",
+                "<p>{{departureFrom}}</p>")).hasMessageContaining("departure code");
+        assertThatThrownBy(() -> renderer.validateTemplate(MessageType.D4A_DEPARTURE_PIN, "New PIN",
+                "<p>{{departureCode}} {{arrivalCode}}</p>"))
+                .hasMessageContaining("unsupported template variable: arrivalCode");
+        assertThatThrownBy(() -> renderer.validateTemplate(MessageType.D4_ACCESS_CODES, "Access",
+                "<p>{{arrivalCode}} {{departureCode}} {{checkInInstructions}} {{departureUntil}}</p>"))
+                .hasMessageContaining("unsupported template variable: departureUntil");
+    }
+
+    @Test
     void paymentVariablesAreValidOnlyForTheTypesThatAlwaysHaveThem() {
         renderer.validateTemplate(MessageType.D7_RESERVATION_CHANGED, "Updated", "<p>{{totalPrice}}</p>");
         renderer.validateTemplate(MessageType.D7_PAYMENT_REMINDER, "Reminder",

@@ -35,6 +35,13 @@ public class DefaultMessageTemplates {
                         + " Returning the key with this PIN ends the stay; keep the key if leaving temporarily.</p>"
                         + "<p>{{checkInInstructions}}</p>"
                         + "<p><a href=\"{{reservationLink}}\">View reservation details</a></p>"));
+        templates.put(MessageType.D4A_DEPARTURE_PIN, new TemplateText(
+                "New departure PIN for {{cabinName}}",
+                "<p>Hello {{guestName}},</p><p>The host issued a new Departure PIN: {{departureCode}}.</p>"
+                        + "<p>It works from {{departureFrom}} until {{departureUntil}}, after the key is removed."
+                        + " Your previous PINs no longer work.</p>"
+                        + "<p>{{checkOutInstructions}}</p>"
+                        + "<p><a href=\"{{reservationLink}}\">View reservation details</a></p>"));
         templates.put(MessageType.D5_DEPARTURE_REMINDER, new TemplateText(
                 "Departure reminder for {{cabinName}}",
                 "<p>Hello {{guestName}},</p><p>Checkout is scheduled for {{checkOut}}.</p>"

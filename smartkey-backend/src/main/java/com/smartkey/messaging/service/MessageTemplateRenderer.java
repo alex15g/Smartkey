@@ -26,7 +26,9 @@ public class MessageTemplateRenderer {
             "dueDate", Set.of(MessageType.D7_PAYMENT_REMINDER),
             "requestKind", Set.of(MessageType.D7_STAY_TIME_DECISION),
             "requestedTime", Set.of(MessageType.D7_STAY_TIME_DECISION),
-            "decision", Set.of(MessageType.D7_STAY_TIME_DECISION));
+            "decision", Set.of(MessageType.D7_STAY_TIME_DECISION),
+            "departureFrom", Set.of(MessageType.D4A_DEPARTURE_PIN),
+            "departureUntil", Set.of(MessageType.D4A_DEPARTURE_PIN));
     private static final Set<String> SAFE_TAGS = Set.of("p", "br", "strong", "b", "em", "i", "ul", "ol", "li", "a");
 
     public EmailContent render(MessageType type, String subjectTemplate, String bodyTemplate,
@@ -54,6 +56,9 @@ public class MessageTemplateRenderer {
                 && (!bodyTemplate.contains("{{arrivalCode}}") || !bodyTemplate.contains("{{departureCode}}")
                 || !bodyTemplate.contains("{{checkInInstructions}}"))) {
             throw new IllegalArgumentException("D4 template must include both access codes and arrival instructions");
+        }
+        if (type == MessageType.D4A_DEPARTURE_PIN && !bodyTemplate.contains("{{departureCode}}")) {
+            throw new IllegalArgumentException("D4A template must include the departure code");
         }
         if (type == MessageType.D5_DEPARTURE_REMINDER && !bodyTemplate.contains("{{checkOutInstructions}}")) {
             throw new IllegalArgumentException("D5 template must include checkout instructions");
@@ -116,6 +121,8 @@ public class MessageTemplateRenderer {
     private boolean isAllowed(MessageType type, String variable) {
         //the guest link of a cancelled reservation is revoked
         if (type == MessageType.D7_CANCELLATION && variable.equals("reservationLink")) return false;
+        //the arrival PIN is no longer valid when the departure PIN is reissued
+        if (type == MessageType.D4A_DEPARTURE_PIN && variable.equals("arrivalCode")) return false;
         if (TYPED_VARIABLES.containsKey(variable)) return TYPED_VARIABLES.get(variable).contains(type);
         return VARIABLES.contains(variable);
     }

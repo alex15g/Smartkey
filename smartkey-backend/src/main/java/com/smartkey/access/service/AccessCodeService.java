@@ -60,9 +60,8 @@ public class AccessCodeService {
         cabins.lockActive(cabinId);
         ReservationView reservation = reservations.viewForOwnerForUpdate(reservationId, ownerId);
         IssuedCode issued = issueLocked(reservation);
-        if (issued.arrivalCode() != null) {
-            events.publishEvent(new AccessCodesIssuedEvent(reservationId, issued.arrivalCode(), issued.departureCode()));
-        }
+        events.publishEvent(new AccessCodesIssuedEvent(reservationId, issued.arrivalCode(), issued.departureCode(),
+                issued.windows()));
         return issued;
     }
 

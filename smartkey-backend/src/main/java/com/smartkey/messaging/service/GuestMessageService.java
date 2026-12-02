@@ -95,23 +95,50 @@ public class GuestMessageService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void onAccessCodesIssued(AccessCodesIssuedEvent event) {
         ReservationMessageData data = messages.reservationData(event.reservationId()).orElse(null);
-        if (data == null || !"CONFIRMED".equals(data.status()) || event.arrivalCode() == null) {
-            return;
+        if (data == null) return;
+        if ("CONFIRMED".equals(data.status()) && event.arrivalCode() != null) {
+            sendBothCodes(event, data);
+        } else if (("CHECKED_IN".equals(data.status()) || "OVERDUE".equals(data.status()))
+                && event.arrivalCode() == null && event.departureCode() != null) {
+            sendDeparturePin(event, data);
         }
+    }
+
+    private void sendBothCodes(AccessCodesIssuedEvent event, ReservationMessageData data) {
         MessageType type = MessageType.D4_ACCESS_CODES;
         Instant scheduledAt = messages.findLatestForReservationAndType(data.reservationId(), type)
                 .map(row -> row.scheduledAt()).orElseGet(() -> scheduledAt(type, data));
         messages.cancelUnsent(data.reservationId(), type, clock.instant());
         int revision = messages.nextRevision(data.reservationId(), type);
+        boolean inserted = insertIssuedCodes(data, type, revision, scheduledAt, linkExpiresAt(data),
+                event.arrivalCode(), event.departureCode(), Map.of());
+        if (inserted) rearmDepartureReminderAfterCodeReissue(data);
+    }
+
+    //after check-in the arrival pin is useless, so the guest gets only the new departure pin and its window
+    private void sendDeparturePin(AccessCodesIssuedEvent event, ReservationMessageData data) {
+        MessageType type = MessageType.D4A_DEPARTURE_PIN;
+        Instant now = clock.instant();
+        messages.cancelUnsent(data.reservationId(), type, now);
+        int revision = messages.nextRevision(data.reservationId(), type);
+        Instant expiresAt = earlier(linkExpiresAt(data), event.windows().departureUntil());
+        insertIssuedCodes(data, type, revision, now, expiresAt, null, event.departureCode(),
+                Map.of("departureFrom", format(event.windows().departureFrom()),
+                        "departureUntil", format(event.windows().departureUntil())));
+    }
+
+    //returns false when the message was stored as failed
+    private boolean insertIssuedCodes(ReservationMessageData data, MessageType type, int revision,
+                                      Instant scheduledAt, Instant expiresAt, String arrivalCode,
+                                      String departureCode, Map<String, String> extraValues) {
         UUID id = UUID.randomUUID();
-        Instant expiresAt = linkExpiresAt(data);
         try {
-            EncryptedPayload encrypted = encryptEmail(id, type, data,
-                    event.arrivalCode(), event.departureCode(), expiresAt, Map.of());
+            EncryptedPayload encrypted = encryptEmail(id, type, data, arrivalCode, departureCode, expiresAt,
+                    extraValues);
             messages.insert(id, data.reservationId(), data.ownerId(), type, data.guestEmail(), revision,
                     stateFor(scheduledAt), scheduledAt, clock.instant(), expiresAt, true,
                     encrypted.keyId(), encrypted.nonce(), encrypted.ciphertext(), null);
-            rearmDepartureReminderAfterCodeReissue(data);
+            return true;
         } catch (MessagePayloadException ex) {
             insertFailed(id, data, type, revision, scheduledAt, expiresAt, ex.category());
             log.warn("guest access message could not be encrypted for reservation {}: {}", data.reservationId(),
@@ -120,6 +147,7 @@ public class GuestMessageService {
             insertFailed(id, data, type, revision, scheduledAt, expiresAt, "TEMPLATE_INVALID");
             log.warn("guest access message template is invalid for reservation {}", data.reservationId());
         }
+        return false;
     }
 
     @EventListener
@@ -147,7 +175,7 @@ public class GuestMessageService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void onCheckedOut(ReservationCheckedOutEvent event) {
         for (MessageType type : new MessageType[]{MessageType.D2_CONFIRMATION, MessageType.D3_ARRIVAL_INSTRUCTIONS,
-                MessageType.D4_ACCESS_CODES, MessageType.D5_DEPARTURE_REMINDER}) {
+                MessageType.D4_ACCESS_CODES, MessageType.D4A_DEPARTURE_PIN, MessageType.D5_DEPARTURE_REMINDER}) {
             messages.cancelUnsent(event.reservationId(), type, clock.instant());
         }
         if (messages.findLatestForReservationAndType(event.reservationId(), MessageType.D6_POST_STAY_REVIEW)
@@ -267,9 +295,10 @@ public class GuestMessageService {
         schedule(reservationId, false, nextRevision);
     }
 
-    //reminders and cancellations are not tied to the stay dates and keep their revision slot
+    //reminders, cancellations and a reissued departure pin are not tied to the stay dates and keep their revision slot
     private static boolean supersededByChange(MessageType type) {
-        return type != MessageType.D7_CANCELLATION && type != MessageType.D7_PAYMENT_REMINDER;
+        return type != MessageType.D7_CANCELLATION && type != MessageType.D7_PAYMENT_REMINDER
+                && type != MessageType.D4A_DEPARTURE_PIN;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -381,8 +410,8 @@ public class GuestMessageService {
 
     public Instant scheduledAt(MessageType type, ReservationMessageData data) {
         Instant due = switch (type) {
-            case D2_CONFIRMATION, D2A_REQUEST_RECEIVED, D7_CANCELLATION, D7_RESERVATION_CHANGED,
-                 D7_PAYMENT_REMINDER, D7_STAY_TIME_DECISION -> clock.instant();
+            case D2_CONFIRMATION, D2A_REQUEST_RECEIVED, D4A_DEPARTURE_PIN, D7_CANCELLATION,
+                 D7_RESERVATION_CHANGED, D7_PAYMENT_REMINDER, D7_STAY_TIME_DECISION -> clock.instant();
             case D3_ARRIVAL_INSTRUCTIONS -> data.checkIn().minus(properties.getInstructionsLead());
             case D4_ACCESS_CODES -> LocalDateTime.of(data.checkIn().atZone(properties.zoneId()).toLocalDate(),
                     properties.getArrivalTime()).atZone(properties.zoneId()).toInstant();

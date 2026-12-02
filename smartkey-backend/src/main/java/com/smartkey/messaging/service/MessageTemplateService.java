@@ -41,7 +41,9 @@ public class MessageTemplateService {
             Map.entry("dueDate", "2030-01-05"),
             Map.entry("requestKind", "late check-out"),
             Map.entry("requestedTime", "2030-01-12 13:00 UTC"),
-            Map.entry("decision", "approved"));
+            Map.entry("decision", "approved"),
+            Map.entry("departureFrom", "2030-01-12 10:00 UTC"),
+            Map.entry("departureUntil", "2030-01-12 13:00 UTC"));
 
     private final MessageTemplateRepository templates;
     private final DefaultMessageTemplates defaults;
