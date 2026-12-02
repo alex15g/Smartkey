@@ -93,3 +93,12 @@ AGENTS.md
 *.csr
 /mosquitto/passwd*
 /mosquitto/dynamic-security.json
+
+# documentatie interna si de lucru
+/docs/firmware/
+/docs/hardware/
+/docs/development/SESSION_HANDOFF.md
+/docs/development/CURRENT_STATE.md
+/docs/development/IMPLEMENTATION_LOG.md
+/docs/development/NEXT_TASKS.md
+/docs/development/CODEX_HANDOFF_SMARTKEY.md
