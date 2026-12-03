@@ -21,7 +21,7 @@ public class GuestMessageRepository {
     public Optional<ReservationMessageData> reservationData(UUID reservationId) {
         List<ReservationMessageData> result = jdbc.query("""
                 select r.id, r.cabin_id, p.owner_id, r.guest_name, r.guest_email, r.guest_count,
-                       c.name as cabin_name, r.check_in_at, r.check_out_at, r.status
+                       c.name as cabin_name, r.check_in_at, r.check_out_at, r.status, p.timezone
                 from reservations r
                 join cabins c on c.id = r.cabin_id
                 join properties p on p.id = c.property_id
@@ -30,7 +30,7 @@ public class GuestMessageRepository {
                 rs.getObject("cabin_id", UUID.class), rs.getObject("owner_id", UUID.class), rs.getString("guest_name"),
                 rs.getString("guest_email"), rs.getInt("guest_count"), rs.getString("cabin_name"),
                 rs.getTimestamp("check_in_at").toInstant(), rs.getTimestamp("check_out_at").toInstant(),
-                rs.getString("status")), reservationId);
+                rs.getString("status"), rs.getString("timezone")), reservationId);
         return result.stream().findFirst();
     }
 
@@ -46,7 +46,7 @@ public class GuestMessageRepository {
                 select * from (
                     select r.id, r.cabin_id, p.owner_id, r.guest_name, r.guest_email, r.guest_count,
                            c.name as cabin_name, r.check_in_at, r.check_out_at, r.status,
-                           r.total_price, r.price_currency, t.revision, t.due_at,
+                           r.total_price, r.price_currency, t.revision, t.due_at, p.timezone,
                            t.target - coalesce((select sum(pay.amount) from reservation_payments pay
                                                 where pay.reservation_id = r.id), 0)
                                     + coalesce((select sum(rf.amount) from reservation_refunds rf
@@ -71,7 +71,7 @@ public class GuestMessageRepository {
                 rs.getObject("id", UUID.class), rs.getObject("cabin_id", UUID.class),
                 rs.getObject("owner_id", UUID.class), rs.getString("guest_name"), rs.getString("guest_email"),
                 rs.getInt("guest_count"), rs.getString("cabin_name"), rs.getTimestamp("check_in_at").toInstant(),
-                rs.getTimestamp("check_out_at").toInstant(), rs.getString("status")),
+                rs.getTimestamp("check_out_at").toInstant(), rs.getString("status"), rs.getString("timezone")),
                 rs.getInt("revision"), rs.getTimestamp("due_at").toInstant(),
                 moneyText(rs.getBigDecimal("amount_due"), rs.getString("price_currency")),
                 moneyText(rs.getBigDecimal("total_price"), rs.getString("price_currency"))),
@@ -147,6 +147,13 @@ public class GuestMessageRepository {
                 rs.getBytes("token_ciphertext"), rs.getTimestamp("expires_at").toInstant(),
                 instant(rs.getTimestamp("revoked_at"))), tokenHash);
         return rows.stream().findFirst();
+    }
+
+    //the expiry is not part of the encrypted token, so a later stay end only moves the date
+    public void extendGuestLink(UUID reservationId, Instant expiresAt) {
+        jdbc.update("update reservation_guest_links set expires_at = ? where reservation_id = ? "
+                + "and revoked_at is null and expires_at < ?", Timestamp.from(expiresAt), reservationId,
+                Timestamp.from(expiresAt));
     }
 
     public void revokeGuestLink(UUID reservationId, Instant now) {

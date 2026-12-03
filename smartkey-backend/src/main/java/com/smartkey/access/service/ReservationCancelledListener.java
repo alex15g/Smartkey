@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 import com.smartkey.access.domain.AccessCodeRepository;
 import com.smartkey.reservation.service.ReservationCancelledEvent;
+import com.smartkey.reservation.service.ReservationNoShowEvent;
 import com.smartkey.reservation.service.ReservationUpdatedEvent;
 
 //runs in the transaction of the cancellation, both succeed or both roll back
@@ -30,7 +31,15 @@ public class ReservationCancelledListener {
 
     @EventListener
     @Order(0)
+    public void onNoShow(ReservationNoShowEvent event) {
+        codes.revokeActiveForReservation(event.reservationId(), clock.instant());
+    }
+
+    //only new dates or a new guest email make the issued pins wrong
+    @EventListener
+    @Order(0)
     public void onUpdated(ReservationUpdatedEvent event) {
+        if (!event.accessChanged()) return;
         codes.revokeActiveForReservation(event.reservationId(), clock.instant());
     }
 }

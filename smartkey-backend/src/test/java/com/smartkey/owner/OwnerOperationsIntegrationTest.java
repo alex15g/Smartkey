@@ -30,7 +30,7 @@ class OwnerOperationsIntegrationTest extends DeviceTestSupport {
     @Test
     void checkoutCreatesCleaningTaskAndCleanerLinkIsNarrowAndRevocable() throws Exception {
         Setup setup = setupAroundNow();
-        operations.onCheckedOut(new ReservationCheckedOutEvent(UUID.fromString(setup.reservationId())));
+        operations.onCheckedOut(new ReservationCheckedOutEvent(UUID.fromString(setup.reservationId()), java.time.Instant.now()));
         String from = Instant.now().minusSeconds(86400).toString();
         String to = Instant.now().plusSeconds(172800).toString();
         var listed = mvc.perform(get("/api/cleaning/tasks").header("Authorization", "Bearer " + setup.token())

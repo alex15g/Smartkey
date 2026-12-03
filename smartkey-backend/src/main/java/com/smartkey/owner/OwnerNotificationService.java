@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.smartkey.device.domain.DeviceEvent;
 import com.smartkey.device.domain.EventType;
 import com.smartkey.device.service.DeviceAlertEvent;
+import com.smartkey.device.service.DeviceNoticeEvent;
 import com.smartkey.ical.IcalEventAlert;
 import com.smartkey.messaging.domain.MessageType;
 import com.smartkey.messaging.service.GuestMessageFailedEvent;
@@ -22,6 +23,9 @@ import com.smartkey.reservation.domain.ReservationStatus;
 import com.smartkey.reservation.service.GuestCancelledReservationEvent;
 import com.smartkey.reservation.domain.StayTimeKind;
 import com.smartkey.reservation.service.InstantBookingConfirmedEvent;
+import com.smartkey.reservation.service.ReservationCheckedInEvent;
+import com.smartkey.reservation.service.ReservationCheckedOutEvent;
+import com.smartkey.reservation.service.ReservationNoShowEvent;
 import com.smartkey.reservation.service.ReservationCreatedEvent;
 import com.smartkey.reservation.service.StayTimeRequestedEvent;
 
@@ -47,6 +51,57 @@ public class OwnerNotificationService {
         String body = alertBody(event);
         notifications.insert(event.ownerId(), "DEVICE_" + event.type(), title, body,
                 "KEY_BOX", event.keyBoxId(), event.eventId(), clock.instant());
+    }
+
+    //each restore is its own device event, so a later outage and restore notify again
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onDeviceNotice(DeviceNoticeEvent event) {
+        if (event.type() != EventType.POWER_RESTORED) return;
+        String title = "Alimentarea cutiei a revenit";
+        String body = "Dispozitivul " + event.deviceId() + " a raportat revenirea alimentării la " + event.at()
+                + " (UTC). Nu este nevoie de nicio acțiune dacă cutia funcționează normal.";
+        notifications.insertInAppOnly(event.ownerId(), "DEVICE_POWER_RESTORED", title, body,
+                "KEY_BOX", event.keyBoxId(), event.eventId(), clock.instant());
+    }
+
+    //a stay is checked in once, so the reservation id is a stable source
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onCheckedIn(ReservationCheckedInEvent event) {
+        var reservation = reservationSummary(event.reservationId());
+        if (reservation == null) return;
+        String title = "Oaspetele a ridicat cheia";
+        String body = reservation.get("guest_name") + " a ridicat cheia pentru " + reservation.get("cabin_name")
+                + ". Sejurul a început.";
+        notifications.insertInAppOnly((UUID) reservation.get("owner_id"), "RESERVATION_CHECKED_IN", title, body,
+                "RESERVATION", event.reservationId(), event.reservationId(), clock.instant());
+    }
+
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onCheckedOut(ReservationCheckedOutEvent event) {
+        var reservation = reservationSummary(event.reservationId());
+        if (reservation == null) return;
+        String title = "Cheia a fost returnată";
+        String body = reservation.get("guest_name") + " a returnat cheia pentru " + reservation.get("cabin_name")
+                + ", iar ușa cutiei este închisă. Sejurul s-a încheiat.";
+        notifications.insertInAppOnly((UUID) reservation.get("owner_id"), "RESERVATION_CHECKED_OUT", title, body,
+                "RESERVATION", event.reservationId(), event.reservationId(), clock.instant());
+    }
+
+    //a reservation ends as no-show once, so the reservation id is a stable source
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onNoShow(ReservationNoShowEvent event) {
+        var reservation = reservationSummary(event.reservationId());
+        if (reservation == null) return;
+        String title = "Oaspetele nu s-a prezentat";
+        String body = reservation.get("guest_name") + " nu s-a prezentat pentru " + reservation.get("cabin_name")
+                + ", cu sosire " + reservation.get("check_in_at") + ". Rezervarea a fost închisă ca neprezentare, "
+                + "codurile de acces au fost revocate, iar oaspetele nu a primit niciun mesaj.";
+        notifications.insertInAppOnly((UUID) reservation.get("owner_id"), "RESERVATION_NO_SHOW", title, body,
+                "RESERVATION", event.reservationId(), event.reservationId(), clock.instant());
     }
 
     //unlock problems tell the owner what to do, never which code was used

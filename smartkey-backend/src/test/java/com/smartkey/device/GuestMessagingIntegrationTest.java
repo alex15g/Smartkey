@@ -368,8 +368,8 @@ class GuestMessagingIntegrationTest extends DeviceTestSupport {
         int codesBefore = jdbc.queryForObject("select count(*) from access_codes where reservation_id = ?",
                 Integer.class, reservationId);
 
-        assertThat(reservations.markCheckedOutReservation(reservationId)).isTrue();
-        assertThat(reservations.markCheckedOutReservation(reservationId)).isFalse();
+        assertThat(reservations.markCheckedOutReservation(reservationId, Instant.now())).isTrue();
+        assertThat(reservations.markCheckedOutReservation(reservationId, Instant.now())).isFalse();
 
         assertThat(jdbc.queryForObject("select status from reservations where id = ?", String.class, reservationId))
                 .isEqualTo("CHECKED_OUT");
@@ -393,7 +393,7 @@ class GuestMessagingIntegrationTest extends DeviceTestSupport {
 
         assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
             assertThat(reservations.markCheckedInReservation(reservationId)).isTrue();
-            assertThat(reservations.markCheckedOutReservation(reservationId)).isTrue();
+            assertThat(reservations.markCheckedOutReservation(reservationId, Instant.now())).isTrue();
             assertThat(jdbc.queryForObject("select status from reservations where id = ?", String.class, reservationId))
                     .isEqualTo("CHECKED_OUT");
             assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "

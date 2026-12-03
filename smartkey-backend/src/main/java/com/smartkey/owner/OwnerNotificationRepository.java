@@ -22,13 +22,25 @@ public class OwnerNotificationRepository {
 
     public void insert(UUID ownerId, String category, String title, String body, String entityType,
                        UUID entityId, UUID sourceId, Instant now) {
+        insert(ownerId, category, title, body, entityType, entityId, sourceId, now, true);
+    }
+
+    //the row is stored with the email skipped, so the dispatcher never sends it
+    public void insertInAppOnly(UUID ownerId, String category, String title, String body, String entityType,
+                                UUID entityId, UUID sourceId, Instant now) {
+        insert(ownerId, category, title, body, entityType, entityId, sourceId, now, false);
+    }
+
+    private void insert(UUID ownerId, String category, String title, String body, String entityType,
+                        UUID entityId, UUID sourceId, Instant now, boolean email) {
         String safeTitle = title.substring(0, Math.min(160, title.length()));
         jdbc.update("insert into owner_notifications(owner_id,category,title,body,entity_type,entity_id,source_id,"
                         + "created_at,email_recipient,email_status,email_next_attempt_at) "
-                        + "select ?,?,?,?,?,?,?,?,u.email,case when u.email_verified then 'PENDING' else 'SKIPPED' end,? "
+                        + "select ?,?,?,?,?,?,?,?,u.email,"
+                        + "case when ? and u.email_verified then 'PENDING' else 'SKIPPED' end,? "
                         + "from users u where u.id=? on conflict(owner_id,category,source_id) do nothing",
                 ownerId, category, safeTitle, body, entityType, entityId, sourceId,
-                Timestamp.from(now), Timestamp.from(now), ownerId);
+                Timestamp.from(now), email, Timestamp.from(now), ownerId);
     }
 
     //confirmed stays near arrival whose latest code message is missing or not delivered, not alerted yet

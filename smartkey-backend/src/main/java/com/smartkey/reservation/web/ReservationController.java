@@ -113,6 +113,17 @@ public class ReservationController {
         return ReservationResponse.from(reservation, clock.instant());
     }
 
+    @PostMapping("/{id}/extend")
+    public ReservationExtensionResponse extend(@PathVariable UUID id, @Valid @RequestBody ExtendReservationRequest request,
+                                               @AuthenticationPrincipal Jwt jwt) {
+        var extension = service.extendForOwner(id, ownerId(jwt), request.days());
+        audit.record(ownerId(jwt), "RESERVATION_EXTENDED", "RESERVATION", id, "days=" + request.days()
+                + "; checkOut=" + extension.reservation().getCheckOutAt()
+                + "; priceRecalculated=" + extension.priceRecalculated());
+        return new ReservationExtensionResponse(ReservationResponse.from(extension.reservation(), clock.instant()),
+                extension.priceRecalculated());
+    }
+
     @PostMapping("/{id}/cancel")
     public ReservationResponse cancel(@PathVariable UUID id,
                                       @RequestBody(required = false) ReservationDecisionRequest request,

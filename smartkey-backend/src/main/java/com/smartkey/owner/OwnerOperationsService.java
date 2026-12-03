@@ -42,12 +42,14 @@ public class OwnerOperationsService {
         this.events = events;
     }
 
+    //the cleaning starts when the key is really back, which can be earlier or later than the planned check-out
     @Transactional
     @EventListener
     public void onCheckedOut(ReservationCheckedOutEvent event) {
         jdbc.update("insert into cleaning_tasks(reservation_id, cabin_id, scheduled_at) "
-                        + "select r.id, r.cabin_id, r.check_out_at from reservations r where r.id = ? "
-                        + "on conflict (reservation_id) do nothing", event.reservationId());
+                        + "select r.id, r.cabin_id, ? from reservations r where r.id = ? "
+                        + "on conflict (reservation_id) do nothing",
+                Timestamp.from(event.checkedOutAt()), event.reservationId());
         checklist.snapshot(event.reservationId());
     }
 

@@ -39,19 +39,21 @@ public class RateLimitService {
         this.hasher = hasher;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    //the counter stops at maximum + 2, so maximum + 1 is seen exactly once per window: the first refusal
+    //a refusal keeps its increment, otherwise every refusal would look like the first one
+    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = TooManyRequestsException.class)
     public void check(String scope, String subject, int maximum, Duration window) {
         Instant now = clock.instant();
         Instant proposedExpiry = now.plus(window);
         Map<String, Object> result = jdbc.queryForMap(INCREMENT_SQL, scope,
                 hasher.hashPrivateIdentifier("rate-limit:" + scope, subject),
-                Timestamp.from(now), Timestamp.from(proposedExpiry), maximum + 1);
+                Timestamp.from(now), Timestamp.from(proposedExpiry), maximum + 2);
         int count = ((Number) result.get("request_count")).intValue();
         Object expiry = result.get("expires_at");
         Instant expiresAt = expiry instanceof Timestamp timestamp ? timestamp.toInstant()
                 : ((OffsetDateTime) expiry).toInstant();
         if (count > maximum) {
-            throw new TooManyRequestsException(Duration.between(now, expiresAt).toSeconds());
+            throw new TooManyRequestsException(Duration.between(now, expiresAt).toSeconds(), count == maximum + 1);
         }
     }
 

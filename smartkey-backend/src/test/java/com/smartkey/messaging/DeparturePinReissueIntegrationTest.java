@@ -184,7 +184,8 @@ class DeparturePinReissueIntegrationTest extends DeviceTestSupport {
     private String window(UUID id, String column) {
         Instant value = jdbc.queryForObject("select " + column + " from access_codes where reservation_id = ? "
                 + "and revoked_at is null", Timestamp.class, id).toInstant();
-        return EMAIL_DATE.format(value.atZone(ZoneId.of("UTC")));
+        //r12: guest emails show times in the property zone, not in the global messaging zone
+        return EMAIL_DATE.format(value.atZone(ZONE));
     }
 
     private List<UUID> messageIds(UUID id, String type) {

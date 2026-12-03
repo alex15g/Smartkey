@@ -41,7 +41,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
     @Query(value = """
             select r.id from reservations r
             where r.anonymized_at is null
-              and r.status in ('CHECKED_OUT', 'CANCELLED', 'REJECTED')
+              and r.status in ('CHECKED_OUT', 'CANCELLED', 'REJECTED', 'NO_SHOW')
               and r.check_out_at < :threshold
             order by r.check_out_at
             limit :batchSize
@@ -133,6 +133,15 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
             for update skip locked
             """, nativeQuery = true)
     List<Reservation> lockOverdueBefore(@Param("before") Instant before);
+
+    //confirmed stays whose window is over and that never got a check-in
+    @Query(value = """
+            select * from reservations
+            where status = 'CONFIRMED' and check_out_at <= :before
+            order by check_out_at
+            for update skip locked
+            """, nativeQuery = true)
+    List<Reservation> lockNoShowBefore(@Param("before") Instant before);
 
     @Query(value = """
             select r.* from reservations r

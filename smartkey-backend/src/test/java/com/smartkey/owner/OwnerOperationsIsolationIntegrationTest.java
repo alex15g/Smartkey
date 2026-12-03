@@ -148,7 +148,7 @@ class OwnerOperationsIsolationIntegrationTest extends DeviceTestSupport {
     }
 
     private String cleaningTask(Setup setup) {
-        operations.onCheckedOut(new ReservationCheckedOutEvent(UUID.fromString(setup.reservationId())));
+        operations.onCheckedOut(new ReservationCheckedOutEvent(UUID.fromString(setup.reservationId()), java.time.Instant.now()));
         return jdbc.queryForObject("select id from cleaning_tasks where reservation_id = ?", UUID.class,
                 UUID.fromString(setup.reservationId())).toString();
     }

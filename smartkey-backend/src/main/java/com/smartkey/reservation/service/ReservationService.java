@@ -3,6 +3,7 @@ package com.smartkey.reservation.service;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -35,6 +36,7 @@ import com.smartkey.shared.idempotency.IdempotencyService;
 public class ReservationService implements ReservationGateway {
 
     private static final String OVERLAP_MESSAGE = "the cabin is already booked in this period";
+    private static final String EXTENSION_CONFLICT_MESSAGE = "the cabin is already booked in the extended period";
     private static final Set<ReservationStatus> WAITING_FOR_KEY =
             EnumSet.of(ReservationStatus.CHECKED_IN, ReservationStatus.OVERDUE);
 
@@ -286,6 +288,7 @@ public class ReservationService implements ReservationGateway {
         }
         Instant oldCheckIn = reservation.getCheckInAt();
         Instant oldCheckOut = reservation.getCheckOutAt();
+        String oldGuestEmail = reservation.getGuestEmail();
         int oldGuestCount = reservation.getGuestCount();
         BigDecimal oldTotal = reservation.getTotalPrice();
         reservation.updateDetails(guestName, guestEmail, guestCount, stay);
@@ -298,17 +301,60 @@ public class ReservationService implements ReservationGateway {
                     quote.map(q -> q.currency()).orElse(null), false);
         }
         reservations.flush();
+        boolean datesChanged = !oldCheckIn.equals(reservation.getCheckInAt())
+                || !oldCheckOut.equals(reservation.getCheckOutAt());
         //a pending early or late request refers to the old times
-        if (!oldCheckIn.equals(reservation.getCheckInAt()) || !oldCheckOut.equals(reservation.getCheckOutAt())) {
+        if (datesChanged) {
             stayTimeRequests.rejectPending(id, "the reservation dates were changed", clock.instant());
         }
-        boolean stayChanged = !oldCheckIn.equals(reservation.getCheckInAt())
-                || !oldCheckOut.equals(reservation.getCheckOutAt())
+        boolean stayChanged = datesChanged
                 || oldGuestCount != reservation.getGuestCount()
                 || !sameAmount(oldTotal, reservation.getTotalPrice());
+        boolean accessChanged = datesChanged || !oldGuestEmail.equalsIgnoreCase(reservation.getGuestEmail());
         events.publishEvent(new ReservationUpdatedEvent(reservation.getId(), (int) reservation.getVersion(),
-                stayChanged));
+                stayChanged, accessChanged));
         return reservation;
+    }
+
+    //the owner gives a checked in guest more days: the check-out moves, the pins and the key stay as they are
+    //the price follows the new stay only when it is automatic and has no extras or coupon, like in an edit
+    @Transactional
+    public ReservationExtension extendForOwner(UUID id, UUID ownerId, int days) {
+        Reservation candidate = getForOwner(id, ownerId);
+        cabins.lockForUpdate(candidate.getCabinId());
+        Reservation reservation = reservations.findOwnedByIdForUpdate(id, ownerId)
+                .orElseThrow(() -> new NotFoundException("reservation not found: " + id));
+        if (reservation.getStatus() != ReservationStatus.CHECKED_IN) {
+            throw new BusinessRuleException("only a checked in reservation can be extended");
+        }
+        //whole days in the property zone, so the local check-out time stays the same across a clock change
+        ZoneId zone = ZoneId.of(stayTimeRequests.timezoneOf(id));
+        Instant oldCheckOut = reservation.getCheckOutAt();
+        Instant newCheckOut = oldCheckOut.atZone(zone).plusDays(days).toInstant();
+        if (calendarBlocks.hasConflictExcept(candidate.getCabinId(), id, reservation.getCheckInAt(), newCheckOut)) {
+            throw new ConflictException(EXTENSION_CONFLICT_MESSAGE);
+        }
+        reservation.applyApprovedStayTime(new StayPeriod(reservation.getCheckInAt(), newCheckOut));
+        boolean priceRecalculated = false;
+        boolean hasOffers = reservation.hasCoupon() || pricing.hasExtras(id);
+        if (!reservation.isPriceManuallySet() && !hasOffers) {
+            var quote = pricing.quote(candidate.getCabinId(), reservation.getCheckInAt(), newCheckOut,
+                    reservation.getGuestCount());
+            if (quote.isPresent()) {
+                payments.applyTotal(ownerId, reservation, quote.get().total(), quote.get().currency(), false);
+                priceRecalculated = true;
+            }
+        }
+        try {
+            reservations.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException(EXTENSION_CONFLICT_MESSAGE);
+        }
+        //a pending late check-out request refers to the old time
+        stayTimeRequests.rejectPending(id, "the stay was extended", clock.instant());
+        events.publishEvent(new ReservationExtendedEvent(id, reservation.getCabinId(), reservation.getCheckInAt(),
+                newCheckOut));
+        return new ReservationExtension(reservation, priceRecalculated);
     }
 
     private static boolean sameAmount(BigDecimal first, BigDecimal second) {
@@ -392,16 +438,21 @@ public class ReservationService implements ReservationGateway {
                 }).orElse(false);
     }
 
-    @Override
     @Transactional
     public boolean markCheckedOutReservation(UUID reservationId) {
+        return markCheckedOutReservation(reservationId, clock.instant());
+    }
+
+    @Override
+    @Transactional
+    public boolean markCheckedOutReservation(UUID reservationId, Instant checkedOutAt) {
         return reservations.findByIdForUpdate(reservationId)
                 .filter(reservation -> WAITING_FOR_KEY.contains(reservation.getStatus()))
                 .map(reservation -> {
                     reservation.markCheckedOut();
                     stayTimeRequests.rejectPending(reservationId, "the stay is over", clock.instant());
                     reservations.flush();
-                    events.publishEvent(new ReservationCheckedOutEvent(reservationId));
+                    events.publishEvent(new ReservationCheckedOutEvent(reservationId, checkedOutAt));
                     return true;
                 }).orElse(false);
     }
@@ -428,6 +479,20 @@ public class ReservationService implements ReservationGateway {
             events.publishEvent(new ReservationOverdueEvent(reservation.getId(), reservation.getCabinId()));
         });
         return late.size();
+    }
+
+    //confirmed stays whose check-out is at or before the threshold never had a check-in
+    //the threshold is now minus the departure grace, the same moment the departure pin window ends
+    @Transactional
+    public int markNoShow(Instant threshold) {
+        List<Reservation> missed = reservations.lockNoShowBefore(threshold);
+        missed.forEach(reservation -> {
+            reservation.markNoShow();
+            stayTimeRequests.rejectPending(reservation.getId(), "the guest did not arrive", clock.instant());
+            events.publishEvent(new ReservationNoShowEvent(reservation.getId(), reservation.getCabinId()));
+        });
+        reservations.flush();
+        return missed.size();
     }
 
     //other modules (access codes) react to the event inside the same transaction

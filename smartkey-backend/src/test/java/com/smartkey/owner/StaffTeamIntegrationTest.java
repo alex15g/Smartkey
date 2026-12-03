@@ -62,7 +62,7 @@ class StaffTeamIntegrationTest extends DeviceTestSupport {
     @Test
     void cleaningGrantAllowsOnlyAssignedTaskAndOwnerCanRevokeIt() throws Exception {
         Setup setup = setupAroundNow();
-        operationsService.onCheckedOut(new ReservationCheckedOutEvent(UUID.fromString(setup.reservationId())));
+        operationsService.onCheckedOut(new ReservationCheckedOutEvent(UUID.fromString(setup.reservationId()), java.time.Instant.now()));
         String staffToken = acceptInvitation(setup, "CLEANING");
         String from = Instant.now().minusSeconds(86400).toString();
         String to = Instant.now().plusSeconds(172800).toString();
@@ -82,7 +82,7 @@ class StaffTeamIntegrationTest extends DeviceTestSupport {
         mvc.perform(get("/api/staff/cleaning/tasks").header("Authorization", "Bearer " + staffToken)
                         .param("from", from).param("to", to))
                 .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
-        operationsService.onCheckedOut(new ReservationCheckedOutEvent(UUID.fromString(setup.reservationId())));
+        operationsService.onCheckedOut(new ReservationCheckedOutEvent(UUID.fromString(setup.reservationId()), java.time.Instant.now()));
         UUID assignedTaskId = jdbc.queryForObject("select id from cleaning_tasks where reservation_id=?", UUID.class,
                 UUID.fromString(setup.reservationId()));
         mvc.perform(patch("/api/staff/cleaning/tasks/" + assignedTaskId).header("Authorization", "Bearer " + staffToken)

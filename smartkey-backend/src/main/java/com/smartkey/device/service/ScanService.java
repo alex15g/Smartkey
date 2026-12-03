@@ -84,8 +84,9 @@ public class ScanService {
             rateLimits.check("access-cabin", slot.get().getCabinId().toString(),
                     rateLimitProperties.accessPerCabin(), rateLimitProperties.window());
         } catch (TooManyRequestsException ex) {
-            recorder.record(box, slot.get().getSlotNumber(), EventType.ACCESS_LOCKED_OUT,
-                    scan.scannedAt(), "access rate limit exceeded");
+            //only the first refusal of a limit window alerts the owner, the later ones are history
+            EventType type = ex.firstInWindow() ? EventType.ACCESS_LOCKED_OUT : EventType.SCAN_REJECTED;
+            recorder.record(box, slot.get().getSlotNumber(), type, scan.scannedAt(), "access rate limit exceeded");
             commands.enqueueDeny(box, slot.get().getSlotNumber(), "LOCKED_OUT");
             return;
         }

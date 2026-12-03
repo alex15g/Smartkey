@@ -45,6 +45,9 @@ public class DeviceEventRecorder {
         if (type.isAlert()) {
             publisher.publishEvent(new DeviceAlertEvent(recorded.getId(), box.getId(), box.getOwnerId(), box.getDeviceId(),
                     type, slotNumber, when, recorded.getDetail()));
+        } else if (type.isOwnerNotice()) {
+            publisher.publishEvent(new DeviceNoticeEvent(recorded.getId(), box.getId(), box.getOwnerId(),
+                    box.getDeviceId(), type, when));
         }
         return recorded;
     }

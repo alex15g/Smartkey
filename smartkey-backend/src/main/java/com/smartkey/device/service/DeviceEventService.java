@@ -199,7 +199,7 @@ public class DeviceEventService {
             case DOOR_OPENED -> onDoorOpened(box, slot, event);
             case DOOR_CLOSED -> onDoorClosed(slot, occurredAt, reservationId, checkInId);
             case KEY_REMOVED -> onKeyRemoved(box, slot, occurredAt, checkInId);
-            case KEY_RETURNED -> onKeyReturned(slot, reservationId);
+            case KEY_RETURNED -> onKeyReturned(slot, occurredAt, reservationId);
             default -> {
                 //the other types are only history and alerts
             }
@@ -255,29 +255,30 @@ public class DeviceEventService {
         slot.clearOpening();
     }
 
-    private void onKeyReturned(Slot slot, UUID reservationId) {
+    private void onKeyReturned(Slot slot, Instant occurredAt, UUID reservationId) {
         if (slot.getKeyState() != KeyState.WITH_GUEST) {
             log.atWarn().addKeyValue("slot", slot.getSlotNumber()).addKeyValue("reason", "key was not with guest")
                     .log("key return ignored");
             return;
         }
         slot.keyReturned();
-        completeCheckOutIfReady(slot, reservationId);
+        completeCheckOutIfReady(slot, occurredAt, reservationId);
     }
 
     private void onDoorClosed(Slot slot, Instant occurredAt, UUID reservationId, UUID checkInId) {
         slot.doorClosed();
         slot.openingDoorClosed(occurredAt);
-        completeCheckOutIfReady(slot, reservationId);
+        completeCheckOutIfReady(slot, occurredAt, reservationId);
         completeCheckInIfReady(slot, checkInId);
     }
 
     //a stay ends only when the key is back in the box and the door is closed, in any event order
-    private void completeCheckOutIfReady(Slot slot, UUID reservationId) {
+    //the event that completes the pair gives the real check-out time
+    private void completeCheckOutIfReady(Slot slot, Instant occurredAt, UUID reservationId) {
         if (slot.getKeyState() != KeyState.IN_BOX || slot.getDoorState() != DoorState.CLOSED || reservationId == null) {
             return;
         }
-        if (!reservations.markCheckedOutReservation(reservationId)) {
+        if (!reservations.markCheckedOutReservation(reservationId, occurredAt)) {
             log.info("key is back in slot {} but no stay is waiting for check-out", slot.getSlotNumber());
         }
     }

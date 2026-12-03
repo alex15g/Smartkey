@@ -90,9 +90,19 @@ public abstract class DeviceTestSupport extends PostgresTestBase {
     }
 
     protected Setup setupStay(Instant checkIn, Instant checkOut) throws Exception {
+        return setupStay(checkIn, checkOut, null);
+    }
+
+    //a cabin tariff given here is saved before the reservation, so the reservation gets an automatic price
+    protected Setup setupStay(Instant checkIn, Instant checkOut, String pricingJson) throws Exception {
         String token = registerAndGetToken();
         String propertySlug = publishProperty(token);
         String cabinId = createCabin(token);
+        if (pricingJson != null) {
+            mvc.perform(put("/api/cabins/" + cabinId + "/pricing").header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON).content(pricingJson))
+                    .andExpect(status().isOk());
+        }
         String keyBoxId = registerBox(token, newDeviceId());
         assignSlot(token, keyBoxId, 1, cabinId);
         String reservationId = createReservation(token, cabinId, checkIn, checkOut);

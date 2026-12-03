@@ -265,6 +265,11 @@ public class Reservation {
         moveTo(ReservationStatus.OVERDUE);
     }
 
+    //the window passed and the guest never took the key
+    public void markNoShow() {
+        moveTo(ReservationStatus.NO_SHOW);
+    }
+
     private void moveTo(ReservationStatus next) {
         if (!status.canMoveTo(next)) {
             throw new BusinessRuleException("cannot move reservation from " + status + " to " + next);
@@ -303,7 +308,7 @@ public class Reservation {
     //only finished reservations lose their guest data, money and dates stay for the reports
     public void anonymize(Instant now) {
         if (status != ReservationStatus.CHECKED_OUT && status != ReservationStatus.CANCELLED
-                && status != ReservationStatus.REJECTED) {
+                && status != ReservationStatus.REJECTED && status != ReservationStatus.NO_SHOW) {
             throw new BusinessRuleException("only finished reservations can be anonymized");
         }
         this.guestName = ANONYMIZED_NAME;

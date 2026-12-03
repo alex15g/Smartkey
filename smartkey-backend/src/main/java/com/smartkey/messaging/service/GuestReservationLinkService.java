@@ -201,6 +201,12 @@ public class GuestReservationLinkService implements GuestLinkGateway {
         messages.revokeGuestLink(reservationId, clock.instant());
     }
 
+    //a stay with a later check-out keeps the same link, valid until the retention period after the new check-out
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void extendExpiry(UUID reservationId) {
+        messages.extendGuestLink(reservationId, linkExpiresAt(reservationId, clock.instant()));
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public int clearExpired() {
         return messages.clearExpiredGuestLinks(clock.instant());

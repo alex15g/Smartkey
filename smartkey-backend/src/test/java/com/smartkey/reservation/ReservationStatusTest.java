@@ -23,6 +23,19 @@ class ReservationStatusTest {
         }
     }
 
+    //r19: only a confirmed stay can become a no-show and nothing leaves that state
+    @Test
+    void noShowComesOnlyFromConfirmedAndIsFinal() {
+        assertThat(ReservationStatus.CONFIRMED.canMoveTo(ReservationStatus.NO_SHOW)).isTrue();
+        for (ReservationStatus status : ReservationStatus.values()) {
+            if (status != ReservationStatus.CONFIRMED) {
+                assertThat(status.canMoveTo(ReservationStatus.NO_SHOW)).isFalse();
+            }
+            assertThat(ReservationStatus.NO_SHOW.canMoveTo(status)).isFalse();
+        }
+        assertThat(ReservationStatus.NO_SHOW.blocksDates()).isFalse();
+    }
+
     @Test
     void finishedReservationsDoNotBlockDates() {
         assertThat(ReservationStatus.blocking())

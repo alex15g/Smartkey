@@ -194,13 +194,15 @@ class OwnerCoreEventNotificationIntegrationTest extends DeviceTestSupport {
         UUID reservationId = UUID.fromString(setup.reservationId());
         String otherOwnerToken = registerAndGetToken();
 
-        //the code message is due at 09:00 on the arrival day
-        watchdog.notifyMissingAccessCodes(checkIn.minus(Duration.ofHours(7)));
+        //the code message is due at 09:00 on the arrival day in the property zone (r12), read from the stored row
+        Instant codesDue = jdbc.queryForObject("select scheduled_at from guest_messages where reservation_id = ? "
+                + "and message_type = 'D4_ACCESS_CODES'", java.sql.Timestamp.class, reservationId).toInstant();
+        watchdog.notifyMissingAccessCodes(codesDue.minus(Duration.ofHours(1)));
         assertThat(count("ACCESS_CODES_MISSING", reservationId)).isZero();
-        watchdog.notifyMissingAccessCodes(checkIn.minus(Duration.ofHours(5)).minus(Duration.ofMinutes(50)));
+        watchdog.notifyMissingAccessCodes(codesDue.plus(Duration.ofMinutes(10)));
         assertThat(count("ACCESS_CODES_MISSING", reservationId)).isZero();
 
-        Instant alertAt = checkIn.minus(Duration.ofHours(5)).minus(Duration.ofMinutes(20));
+        Instant alertAt = codesDue.plus(Duration.ofMinutes(40));
         watchdog.notifyMissingAccessCodes(alertAt);
         watchdog.notifyMissingAccessCodes(alertAt.plus(Duration.ofMinutes(5)));
         watchdog.notifyMissingAccessCodes(checkIn.plus(Duration.ofHours(1)));

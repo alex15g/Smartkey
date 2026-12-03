@@ -41,4 +41,9 @@ public enum EventType {
             default -> false;
         };
     }
+
+    //good news the owner sees in the portal only, without an email
+    public boolean isOwnerNotice() {
+        return this == POWER_RESTORED;
+    }
 }

@@ -170,11 +170,11 @@ class Fn12GuestMessagesIntegrationTest extends DeviceTestSupport {
         assertThat(sent.get(messageId(stay, CHANGED)).htmlBody()).contains("300.00 RON");
     }
 
+    //r15: a guest count edit keeps the link the guest already has, new dates give a fresh link
     @Test
-    void editingAPendingRequestSendsAChangeEmailWithAFreshLink() throws Exception {
+    void editingAPendingRequestSendsAChangeEmailWithALinkThatIsFreshOnlyForNewDates() throws Exception {
         Stay stay = publicBooking().stay();
-        String oldHash = jdbc.queryForObject("select token_hash from reservation_guest_links "
-                + "where reservation_id = ?", String.class, stay.reservationId());
+        String oldHash = linkHash(stay);
         Instant checkIn = storedInstant(stay, "check_in_at");
         Instant checkOut = storedInstant(stay, "check_out_at");
 
@@ -183,8 +183,18 @@ class Fn12GuestMessagesIntegrationTest extends DeviceTestSupport {
         assertThat(count(stay, CHANGED)).isEqualTo(1);
         dispatcher.dispatchDue();
         assertThat(sent.get(messageId(stay, CHANGED)).htmlBody()).contains("/reservations/");
-        assertThat(jdbc.queryForObject("select token_hash from reservation_guest_links where reservation_id = ?",
-                String.class, stay.reservationId())).isNotEqualTo(oldHash);
+        assertThat(linkHash(stay)).isEqualTo(oldHash);
+
+        update(stay, "Test Guest", 3, checkIn.plus(1, ChronoUnit.DAYS), checkOut.plus(1, ChronoUnit.DAYS))
+                .andExpect(status().isOk());
+
+        assertThat(count(stay, CHANGED)).isEqualTo(2);
+        assertThat(linkHash(stay)).isNotEqualTo(oldHash);
+    }
+
+    private String linkHash(Stay stay) {
+        return jdbc.queryForObject("select token_hash from reservation_guest_links where reservation_id = ?",
+                String.class, stay.reservationId());
     }
 
     @Test
@@ -297,9 +307,12 @@ class Fn12GuestMessagesIntegrationTest extends DeviceTestSupport {
 
     private ResultActions update(Stay stay, String guestName, int guestCount, Instant checkIn, Instant checkOut)
             throws Exception {
+        //the stored email is kept, so these edits never count as a new guest address (r15)
+        String guestEmail = jdbc.queryForObject("select guest_email from reservations where id = ?", String.class,
+                stay.reservationId());
         return mvc.perform(put("/api/reservations/" + stay.reservationId())
                 .header("Authorization", "Bearer " + stay.token()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"guestName\":\"" + guestName + "\",\"guestEmail\":\"ana@example.test\",\"guestCount\":"
+                .content("{\"guestName\":\"" + guestName + "\",\"guestEmail\":\"" + guestEmail + "\",\"guestCount\":"
                         + guestCount + ",\"checkIn\":\"" + checkIn + "\",\"checkOut\":\"" + checkOut + "\"}"));
     }
 

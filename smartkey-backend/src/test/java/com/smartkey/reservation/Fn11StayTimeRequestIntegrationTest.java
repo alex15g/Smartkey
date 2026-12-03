@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
@@ -46,6 +47,7 @@ class Fn11StayTimeRequestIntegrationTest extends DeviceTestSupport {
     private static final ZoneId ZONE = ZoneId.of("Europe/Bucharest");
     private static final String MESSAGE_KEY = newMessageKey();
     private static final String DECISION = "D7_STAY_TIME_DECISION";
+    private static final DateTimeFormatter EMAIL_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z");
 
     @Autowired
     private GuestMessageDispatcher dispatcher;
@@ -160,7 +162,8 @@ class Fn11StayTimeRequestIntegrationTest extends DeviceTestSupport {
 
         guestRequest(guest, "EARLY_CHECK_IN", "10:00").andExpect(status().isCreated());
         approve(owner, id).andExpect(status().isOk());
-        assertThat(waitingTime(id, "D4_ACCESS_CODES")).isEqualTo(at(day(20), 10, 0));
+        //r12: the codes email already leaves at 09:00 in the property zone, before the 10:00 arrival, so it stays
+        assertThat(waitingTime(id, "D4_ACCESS_CODES")).isEqualTo(at(day(20), 9, 0));
 
         guestRequest(guest, "LATE_CHECK_OUT", "14:00").andExpect(status().isCreated());
         approve(owner, id).andExpect(status().isOk());
@@ -379,6 +382,34 @@ class Fn11StayTimeRequestIntegrationTest extends DeviceTestSupport {
         approve(owner, id).andExpect(status().isOk());
 
         assertThat(storedInstant(id, "check_out_at")).isEqualTo(at(day(22), 13, 0));
+    }
+
+    //the reminder text names the check-out, so a waiting reminder must show the approved time, not the old one
+    @Test
+    void lateCheckOutApprovalGivesTheWaitingDepartureReminderTheNewCheckOutInItsText() throws Exception {
+        Owner owner = owner();
+        UUID id = confirmedStay(owner, 20, 22);
+        String guest = guestToken(id);
+        guestRequest(guest, "LATE_CHECK_OUT", "14:00").andExpect(status().isCreated());
+        approve(owner, id).andExpect(status().isOk());
+
+        //the reminder is sent only after the codes email, so that one counts as delivered
+        jdbc.update("update guest_messages set status = 'SENT' where reservation_id = ? "
+                + "and message_type = 'D4_ACCESS_CODES'", id);
+        jdbc.update("update guest_messages set status = 'PENDING', scheduled_at = now() - interval '1 second', "
+                + "next_attempt_at = now() - interval '1 second' where reservation_id = ? "
+                + "and message_type = 'D5_DEPARTURE_REMINDER' and status in ('SCHEDULED', 'PENDING')", id);
+        dispatcher.dispatchDue();
+
+        UUID reminder = jdbc.queryForObject("select id from guest_messages where reservation_id = ? "
+                + "and message_type = 'D5_DEPARTURE_REMINDER' and status = 'SENT'", UUID.class, id);
+        String body = sent.get(reminder).htmlBody();
+        assertThat(body).contains(EMAIL_TIME.format(at(day(22), 14, 0).atZone(ZONE)))
+                .doesNotContain(EMAIL_TIME.format(at(day(22), 11, 0).atZone(ZONE)));
+        //the old reminder was replaced, not kept next to the new one
+        assertThat(jdbc.queryForObject("select count(*) from guest_messages where reservation_id = ? "
+                + "and message_type = 'D5_DEPARTURE_REMINDER' and status not in ('CANCELLED')", Integer.class, id))
+                .isEqualTo(1);
     }
 
     //helpers

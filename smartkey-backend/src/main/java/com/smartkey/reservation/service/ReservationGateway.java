@@ -31,5 +31,6 @@ public interface ReservationGateway {
 
     boolean markCheckedInReservation(UUID reservationId);
 
-    boolean markCheckedOutReservation(UUID reservationId);
+    //checkedOutAt is the moment the box reported the key back with the door closed
+    boolean markCheckedOutReservation(UUID reservationId, Instant checkedOutAt);
 }

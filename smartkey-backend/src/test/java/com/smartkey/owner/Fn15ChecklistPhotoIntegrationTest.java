@@ -48,7 +48,7 @@ class Fn15ChecklistPhotoIntegrationTest extends Fn15Support {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].label").value("Aspirat")).andExpect(jsonPath("$[0].done").value(false));
         operationsService.onCheckedOut(new com.smartkey.reservation.service.ReservationCheckedOutEvent(
-                UUID.fromString(setup.reservationId())));
+                UUID.fromString(setup.reservationId()), java.time.Instant.now()));
         assertThat(jdbc.queryForObject("select count(*) from cleaning_task_items where task_id=?", Integer.class, taskId))
                 .isEqualTo(2);
         assertThat(auditCount(ownerIdOf(setup), "CHECKLIST_TEMPLATE_UPDATED")).isEqualTo(2);

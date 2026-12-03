@@ -46,7 +46,7 @@ abstract class Fn15Support extends DeviceTestSupport {
     }
 
     protected UUID checkedOutTask(Setup setup) {
-        operationsService.onCheckedOut(new ReservationCheckedOutEvent(UUID.fromString(setup.reservationId())));
+        operationsService.onCheckedOut(new ReservationCheckedOutEvent(UUID.fromString(setup.reservationId()), java.time.Instant.now()));
         return jdbc.queryForObject("select id from cleaning_tasks where reservation_id=?", UUID.class,
                 UUID.fromString(setup.reservationId()));
     }

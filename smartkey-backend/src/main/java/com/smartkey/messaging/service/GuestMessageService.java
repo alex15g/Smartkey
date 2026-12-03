@@ -1,8 +1,10 @@
 package com.smartkey.messaging.service;
 
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
@@ -32,6 +34,8 @@ import com.smartkey.messaging.domain.MessageType;
 import com.smartkey.messaging.domain.PaymentReminderCandidate;
 import com.smartkey.messaging.domain.ReservationMessageData;
 import com.smartkey.reservation.service.ReservationCancelledEvent;
+import com.smartkey.reservation.service.ReservationExtendedEvent;
+import com.smartkey.reservation.service.ReservationNoShowEvent;
 import com.smartkey.reservation.service.ReservationPriceChangedEvent;
 import com.smartkey.reservation.service.ReservationCheckedInEvent;
 import com.smartkey.reservation.service.ReservationCheckedOutEvent;
@@ -123,8 +127,8 @@ public class GuestMessageService {
         int revision = messages.nextRevision(data.reservationId(), type);
         Instant expiresAt = earlier(linkExpiresAt(data), event.windows().departureUntil());
         insertIssuedCodes(data, type, revision, now, expiresAt, null, event.departureCode(),
-                Map.of("departureFrom", format(event.windows().departureFrom()),
-                        "departureUntil", format(event.windows().departureUntil())));
+                Map.of("departureFrom", format(event.windows().departureFrom(), data),
+                        "departureUntil", format(event.windows().departureUntil(), data)));
     }
 
     //returns false when the message was stored as failed
@@ -163,6 +167,29 @@ public class GuestMessageService {
         }
     }
 
+    //the guest keeps the same link and pins, gets the new departure reminder and one change email with the new check-out
+    @EventListener
+    @Order(10)
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onExtended(ReservationExtendedEvent event) {
+        links.extendExpiry(event.reservationId());
+        ReservationMessageData data = messages.reservationData(event.reservationId()).orElse(null);
+        if (data == null) return;
+        //the reminder text names the check-out, so a waiting one is replaced and a sent one is repeated
+        messages.cancelUnsent(event.reservationId(), MessageType.D5_DEPARTURE_REMINDER, clock.instant());
+        createDepartureReminder(data);
+        sendChangedMessage(event.reservationId());
+    }
+
+    //a no-show gets no email: the waiting messages are stopped and the guest link is closed
+    @EventListener
+    @Order(10)
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onNoShow(ReservationNoShowEvent event) {
+        messages.cancelAllUnsent(event.reservationId());
+        links.revoke(event.reservationId());
+    }
+
     @EventListener
     @Order(10)
     @Transactional(propagation = Propagation.MANDATORY)
@@ -192,9 +219,13 @@ public class GuestMessageService {
     @Order(10)
     @Transactional(propagation = Propagation.MANDATORY)
     public void onUpdated(ReservationUpdatedEvent event) {
-        links.revoke(event.reservationId());
-        rescheduleAfterReservationChange(event.reservationId(), event.revision());
-        if (event.stayChanged()) sendChangedMessage(event.reservationId());
+        //the waiting messages carry the current link, so the link is replaced only together with them
+        if (event.accessChanged()) {
+            links.revoke(event.reservationId());
+            rescheduleAfterReservationChange(event.reservationId(), event.revision());
+        }
+        //a new email address also gets the change email, so it receives the new link even for a pending request
+        if (event.stayChanged() || event.accessChanged()) sendChangedMessage(event.reservationId());
     }
 
     @EventListener
@@ -215,7 +246,7 @@ public class GuestMessageService {
         boolean early = event.kind() == StayTimeKind.EARLY_CHECK_IN;
         createMessage(data, type, clock.instant(), messages.nextRevision(event.reservationId(), type), null, null,
                 Map.of("requestKind", early ? "early check-in" : "late check-out",
-                        "requestedTime", format(event.requestedAt()),
+                        "requestedTime", format(event.requestedAt(), data),
                         "decision", event.approved() ? "approved" : "declined"));
     }
 
@@ -224,10 +255,17 @@ public class GuestMessageService {
         if (event.kind() == StayTimeKind.EARLY_CHECK_IN) {
             messages.findLatestForReservationAndType(event.reservationId(), MessageType.D4_ACCESS_CODES)
                     .ifPresent(row -> moveUnsent(row, earlier(row.scheduledAt(), event.requestedAt())));
-        } else {
-            messages.findLatestForReservationAndType(event.reservationId(), MessageType.D5_DEPARTURE_REMINDER)
-                    .ifPresent(row -> moveUnsent(row, scheduledAt(MessageType.D5_DEPARTURE_REMINDER, data)));
+        } else if (messages.cancelUnsent(event.reservationId(), MessageType.D5_DEPARTURE_REMINDER,
+                clock.instant()) > 0) {
+            //the reminder text names the check-out, so a waiting reminder is replaced, not only moved in time
+            createDepartureReminder(data);
         }
+    }
+
+    private void createDepartureReminder(ReservationMessageData data) {
+        MessageType type = MessageType.D5_DEPARTURE_REMINDER;
+        createMessage(data, type, scheduledAt(type, data), messages.nextRevision(data.reservationId(), type),
+                null, null);
     }
 
     private void moveUnsent(GuestMessageRecord row, Instant target) {
@@ -249,7 +287,7 @@ public class GuestMessageService {
     public void createPaymentReminder(PaymentReminderCandidate candidate) {
         createMessage(candidate.data(), MessageType.D7_PAYMENT_REMINDER, clock.instant(), candidate.revision(),
                 null, null, Map.of("totalPrice", candidate.totalPrice(), "amountDue", candidate.amountDue(),
-                        "dueDate", formatDate(candidate.dueAt())));
+                        "dueDate", formatDate(candidate.dueAt(), candidate.data())));
     }
 
     private void rearmDepartureReminderAfterCodeReissue(ReservationMessageData data) {
@@ -397,8 +435,8 @@ public class GuestMessageService {
         values.put("guestName", data.guestName());
         values.put("guestEmail", data.guestEmail());
         values.put("cabinName", data.cabinName());
-        values.put("checkIn", format(data.checkIn()));
-        values.put("checkOut", format(data.checkOut()));
+        values.put("checkIn", format(data.checkIn(), data));
+        values.put("checkOut", format(data.checkOut(), data));
         values.put("guestCount", Integer.toString(data.guestCount()));
         values.put("arrivalCode", arrivalCode);
         values.put("departureCode", departureCode);
@@ -413,8 +451,8 @@ public class GuestMessageService {
             case D2_CONFIRMATION, D2A_REQUEST_RECEIVED, D4A_DEPARTURE_PIN, D7_CANCELLATION,
                  D7_RESERVATION_CHANGED, D7_PAYMENT_REMINDER, D7_STAY_TIME_DECISION -> clock.instant();
             case D3_ARRIVAL_INSTRUCTIONS -> data.checkIn().minus(properties.getInstructionsLead());
-            case D4_ACCESS_CODES -> LocalDateTime.of(data.checkIn().atZone(properties.zoneId()).toLocalDate(),
-                    properties.getArrivalTime()).atZone(properties.zoneId()).toInstant();
+            case D4_ACCESS_CODES -> LocalDateTime.of(data.checkIn().atZone(zoneOf(data)).toLocalDate(),
+                    properties.getArrivalTime()).atZone(zoneOf(data)).toInstant();
             case D5_DEPARTURE_REMINDER -> data.checkOut().minus(properties.getDepartureLead());
             case D6_POST_STAY_REVIEW -> clock.instant().plus(properties.getPostCheckoutDelay());
         };
@@ -435,12 +473,22 @@ public class GuestMessageService {
         return "guest-message:" + id;
     }
 
-    private String format(Instant value) {
-        return DATE_FORMAT.format(value.atZone(properties.zoneId()));
+    private String format(Instant value, ReservationMessageData data) {
+        return DATE_FORMAT.format(value.atZone(zoneOf(data)));
     }
 
-    private String formatDate(Instant value) {
-        return DateTimeFormatter.ISO_LOCAL_DATE.format(value.atZone(properties.zoneId()));
+    private String formatDate(Instant value, ReservationMessageData data) {
+        return DateTimeFormatter.ISO_LOCAL_DATE.format(value.atZone(zoneOf(data)));
+    }
+
+    //the property time zone wins, the global messaging zone is only a fallback for a missing or broken value
+    private ZoneId zoneOf(ReservationMessageData data) {
+        if (data.timezone() == null || data.timezone().isBlank()) return properties.zoneId();
+        try {
+            return ZoneId.of(data.timezone());
+        } catch (DateTimeException ex) {
+            return properties.zoneId();
+        }
     }
 
     private static Instant earlier(Instant first, Instant second) {
