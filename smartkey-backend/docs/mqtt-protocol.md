@@ -241,7 +241,7 @@ Niciuna nu schimba contractul MQTT: nu exista mesaje noi si nici campuri noi.
 - modul degradat: o revocare se aplica pe cutie abia dupa urmatoarea sincronizare, deci un cod revocat poate functiona offline pana atunci; ceasul cutiei este necrezut (fereastra se verifica cu o toleranta); o cutie resetata la fabrica isi pierde lista si backend-ul nu o stie pana la o sincronizare manuala; codurile de rezervare (`ARRIVAL`/`DEPARTURE`) nu sunt preincarcate inca
 - evenimentele pentru slot sosite cu `occurredAt` mai vechi decat ultimul eveniment al slotului sunt pastrate in istoric, dar nu schimba starea. Un `DOOR_OPENED` astfel ignorat nu trece nici prin verificarea de unlock / cod offline
 - potrivirea deschiderilor din modul degradat foloseste ceasul cutiei (`occurredAt`) cu rezolutie de o secunda. Daca `MODE_CHANGED` `ONLINE` are aceeasi secunda ca o deschidere, deschiderea este tratata ca online. Un raport `OFFLINE_CODE_USED` sosit dupa `MODE_CHANGED` `ONLINE` (firmware-ul nu face asta) ar veni prea tarziu si alerta ar fi deja trimisa
-- `previousMode` si `late` sunt doar istoric; portalul proprietarului nu le afiseaza inca
+- `previousMode` si `late` sunt doar istoric, dar portalul proprietarului le afiseaza in istoricul evenimentelor si al alertelor: coloana `Raportat` cu semnul `Cu intarziere` pentru `late` (si o nota ca evenimentul s-a petrecut offline), `Din <mod> in <mod>` la `MODE_CHANGED` cand `previousMode` este cunoscut, iar alerta `UNAUTHORIZED_DOOR_OPEN` cu `detail` = `OFFLINE` apare ca deschidere petrecuta cat cutia era fara conexiune
 - scanarea pentru o cabana dezactivata nu primeste raspuns (se logheaza eroarea), cutia afiseaza "fara raspuns" dupa timeout
 
 ## completari de fiabilitate backend
