@@ -91,10 +91,10 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> CONFIRMED
-    CONFIRMED --> CHECKED_IN: KEY_REMOVED (door OPEN or UNKNOWN)
-    CHECKED_IN --> CHECKED_OUT: KEY_RETURNED after departure PIN
+    CONFIRMED --> CHECKED_IN: KEY_REMOVED and DOOR_CLOSED in the same arrival opening
+    CHECKED_IN --> CHECKED_OUT: key back in the box and door closed, after the departure PIN
     CHECKED_IN --> OVERDUE: key not returned after check-out + tolerance (scheduled job)
-    OVERDUE --> CHECKED_OUT: KEY_RETURNED
+    OVERDUE --> CHECKED_OUT: key back in the box and door closed
 ```
 
 - The firmware state machine (`firmware/components/smartkey_core`, plus `LOCKOUT` and `ERROR`) is `LOCKED → INPUT → VALIDATING → UNLOCKING → WAITING_DOOR_OPEN → WAITING_KEY_EVENT → WAITING_DOOR_CLOSE → LOCKED`. The backend rules follow it.

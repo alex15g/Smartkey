@@ -140,7 +140,7 @@ npm run build
 
 ## CI pipeline
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push and pull request:
+[.github/workflows/ci.yml](../.github/workflows/ci.yml) runs on every push and pull request:
 
 1. **backend** – Java 21, Maven cache, `docker compose config`, `mvn clean verify`, uploads the jar;
 2. **frontend** – Node.js 22, `npm ci`, lint, type check, Vitest, Playwright (mock API), production build;
