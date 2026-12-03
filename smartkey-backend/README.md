@@ -2,7 +2,7 @@
 
 SmartKey is a platform for running short-term rental cabins with smart key boxes. It combines a web platform (owner portal, staff portal, public guest website) with an IoT key-box system that hands out physical keys using one-time PIN codes over MQTT.
 
-The project is a Java 21 / Spring Boot modular monolith with a PostgreSQL database, an MQTT gateway to the key boxes, a Next.js frontend and a software key-box simulator. It is a working prototype: the software parts are implemented and covered by automated tests, while real hardware, production broker credentials and cloud deployment are not part of this repository yet (see [Current status](#current-status)).
+The project is a Java 21 / Spring Boot modular monolith with a PostgreSQL database, an MQTT gateway to the key boxes, a Next.js frontend and a software key-box simulator. It is a working prototype: the software parts are implemented and covered by automated tests, while cloud deployment is not done (see [Current status](#current-status)). The ESP32 firmware and the hardware notes live in the repository root (`../firmware`, `../tests/hil`); the project overview is in the [root README](../README.md).
 
 ## The problem
 
@@ -60,7 +60,7 @@ The key box is a core part of the design, not an optional extra: check-in and ch
                                                 │ + Flyway     │  │  broker      │
                                                 └──────────────┘  └────┬─────────┘
                                                                        │
-                                                        key boxes (ESP32 planned) /
+                                                        key boxes (ESP32) /     
                                                         Java key-box simulator
 ```
 
@@ -79,7 +79,7 @@ Modules talk to each other through small gateway interfaces (for example `Access
 
 ## Database and migrations
 
-The schema is created only by Flyway migrations (`V1` … `V29`); Hibernate runs in `validate` mode. Old migrations are never edited, every change is a new forward migration. Notable constraints are enforced by the database itself: the reservation overlap exclusion constraint, allowed status values, and unique keys for idempotency and deduplication.
+The schema is created only by Flyway migrations (`V1` … `V46`); Hibernate runs in `validate` mode. Old migrations are never edited, every change is a new forward migration. Notable constraints are enforced by the database itself: the reservation overlap exclusion constraint, allowed status values, and unique keys for idempotency and deduplication.
 
 ## MQTT and IoT architecture
 
@@ -218,16 +218,14 @@ Generate every secret freshly and keep it out of source control. More detail is 
 - a production Mosquitto deployment with real certificates.
 
 **Planned or outside this repository:**
-- ESP32 key-box firmware and hardware (the state machine is specified in [docs/SMARTKEY_MASTER_PLAN.md](docs/SMARTKEY_MASTER_PLAN.md));
-- device provisioning;
+- the assembled key-box enclosure and battery operation (the firmware is in `../firmware`, see the root README for what was checked on the board);
 - cloud deployment;
 - online payment processing.
 
 ## Known limitations and future work
 
-- **Credential provisioning:** per-device MQTT credentials are managed by the broker operator with `mosquitto_passwd` (revocation = delete the entry and reload the broker). There is no backend API that provisions or rotates broker credentials yet; Mosquitto's dynamic-security plugin is the recommended next step.
-- **Session cut-off:** revoking a box blocks its next connection, but an already open session continues until the broker restarts or the box reconnects.
+- **Credential provisioning:** per-box MQTT accounts are created, rotated and revoked through the backend with the Mosquitto Dynamic Security plugin (`/api/key-boxes/{id}/mqtt-credentials`); a rotation or revocation closes the open session. The broker confirming a new password while the database commit fails is covered by "issue again" (see `docs/development/NEXT_TASKS.md`, R-1).
 - **Unlock outcomes:** an unlock whose outcome is uncertain intentionally keeps the PIN used; the owner must check with the guest and issue new codes.
 - **Message reprocessing:** dead-letter messages are kept for investigation and manual reprocessing; there is no admin UI or automatic replay, and no retention cleanup for that table yet.
-- **Refresh tokens:** the auth API returns refresh tokens in the JSON response; moving them to an `HttpOnly`, `Secure`, `SameSite` cookie is planned.
-- **Data retention:** guest data retention rules (GDPR) are not implemented yet.
+- **Refresh tokens:** the auth API still returns the refresh token in its JSON response; the Next.js route handler moves it into an `HttpOnly` cookie, so browsers never see it.
+- **Data retention:** guest data is anonymized after a retention period (default 365 days, a provisional value); the legal review of that period and of the privacy text is open.

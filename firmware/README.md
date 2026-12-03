@@ -80,13 +80,13 @@ reboot
 | 1 | structura, build, teste pe PC, CI | scrisa, CI nerulat pe GitHub |
 | 2 | masina de stari, garda comenzilor, timp, debounce | scrisa, teste pe PC, verificata pe placa de utilizator |
 | 3 | drivere: incuietoare, tastatura, senzori, buzzer; aplicatia cu task-uri | scrisa, verificata pe placa de utilizator |
-| 4 | afisaj OLED | scrisa, teste pe PC, neverificata pe placa |
-| 5 | configurare seriala, Wi-Fi, SNTP, MQTT (scan, commands, acks, events, status) | scrisa, teste pe PC pentru logica pura, rulata pe placa de utilizator; corectia pentru evenimente intarziate este neverificata pe placa |
-| 6 | RFID (RC522) | scrisa, teste pe PC pentru logica pura, neverificata pe placa |
-| 7a | mod degradat: SYNC_CODES salvat in NVS, verificare PBKDF2 locala a codurilor offline | scrisa, teste pe PC, neverificata pe placa |
-| 7a+ | viteza PBKDF2: bucla SHA-256 proprie, task la prioritate 1, 240 MHz, limita de timp, benchmark de dezvoltare | scrisa, teste pe PC, neverificata pe placa (28.7 s masurat inainte, aprox. 4-5 s estimat) |
-| 7b | OFFLINE_CODE_USED, jurnal offline in NVS | urmeaza |
-| 8 | alimentare (POWER_LOST, POWER_RESTORED, BATTERY_LOW) | scrisa, teste pe PC, oprita (`POWER_MAINS_ENABLED`, `POWER_BATTERY_ENABLED` false) pana la montaj |
+| 4 | afisaj OLED | scrisa, teste pe PC, verificata pe placa de proprietar |
+| 5 | configurare seriala, Wi-Fi, SNTP, MQTT (scan, commands, acks, events, status) | scrisa, teste pe PC pentru logica pura, rulata pe placa de utilizator; fluxurile pana la etapa 8 verificate pe placa de proprietar; SNTP ca rezerva de ceas neverificat pe placa |
+| 6 | RFID (RC522) | scrisa, teste pe PC pentru logica pura, verificata pe placa de proprietar |
+| 7a | mod degradat: SYNC_CODES salvat in NVS, verificare PBKDF2 locala a codurilor offline | scrisa, teste pe PC, verificata pe placa de proprietar |
+| 7a+ | viteza PBKDF2: bucla SHA-256 proprie, task la prioritate 1, 240 MHz, limita de timp, benchmark de dezvoltare | scrisa, teste pe PC, verificata pe placa de proprietar (28.7 s masurat inainte, aprox. 3,96 s dupa) |
+| 7b | OFFLINE_CODE_USED, jurnal offline in NVS | scrisa, teste pe PC, verificata pe placa de proprietar |
+| 8 | alimentare (POWER_LOST, POWER_RESTORED, BATTERY_LOW) | scrisa, teste pe PC, oprita (`POWER_MAINS_ENABLED`, `POWER_BATTERY_ENABLED` false) pana la montaj, neverificata pe placa |
 | 9.9 | alimentare pregatita pentru baterie: calibrare (gain, offset, divizor) per canal in `app_config.h`, senzori deconectati fara evenimente, log de calibrare `POWER_DEBUG_LOG`, ghid `POWER_CALIBRATION.md` | scrisa, teste pe PC, neverificata pe placa |
 | 9.7 | ora de la backend (`TIME`), jurnal NVS de 32 de evenimente cu conversia celui vechi, `droppedEvents` | scrisa, teste pe PC, neverificata pe placa |
 
@@ -96,6 +96,6 @@ in mod DEGRADED cutia verifica local codul tastat (6 sau 8 cifre) fata de lista 
 
 - buzzer-ul este tratat ca activ (pornit/oprit); un buzzer pasiv ar avea nevoie de PWM.
 - senzorii nelegati apar ca usa deschisa si cheie absenta (pull-up intern).
-- mqtt fara tls deocamdata (codul este pregatit, dar oprit); coada de evenimente este in RAM (64), un reboot o pierde.
+- mqtt fara tls deocamdata (codul este pregatit, dar oprit, neverificat pe placa); coada de evenimente este in RAM (64), un reboot o pierde.
 - backend-ul nu afla inca ca un cod a fost folosit offline (`OFFLINE_CODE_USED` vine in etapa 7b).
 - NVS nu este criptat: verificatorii codurilor se pot citi cu acces fizic la placa.
