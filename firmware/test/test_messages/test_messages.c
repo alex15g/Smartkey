@@ -268,12 +268,44 @@ static void test_the_largest_messages_fit(void) {
     TEST_ASSERT_TRUE(message_build_ack(out, sizeof(out), ID, command, "unsupported", true, AT) > 0);
 }
 
+//etapa 9 pasul 7: optional count of the events lost while the journal was full
+static void test_event_with_lost_events(void) {
+    device_event_t event = {.type = DEVICE_EVENT_KEY_REMOVED, .slot = 2, .message_id = ID, .late = true};
+    expect(message_build_event_dropped(out, sizeof(out), &event, AT, 5),
+           "{\"messageId\":\"" ID "\",\"type\":\"KEY_REMOVED\",\"slot\":2,"
+           "\"occurredAt\":\"2026-11-12T10:00:00Z\",\"detail\":null,\"late\":true,\"droppedEvents\":5}");
+    //without a loss the message is exactly the one of before
+    expect(message_build_event_dropped(out, sizeof(out), &event, AT, 0),
+           "{\"messageId\":\"" ID "\",\"type\":\"KEY_REMOVED\",\"slot\":2,"
+           "\"occurredAt\":\"2026-11-12T10:00:00Z\",\"detail\":null,\"late\":true}");
+}
+
+static void test_longest_carrier_with_the_largest_count_fits(void) {
+    device_event_t mode = {.type = DEVICE_EVENT_MODE_DEGRADED, .message_id = ID, .late = true};
+    TEST_ASSERT_TRUE(message_build_event_dropped(out, sizeof(out), &mode, AT, UINT32_MAX) > 0);
+    device_event_t key = {.type = DEVICE_EVENT_KEY_RETURNED, .slot = INT32_MAX, .message_id = ID, .late = true};
+    TEST_ASSERT_TRUE(message_build_event_dropped(out, sizeof(out), &key, AT, UINT32_MAX) > 0);
+    TEST_ASSERT_NOT_NULL(strstr(out, ",\"droppedEvents\":4294967295}"));
+}
+
+static void test_count_that_does_not_fit_leaves_nothing(void) {
+    device_event_t event = {.type = DEVICE_EVENT_KEY_REMOVED, .slot = 2, .message_id = ID};
+    char small[MESSAGE_MAX];
+    size_t plain = message_build_event(small, sizeof(small), &event, AT);
+    TEST_ASSERT_TRUE(plain > 0);
+    TEST_ASSERT_EQUAL_UINT(0, message_build_event_dropped(small, plain + 5, &event, AT, 5));
+    TEST_ASSERT_EQUAL_UINT8(0, small[0]);
+}
+
 static void test_last_will(void) {
     TEST_ASSERT_EQUAL_STRING("{\"online\":false}", LAST_WILL_PAYLOAD);
 }
 
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_event_with_lost_events);
+    RUN_TEST(test_longest_carrier_with_the_largest_count_fits);
+    RUN_TEST(test_count_that_does_not_fit_leaves_nothing);
     RUN_TEST(test_topics);
     RUN_TEST(test_topic_limits);
     RUN_TEST(test_uri);

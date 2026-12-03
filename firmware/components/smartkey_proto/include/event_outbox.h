@@ -8,13 +8,15 @@
 #include "messages.h"
 
 //kept in nvs together with the used marks of offline codes, so it stays small
-#define EVENT_OUTBOX_SIZE 24
+//the 24 kb nvs partition must hold the old and the new copy of the journal during a write, 64 do not fit
+#define EVENT_OUTBOX_SIZE 32
 
 //events waiting for the broker, oldest first
 //door, key and mode events can be dropped when it is full, an offline code report never is
 typedef struct {
     device_event_t items[EVENT_OUTBOX_SIZE];
     uint32_t count;
+    //events lost while it was full and not yet reported to the backend
     uint32_t dropped;
     uint32_t next_seq;
 } event_outbox_t;

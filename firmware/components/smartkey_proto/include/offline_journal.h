@@ -7,8 +7,9 @@
 #include "event_outbox.h"
 #include "offline_codes.h"
 
-//changes when the saved layout changes, an older blob then counts as empty
-#define OFFLINE_JOURNAL_LAYOUT 1
+//changes when the saved layout changes; layout 1 is read once and converted, any other counts as empty
+#define OFFLINE_JOURNAL_LAYOUT 2
+#define OFFLINE_JOURNAL_V1_EVENTS 24
 
 //codes opened here while offline, kept until a stored list no longer has the code and its report is sent
 typedef struct {
@@ -23,6 +24,18 @@ typedef struct {
     offline_used_t used;
 } offline_journal_t;
 
+//layout 1, saved by the firmware before etapa 9 pasul 7 with room for 24 events
+typedef struct {
+    uint32_t layout;
+    struct {
+        device_event_t items[OFFLINE_JOURNAL_V1_EVENTS];
+        uint32_t count;
+        uint32_t dropped;
+        uint32_t next_seq;
+    } outbox;
+    offline_used_t used;
+} offline_journal_v1_t;
+
 //false when the journal could not be written durably
 typedef bool (*journal_save_fn)(const offline_journal_t *journal);
 
@@ -30,6 +43,10 @@ void offline_journal_init(offline_journal_t *journal);
 
 //false for a damaged journal or another layout
 bool offline_journal_valid(const offline_journal_t *journal);
+
+//the journal from a blob read back from the flash, the current layout or layout 1 converted
+//blob must be aligned like the journal and must not overlap it; false and an empty journal otherwise
+bool offline_journal_restore(offline_journal_t *journal, const void *blob, size_t len);
 
 //a code with a used mark or with a report still waiting is never usable
 bool offline_journal_is_used(const offline_journal_t *journal, const char *code_ref);

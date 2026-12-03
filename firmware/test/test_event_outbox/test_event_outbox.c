@@ -24,6 +24,22 @@ static bool push(int number) {
     return event_outbox_push(&outbox, &event);
 }
 
+//etapa 9 pasul 7: 32 events, the oldest door or key event goes, the counter remembers every loss
+static void test_overflow_keeps_the_newest_and_counts_the_lost(void) {
+    TEST_ASSERT_EQUAL_INT(32, EVENT_OUTBOX_SIZE);
+    for (int i = 0; i < EVENT_OUTBOX_SIZE + 10; i++) {
+        push(i);
+    }
+    TEST_ASSERT_EQUAL_UINT(EVENT_OUTBOX_SIZE, event_outbox_count(&outbox));
+    TEST_ASSERT_EQUAL_UINT32(10, outbox.dropped);
+    //the ten oldest are gone, the rest keep their order
+    TEST_ASSERT_EQUAL_STRING("id-10", event_outbox_peek(&outbox)->message_id);
+    char newest[16];
+    snprintf(newest, sizeof(newest), "id-%d", EVENT_OUTBOX_SIZE + 9);
+    TEST_ASSERT_EQUAL_STRING(newest, outbox.items[EVENT_OUTBOX_SIZE - 1].message_id);
+    TEST_ASSERT_TRUE(event_outbox_valid(&outbox));
+}
+
 static void test_starts_empty(void) {
     TEST_ASSERT_NULL(event_outbox_peek(&outbox));
     TEST_ASSERT_EQUAL_UINT(0, event_outbox_count(&outbox));
@@ -132,7 +148,10 @@ static void test_outbox_full_of_reports_refuses_a_report(void) {
     }
     TEST_ASSERT_FALSE(event_outbox_has_room_for_report(&outbox));
     TEST_ASSERT_FALSE(push_report(EVENT_OUTBOX_SIZE));
-    TEST_ASSERT_FALSE(event_outbox_has_report(&outbox, "ref-24"));
+    //the refused report is the one numbered like the size of the outbox
+    char refused[16];
+    snprintf(refused, sizeof(refused), "ref-%d", EVENT_OUTBOX_SIZE);
+    TEST_ASSERT_FALSE(event_outbox_has_report(&outbox, refused));
     //a door event is the one dropped, every report stays
     TEST_ASSERT_FALSE(push(99));
     TEST_ASSERT_EQUAL_UINT(EVENT_OUTBOX_SIZE, event_outbox_count(&outbox));
@@ -246,5 +265,6 @@ int main(void) {
     RUN_TEST(test_only_the_oldest_can_be_confirmed);
     RUN_TEST(test_full_outbox_drops_the_oldest);
     RUN_TEST(test_ring_wraps_many_times);
+    RUN_TEST(test_overflow_keeps_the_newest_and_counts_the_lost);
     return UNITY_END();
 }

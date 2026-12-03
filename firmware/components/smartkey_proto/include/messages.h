@@ -75,6 +75,10 @@ size_t message_build_ack(char *out, size_t size, const char *message_id, const c
 
 size_t message_build_event(char *out, size_t size, const device_event_t *event, int64_t occurred_at_s);
 
+//same event with "droppedEvents" when dropped is not 0: events lost while the journal was full
+size_t message_build_event_dropped(char *out, size_t size, const device_event_t *event, int64_t occurred_at_s,
+                                   uint32_t dropped);
+
 size_t message_build_status(char *out, size_t size, const char *firmware, const status_message_t *status);
 
 #endif

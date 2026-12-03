@@ -42,6 +42,39 @@ bool offline_journal_valid(const offline_journal_t *journal) {
     return true;
 }
 
+_Static_assert(EVENT_OUTBOX_SIZE >= OFFLINE_JOURNAL_V1_EVENTS, "an older journal must fit in the new one");
+
+//the events, the counters and the used marks are kept, nothing is lost by an update
+static void convert_v1(offline_journal_t *journal, const offline_journal_v1_t *old) {
+    offline_journal_init(journal);
+    memcpy(journal->outbox.items, old->outbox.items, old->outbox.count * sizeof(old->outbox.items[0]));
+    journal->outbox.count = old->outbox.count;
+    journal->outbox.dropped = old->outbox.dropped;
+    journal->outbox.next_seq = old->outbox.next_seq;
+    journal->used = old->used;
+}
+
+bool offline_journal_restore(offline_journal_t *journal, const void *blob, size_t len) {
+    uint32_t layout = 0;
+    if (blob != NULL && len >= sizeof(layout)) {
+        memcpy(&layout, blob, sizeof(layout));
+    }
+    if (layout == OFFLINE_JOURNAL_LAYOUT && len == sizeof(*journal)) {
+        memcpy(journal, blob, sizeof(*journal));
+    } else if (layout == 1 && len == sizeof(offline_journal_v1_t) &&
+               ((const offline_journal_v1_t *)blob)->outbox.count <= OFFLINE_JOURNAL_V1_EVENTS) {
+        convert_v1(journal, blob);
+    } else {
+        offline_journal_init(journal);
+        return false;
+    }
+    if (!offline_journal_valid(journal)) {
+        offline_journal_init(journal);
+        return false;
+    }
+    return true;
+}
+
 bool offline_journal_is_used(const offline_journal_t *journal, const char *code_ref) {
     return used_find(&journal->used, code_ref) >= 0 || event_outbox_has_report(&journal->outbox, code_ref);
 }

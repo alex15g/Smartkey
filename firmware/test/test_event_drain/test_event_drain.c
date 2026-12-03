@@ -187,8 +187,86 @@ static void test_overflow_of_the_event_in_flight_keeps_the_rest(void) {
     TEST_ASSERT_EQUAL_UINT(0, event_outbox_count(&outbox));
 }
 
+//etapa 9 pasul 7: the count of lost events goes with the first event sent and is forgotten after its puback
+static void overflow_by(int lost) {
+    push_burst(EVENT_OUTBOX_SIZE + lost);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)lost, outbox.dropped);
+}
+
+static void test_lost_events_are_reported_with_the_first_event(void) {
+    overflow_by(3);
+    publish(3, 7, 0);
+    TEST_ASSERT_EQUAL_UINT32(3, event_drain_dropped_to_report(&drain));
+    //still counted until the broker confirmed the message that carries it
+    TEST_ASSERT_EQUAL_UINT32(3, outbox.dropped);
+    TEST_ASSERT_TRUE(event_drain_confirm(&drain, &outbox, 7));
+    TEST_ASSERT_EQUAL_UINT32(0, outbox.dropped);
+    publish(4, 8, 10);
+    TEST_ASSERT_EQUAL_UINT32(0, event_drain_dropped_to_report(&drain));
+}
+
+static void test_lost_count_is_sent_again_without_a_puback(void) {
+    overflow_by(2);
+    publish(2, 7, 0);
+    //no puback, the same event goes again with the same count
+    publish(2, 8, EVENT_PUBACK_TIMEOUT_MS);
+    TEST_ASSERT_TRUE(unconfirmed);
+    TEST_ASSERT_EQUAL_UINT32(2, event_drain_dropped_to_report(&drain));
+    //the late puback of the first attempt forgets nothing
+    TEST_ASSERT_FALSE(event_drain_confirm(&drain, &outbox, 7));
+    TEST_ASSERT_EQUAL_UINT32(2, outbox.dropped);
+    //a new connection sends it again too
+    event_drain_reset(&drain);
+    publish(2, 9, EVENT_PUBACK_TIMEOUT_MS + 1);
+    TEST_ASSERT_EQUAL_UINT32(2, event_drain_dropped_to_report(&drain));
+    TEST_ASSERT_TRUE(event_drain_confirm(&drain, &outbox, 9));
+    TEST_ASSERT_EQUAL_UINT32(0, outbox.dropped);
+}
+
+static void test_failed_publish_forgets_nothing(void) {
+    overflow_by(1);
+    publish(1, -1, 0);
+    TEST_ASSERT_FALSE(event_drain_confirm(&drain, &outbox, -1));
+    TEST_ASSERT_EQUAL_UINT32(1, outbox.dropped);
+}
+
+static void test_losses_during_the_flight_stay_counted(void) {
+    overflow_by(2);
+    publish(2, 7, 0);
+    push(1000);
+    TEST_ASSERT_EQUAL_UINT32(3, outbox.dropped);
+    TEST_ASSERT_TRUE(event_drain_confirm(&drain, &outbox, 7));
+    //only the two that were reported are forgotten; the event in flight was the one pushed out
+    TEST_ASSERT_EQUAL_UINT32(1, outbox.dropped);
+    publish(3, 8, 10);
+    TEST_ASSERT_EQUAL_UINT32(1, event_drain_dropped_to_report(&drain));
+}
+
+static void test_code_report_never_carries_the_count(void) {
+    device_event_t report = {.type = DEVICE_EVENT_OFFLINE_CODE_USED, .slot = 1, .has_time = true};
+    snprintf(report.message_id, sizeof(report.message_id), "report");
+    snprintf(report.code_ref, sizeof(report.code_ref), "code-a");
+    event_outbox_push_report(&outbox, &report);
+    push(1);
+    outbox.dropped = 4;
+    const device_event_t *event = next(0);
+    TEST_ASSERT_EQUAL(DEVICE_EVENT_OFFLINE_CODE_USED, event->type);
+    TEST_ASSERT_EQUAL_UINT32(0, event_drain_dropped_to_report(&drain));
+    event_drain_sent(&drain, event, 7, 0);
+    TEST_ASSERT_TRUE(event_drain_confirm(&drain, &outbox, 7));
+    TEST_ASSERT_EQUAL_UINT32(4, outbox.dropped);
+    //the door event after it carries the count
+    publish(1, 8, 10);
+    TEST_ASSERT_EQUAL_UINT32(4, event_drain_dropped_to_report(&drain));
+}
+
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_lost_events_are_reported_with_the_first_event);
+    RUN_TEST(test_lost_count_is_sent_again_without_a_puback);
+    RUN_TEST(test_failed_publish_forgets_nothing);
+    RUN_TEST(test_losses_during_the_flight_stay_counted);
+    RUN_TEST(test_code_report_never_carries_the_count);
     RUN_TEST(test_nothing_to_send);
     RUN_TEST(test_burst_drains_in_order_as_acks_arrive);
     RUN_TEST(test_next_event_goes_in_the_same_millisecond_as_the_ack);

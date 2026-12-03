@@ -36,6 +36,29 @@ static void test_owner_and_staff_unlock(void) {
     TEST_ASSERT_EQUAL(COMMAND_UNLOCK, cmd.type);
 }
 
+//etapa 9 pasul 7: the backend time, it has no expiresAt and no slot
+static void test_time_from_the_backend(void) {
+    TEST_ASSERT_TRUE(parse("{\"commandId\":\"" ID "\",\"type\":\"TIME\",\"epochSeconds\":1796292000}"));
+    TEST_ASSERT_EQUAL(COMMAND_TIME, cmd.type);
+    TEST_ASSERT_EQUAL_INT64(1796292000LL, cmd.epoch_s);
+}
+
+static void test_wrong_time_is_zero_and_never_invalid(void) {
+    const char *wrong[] = {
+        "{\"commandId\":\"" ID "\",\"type\":\"TIME\"}",
+        "{\"commandId\":\"" ID "\",\"type\":\"TIME\",\"epochSeconds\":\"1796292000\"}",
+        "{\"commandId\":\"" ID "\",\"type\":\"TIME\",\"epochSeconds\":1796292000.5}",
+        "{\"commandId\":\"" ID "\",\"type\":\"TIME\",\"epochSeconds\":-5}",
+        "{\"commandId\":\"" ID "\",\"type\":\"TIME\",\"epochSeconds\":1e300}",
+    };
+    for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
+        TEST_ASSERT_TRUE_MESSAGE(parse(wrong[i]), wrong[i]);
+        //an invalid command would be answered, the time never is
+        TEST_ASSERT_EQUAL_MESSAGE(COMMAND_TIME, cmd.type, wrong[i]);
+        TEST_ASSERT_EQUAL_INT64_MESSAGE(0, cmd.epoch_s, wrong[i]);
+    }
+}
+
 static void test_unknown_fields_are_ignored(void) {
     TEST_ASSERT_TRUE(parse("{\"new\":{\"a\":[1,2]},\"commandId\":\"" ID "\",\"type\":\"UNLOCK\",\"slot\":1," TIMES "}"));
     TEST_ASSERT_EQUAL(COMMAND_UNLOCK, cmd.type);
@@ -140,6 +163,8 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_guest_unlock);
     RUN_TEST(test_owner_and_staff_unlock);
+    RUN_TEST(test_time_from_the_backend);
+    RUN_TEST(test_wrong_time_is_zero_and_never_invalid);
     RUN_TEST(test_unknown_fields_are_ignored);
     RUN_TEST(test_instant_with_fraction);
     RUN_TEST(test_deny_reasons);

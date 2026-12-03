@@ -157,7 +157,7 @@ static int64_t now_s(void) {
     return clock_now_ms() / 1000;
 }
 
-//without a time from sntp since this boot the validity window cannot be checked, so the box stays locked
+//without a time from sntp or the backend since this boot the validity window cannot be checked, so the box stays locked
 static void check_offline(const char *code) {
     offline_seq++;
     if (!clock_synced()) {
@@ -288,7 +288,7 @@ static bool save_codes(const offline_list_t *list) {
 }
 
 static void run_command(device_command_t *command) {
-    static const char *names[] = {"UNLOCK", "DENY", "unsupported", "invalid", "SYNC_CODES"};
+    static const char *names[] = {"UNLOCK", "DENY", "unsupported", "invalid", "SYNC_CODES", "TIME"};
     const char *reason = cmd_reason_text(command_handler_run(&commands, command));
     command_release(command);
     if (command->type == COMMAND_SYNC_CODES) {

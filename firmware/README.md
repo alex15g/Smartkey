@@ -66,7 +66,8 @@ reboot
 - **id-ul unui UNLOCK se salveaza inainte de puls.** comenzile vazute sunt in NVS, deci un reset in timpul pulsului nu duce la o a doua deschidere. daca salvarea esueaza, cutia ramane incuiata (`storage`). o comanda refuzata ramane refuzata, pentru ca backend-ul poate reda deja codul.
 - **reteaua si afisajul au task-uri proprii.** esp-mqtt isi tine lock-ul intern pana la 10 s la conectare, iar i2c asteapta fara timeout. `app_task` (fsm si incuietoare) le atinge doar prin cozi care nu blocheaza.
 - **evenimentele pleaca pe rand.** un eveniment se sterge din coada abia dupa confirmarea broker-ului, iar urmatorul pleaca imediat dupa ea (`event_drain`); fara confirmare se retrimite dupa 15 s cu acelasi `messageId`. dupa golirea cozii se trimite status-ul cu starea senzorilor, ca in contract.
-- **timp monoton pentru evenimente.** un eveniment produs inainte de prima sincronizare SNTP primeste ora corecta la trimitere.
+- **timp monoton pentru evenimente.** un eveniment produs inainte de prima ora valida (SNTP sau backend) primeste ora corecta la trimitere.
+- **ora de la backend.** SNTP are prioritate; fara SNTP cutia ia ora din mesajul `TIME` trimis de backend la fiecare heartbeat si o tine pe ceasul monoton (`time_source`). refuza o ora mai veche decat data compilarii sau cu mai mult de 5 minute in urma.
 - **cardul este decis doar de backend.** cutia citeste uid-ul si il trimite ca pe un cod; nu il compara cu nimic, nu il scrie in log si il sterge din memorie. in mod DEGRADED cardul este refuzat si ecranul cere un cod. un card refuzat nu intra in blocarea locala, ca sa nu blocheze oaspetii.
 - **cititorul lipsa nu opreste cutia.** daca rc522 nu raspunde, apare o singura avertizare si un text pe ecran; tastatura, fsm-ul si incuietoarea merg mai departe, iar task-ul incearca din nou la 10 s.
 - **watchdog pe task-uri.** daca `input` sau `app` se blocheaza 5 secunde, placa reporneste in LOCKED.
@@ -85,8 +86,9 @@ reboot
 | 7a+ | viteza PBKDF2: bucla SHA-256 proprie, task la prioritate 1, 240 MHz, limita de timp, benchmark de dezvoltare | scrisa, teste pe PC, neverificata pe placa (28.7 s masurat inainte, aprox. 4-5 s estimat) |
 | 7b | OFFLINE_CODE_USED, jurnal offline in NVS | urmeaza |
 | 8 | alimentare (POWER_LOST, BATTERY_LOW) | urmeaza, asteapta piesele |
+| 9.7 | ora de la backend (`TIME`), jurnal NVS de 32 de evenimente cu conversia celui vechi, `droppedEvents` | scrisa, teste pe PC, neverificata pe placa |
 
-in mod DEGRADED cutia verifica local codul tastat (6 sau 8 cifre) fata de lista primita prin SYNC_CODES. verificarea ruleaza in task-ul `offline` si poate dura cateva secunde; timpul apare in log. o verificare care nu incape in 55 s este refuzata (cutia ramane incuiata). benchmark-ul de dezvoltare se porneste cu `OFFLINE_BENCH_ITERATIONS` din `src/app_config.h` (0 = oprit). fara ora primita prin SNTP de la ultima pornire orice cod offline este refuzat. dupa 5 coduri refuzate cutia intra in LOCKOUT 5 minute.
+in mod DEGRADED cutia verifica local codul tastat (6 sau 8 cifre) fata de lista primita prin SYNC_CODES. verificarea ruleaza in task-ul `offline` si poate dura cateva secunde; timpul apare in log. o verificare care nu incape in 55 s este refuzata (cutia ramane incuiata). benchmark-ul de dezvoltare se porneste cu `OFFLINE_BENCH_ITERATIONS` din `src/app_config.h` (0 = oprit). fara ora primita prin SNTP sau de la backend (`TIME`) de la ultima pornire orice cod offline este refuzat. dupa 5 coduri refuzate cutia intra in LOCKOUT 5 minute.
 
 ## limitari cunoscute
 

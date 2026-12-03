@@ -198,8 +198,13 @@ static void send_next_event(void) {
         return;
     }
     char payload[MESSAGE_MAX];
+    uint32_t dropped = event_drain_dropped_to_report(&drain);
+    if (dropped > 0) {
+        ESP_LOGW(TAG, "%lu events were lost (full journal or no time at a reboot), reported to the backend",
+                 (unsigned long)dropped);
+    }
     //the time it really happened, never the time of sending
-    size_t len = message_build_event(payload, sizeof(payload), &event, event.occurred_s);
+    size_t len = message_build_event_dropped(payload, sizeof(payload), &event, event.occurred_s, dropped);
     if (len == 0) {
         ESP_LOGE(TAG, "event seq %lu could not be built, dropped", (unsigned long)event.seq);
         journal_store_discard(event.message_id);
@@ -229,6 +234,11 @@ static void on_command_payload(const char *payload, size_t len) {
     device_command_t command;
     if (!command_parse(payload, len, &command)) {
         ESP_LOGW(TAG, "command without a usable id ignored, %u bytes", (unsigned)len);
+        return;
+    }
+    if (command.type == COMMAND_TIME) {
+        //sntp keeps priority, the clock decides if the value is usable
+        clock_sync_backend(command.epoch_s);
         return;
     }
     if (command.type == COMMAND_SYNC_CODES && !attach_codes(&command, payload, len)) {

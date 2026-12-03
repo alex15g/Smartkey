@@ -15,7 +15,9 @@ typedef enum {
     COMMAND_UNSUPPORTED,
     //a known id with missing or wrong fields
     COMMAND_INVALID,
-    COMMAND_SYNC_CODES
+    COMMAND_SYNC_CODES,
+    //the backend time, handled by the net task and never answered
+    COMMAND_TIME
 } command_type_t;
 
 typedef struct {
@@ -25,6 +27,8 @@ typedef struct {
     int64_t expires_at_s;
     //deny with reason LOCKED_OUT
     bool locked_out;
+    //TIME only: seconds since 1970, 0 when the field is missing or wrong
+    int64_t epoch_s;
     //SYNC_CODES only: the parsed list on the heap, owned by whoever holds the command
     offline_list_t *codes;
 } device_command_t;

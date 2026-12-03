@@ -75,10 +75,29 @@ static bool read_slot(const cJSON *root, int32_t *slot) {
     return (double)*slot == item->valuedouble;
 }
 
+//json numbers are doubles, larger integers are not exact
+#define JSON_INT_MAX 9007199254740992.0
+
+static bool read_integer(const cJSON *root, const char *name, double min, double max, int64_t *out) {
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, name);
+    if (!cJSON_IsNumber(item) || !(item->valuedouble >= min) || !(item->valuedouble <= max)) {
+        return false;
+    }
+    *out = (int64_t)item->valuedouble;
+    return (double)*out == item->valuedouble;
+}
+
 static command_type_t read_command(const cJSON *root, device_command_t *out) {
     const char *type = text_field(root, "type");
     if (type == NULL) {
         return COMMAND_INVALID;
+    }
+    if (strcmp(type, "TIME") == 0) {
+        //a wrong value stays 0 and the clock refuses it, the time is never answered
+        if (!read_integer(root, "epochSeconds", 0, JSON_INT_MAX, &out->epoch_s)) {
+            out->epoch_s = 0;
+        }
+        return COMMAND_TIME;
     }
     if (strcmp(type, "SYNC_CODES") == 0) {
         //the list itself is read by command_parse_codes
@@ -124,18 +143,6 @@ bool command_parse(const char *json, size_t len, device_command_t *out) {
     }
     cJSON_Delete(root);
     return known;
-}
-
-//json numbers are doubles, larger integers are not exact
-#define JSON_INT_MAX 9007199254740992.0
-
-static bool read_integer(const cJSON *root, const char *name, double min, double max, int64_t *out) {
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, name);
-    if (!cJSON_IsNumber(item) || !(item->valuedouble >= min) || !(item->valuedouble <= max)) {
-        return false;
-    }
-    *out = (int64_t)item->valuedouble;
-    return (double)*out == item->valuedouble;
 }
 
 static bool read_code_ref(const cJSON *entry, char out[OFFLINE_REF_MAX + 1]) {

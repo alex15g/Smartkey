@@ -341,8 +341,98 @@ static void test_damaged_journal_is_refused(void) {
     TEST_ASSERT_FALSE(offline_journal_valid(&bad));
 }
 
+//etapa 9 pasul 7: the bytes saved before a reboot give the same journal back
+static void test_full_journal_survives_a_reboot(void) {
+    list.version = 4;
+    add_code(&list, "code-a");
+    TEST_ASSERT_TRUE(grant("code-a", T0));
+    for (int i = 0; i < EVENT_OUTBOX_SIZE + 3; i++) {
+        char id[16];
+        snprintf(id, sizeof(id), "door-%d", i);
+        device_event_t event = door(DEVICE_EVENT_DOOR_OPENED, id, T0 + i);
+        event_outbox_push(&journal.outbox, &event);
+    }
+    TEST_ASSERT_TRUE(fake_save(&journal));
+    //static, about 4.5 kb
+    static offline_journal_t flash;
+    memcpy(&flash, &last_saved, sizeof(flash));
+
+    offline_journal_t reloaded;
+    TEST_ASSERT_TRUE(offline_journal_restore(&reloaded, &flash, sizeof(flash)));
+    TEST_ASSERT_EQUAL_UINT(EVENT_OUTBOX_SIZE, event_outbox_count(&reloaded.outbox));
+    TEST_ASSERT_EQUAL_UINT32(journal.outbox.next_seq, reloaded.outbox.next_seq);
+    for (int i = 0; i < EVENT_OUTBOX_SIZE; i++) {
+        TEST_ASSERT_EQUAL_STRING(journal.outbox.items[i].message_id, reloaded.outbox.items[i].message_id);
+        TEST_ASSERT_EQUAL_INT64(journal.outbox.items[i].occurred_s, reloaded.outbox.items[i].occurred_s);
+    }
+    TEST_ASSERT_EQUAL_UINT32(4, reloaded.outbox.dropped);
+    //the code report is never the one dropped and its mark stays
+    TEST_ASSERT_EQUAL(DEVICE_EVENT_OFFLINE_CODE_USED, event_outbox_peek(&reloaded.outbox)->type);
+    TEST_ASSERT_TRUE(offline_journal_is_used(&reloaded, "code-a"));
+}
+
+static void test_journal_of_the_older_firmware_is_converted(void) {
+    static offline_journal_v1_t old;
+    memset(&old, 0, sizeof(old));
+    old.layout = 1;
+    for (int i = 0; i < OFFLINE_JOURNAL_V1_EVENTS; i++) {
+        device_event_t *event = &old.outbox.items[i];
+        event->type = DEVICE_EVENT_KEY_REMOVED;
+        event->slot = SLOT;
+        event->has_time = true;
+        event->occurred_s = T0 + i;
+        event->seq = 100 + (uint32_t)i;
+        snprintf(event->message_id, sizeof(event->message_id), "old-%d", i);
+    }
+    old.outbox.count = OFFLINE_JOURNAL_V1_EVENTS;
+    old.outbox.dropped = 2;
+    old.outbox.next_seq = 100 + OFFLINE_JOURNAL_V1_EVENTS;
+    old.used.count = 1;
+    strcpy(old.used.refs[0], "code-old");
+
+    TEST_ASSERT_TRUE(offline_journal_restore(&journal, &old, sizeof(old)));
+    TEST_ASSERT_EQUAL_UINT32(OFFLINE_JOURNAL_LAYOUT, journal.layout);
+    TEST_ASSERT_EQUAL_UINT(OFFLINE_JOURNAL_V1_EVENTS, event_outbox_count(&journal.outbox));
+    TEST_ASSERT_EQUAL_UINT32(2, journal.outbox.dropped);
+    TEST_ASSERT_EQUAL_UINT32(100 + OFFLINE_JOURNAL_V1_EVENTS, journal.outbox.next_seq);
+    TEST_ASSERT_EQUAL_STRING("old-0", journal.outbox.items[0].message_id);
+    TEST_ASSERT_EQUAL_STRING("old-23", journal.outbox.items[OFFLINE_JOURNAL_V1_EVENTS - 1].message_id);
+    TEST_ASSERT_EQUAL_INT64(T0 + 23, journal.outbox.items[OFFLINE_JOURNAL_V1_EVENTS - 1].occurred_s);
+    //the used mark of the older firmware still keeps the code closed
+    TEST_ASSERT_TRUE(offline_journal_is_used(&journal, "code-old"));
+    //the converted journal has room for more events than before
+    device_event_t event = door(DEVICE_EVENT_DOOR_CLOSED, "new-0", T0 + 100);
+    TEST_ASSERT_TRUE(event_outbox_push(&journal.outbox, &event));
+    TEST_ASSERT_EQUAL_UINT32(100 + OFFLINE_JOURNAL_V1_EVENTS, journal.outbox.items[OFFLINE_JOURNAL_V1_EVENTS].seq);
+}
+
+static void test_unknown_or_damaged_blob_gives_an_empty_journal(void) {
+    static offline_journal_v1_t old;
+    memset(&old, 0, sizeof(old));
+    old.layout = 1;
+    old.outbox.count = OFFLINE_JOURNAL_V1_EVENTS + 1;
+    TEST_ASSERT_FALSE(offline_journal_restore(&journal, &old, sizeof(old)));
+    TEST_ASSERT_EQUAL_UINT(0, event_outbox_count(&journal.outbox));
+    TEST_ASSERT_EQUAL_UINT32(OFFLINE_JOURNAL_LAYOUT, journal.layout);
+    //layout 1 with another size, or the new layout with the old size
+    old.outbox.count = 0;
+    TEST_ASSERT_FALSE(offline_journal_restore(&journal, &old, sizeof(old) - 4));
+    static offline_journal_t current;
+    offline_journal_init(&current);
+    TEST_ASSERT_FALSE(offline_journal_restore(&journal, &current, sizeof(offline_journal_v1_t)));
+    current.layout = 3;
+    TEST_ASSERT_FALSE(offline_journal_restore(&journal, &current, sizeof(current)));
+    TEST_ASSERT_FALSE(offline_journal_restore(&journal, &current, 2));
+    TEST_ASSERT_FALSE(offline_journal_restore(&journal, NULL, 0));
+    current.layout = OFFLINE_JOURNAL_LAYOUT;
+    TEST_ASSERT_TRUE(offline_journal_restore(&journal, &current, sizeof(current)));
+}
+
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_full_journal_survives_a_reboot);
+    RUN_TEST(test_journal_of_the_older_firmware_is_converted);
+    RUN_TEST(test_unknown_or_damaged_blob_gives_an_empty_journal);
     RUN_TEST(test_grant_saves_report_and_mark_in_one_write);
     RUN_TEST(test_write_failure_keeps_the_box_locked);
     RUN_TEST(test_a_code_opens_only_once);

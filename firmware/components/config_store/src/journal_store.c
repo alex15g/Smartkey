@@ -10,8 +10,11 @@
 
 static const char *TAG = "journal";
 
+//entries of 32 bytes on a 4 kb page, used for the free space check at boot
+#define NVS_ENTRY_SIZE 32
+
 static SemaphoreHandle_t mutex;
-//about 3.5 kb each, static because the task stacks are small
+//about 4.5 kb each, static because the task stacks are small
 static offline_journal_t journal;
 static offline_journal_t scratch;
 
@@ -31,19 +34,39 @@ static bool save(const offline_journal_t *data) {
     return err == ESP_OK;
 }
 
+//scratch holds the raw blob, it is large enough for the older and smaller layout too
 static void load(void) {
     offline_journal_init(&journal);
     nvs_handle_t nvs;
     if (nvs_open(NAMESPACE, NVS_READONLY, &nvs) != ESP_OK) {
         return;
     }
-    size_t len = sizeof(journal);
-    esp_err_t err = nvs_get_blob(nvs, KEY, &journal, &len);
+    size_t len = sizeof(scratch);
+    esp_err_t err = nvs_get_blob(nvs, KEY, &scratch, &len);
     nvs_close(nvs);
-    if (err != ESP_OK || len != sizeof(journal) || !offline_journal_valid(&journal)) {
+    if (err != ESP_OK || !offline_journal_restore(&journal, &scratch, len)) {
         //a damaged journal would hide used marks, so it is reported loudly
         ESP_LOGE(TAG, "no valid journal in nvs (%s), starting empty", esp_err_to_name(err));
-        offline_journal_init(&journal);
+        return;
+    }
+    if (scratch.layout != OFFLINE_JOURNAL_LAYOUT) {
+        ESP_LOGW(TAG, "journal of layout %lu converted, room for %d events now", (unsigned long)scratch.layout,
+                 EVENT_OUTBOX_SIZE);
+        save(&journal);
+    }
+}
+
+//the old and the new copy of the journal are both in the flash while it is written
+static void log_nvs_space(void) {
+    nvs_stats_t stats;
+    if (nvs_get_stats(NULL, &stats) != ESP_OK) {
+        return;
+    }
+    size_t needed = sizeof(journal) / NVS_ENTRY_SIZE + 4;
+    ESP_LOGI(TAG, "nvs entries: %u used, %u free, a journal write needs about %u", (unsigned)stats.used_entries,
+             (unsigned)stats.free_entries, (unsigned)needed);
+    if (stats.free_entries < needed) {
+        ESP_LOGW(TAG, "nvs may be too full to save the journal, offline codes would then be refused");
     }
 }
 
@@ -56,8 +79,11 @@ esp_err_t journal_store_init(void) {
     size_t dropped = event_outbox_drop_untimed(&journal.outbox);
     if (dropped > 0) {
         ESP_LOGW(TAG, "%u events of the previous boot had no time and were dropped", (unsigned)dropped);
+        //counted with the events lost to a full journal, the backend learns about them too
+        journal.outbox.dropped += (uint32_t)dropped;
         save(&journal);
     }
+    log_nvs_space();
     ESP_LOGI(TAG, "%u events waiting, %u used offline codes, next seq %lu", (unsigned)journal.outbox.count,
              (unsigned)journal.used.count, (unsigned long)journal.outbox.next_seq);
     return ESP_OK;
@@ -153,9 +179,10 @@ bool journal_store_confirm(event_drain_t *drain, int msg_id) {
         return false;
     }
     size_t before = journal.outbox.count;
+    uint32_t dropped_before = journal.outbox.dropped;
     bool confirmed = event_drain_confirm(drain, &journal.outbox, msg_id);
     //a failed save sends the event again after a reboot, the backend drops it by its messageId
-    if (journal.outbox.count != before) {
+    if (journal.outbox.count != before || journal.outbox.dropped != dropped_before) {
         save(&journal);
     }
     unlock();

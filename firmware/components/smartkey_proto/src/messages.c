@@ -173,6 +173,22 @@ size_t message_build_event(char *out, size_t size, const device_event_t *event, 
         event->message_id, name, (long)event->slot, at, json_bool(event->late)));
 }
 
+//the counter goes in before the closing brace of the finished event
+size_t message_build_event_dropped(char *out, size_t size, const device_event_t *event, int64_t occurred_at_s,
+                                   uint32_t dropped) {
+    size_t len = message_build_event(out, size, event, occurred_at_s);
+    if (len == 0 || dropped == 0) {
+        return len;
+    }
+    size_t room = size - len + 1;
+    int written = snprintf(out + len - 1, room, ",\"droppedEvents\":%lu}", (unsigned long)dropped);
+    if (written <= 0 || (size_t)written >= room) {
+        secure_wipe(out, size);
+        return 0;
+    }
+    return len - 1 + (size_t)written;
+}
+
 size_t message_build_status(char *out, size_t size, const char *firmware, const status_message_t *status) {
     char at[ISO8601_LEN + 16];
     char slots[96] = "";
