@@ -67,6 +67,8 @@ static char device_id[CONFIG_DEVICE_ID_MAX + 1];
 static int32_t own_slot;
 //the local check whose answer the fsm waits for
 static uint32_t offline_seq;
+//a started pulse whose end is not logged yet
+static bool pulse_running;
 //longest offline check, a little shorter than the wait of the fsm for it
 static uint32_t offline_budget_ms;
 
@@ -205,7 +207,11 @@ static bool run_actions(const box_actions_t *a) {
     if (a->pulse_lock) {
         esp_err_t err = lock_pulse(LOCK_PULSE_MS);
         pulsed = err == ESP_OK;
-        if (!pulsed) {
+        if (pulsed) {
+            //test point of the hardware tests: one on and one off line for every click of the relay
+            ESP_LOGI(TAG, "lock pulse on, %d ms", LOCK_PULSE_MS);
+            pulse_running = true;
+        } else {
             ESP_LOGE(TAG, "lock pulse refused: %s", esp_err_to_name(err));
         }
     }
@@ -359,6 +365,14 @@ static void apply_offline_result(const offline_result_t *result) {
     handle((box_event_t){.type = granted ? BOX_EV_GRANTED : BOX_EV_DENIED});
 }
 
+//the relay is switched off by a timer, the app task notices it within one tick
+static void log_pulse_end(void) {
+    if (pulse_running && !lock_is_energized()) {
+        pulse_running = false;
+        ESP_LOGI(TAG, "lock pulse off");
+    }
+}
+
 static void app_task(void *arg) {
     (void)arg;
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
@@ -377,6 +391,7 @@ static void app_task(void *arg) {
             }
         }
         handle((box_event_t){.type = BOX_EV_TICK});
+        log_pulse_end();
         refresh_display();
         esp_task_wdt_reset();
     }
