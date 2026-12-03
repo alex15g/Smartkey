@@ -19,8 +19,8 @@ Defaults are configured in `application.yml` and can be overridden with environm
 | D2 confirmation | Immediately on confirmation | One message per reservation revision. |
 | D2A request received | Immediately after a public `PENDING` booking | Contains the same guest link as the booking response and never a PIN. Cancelled if the owner confirms before it is sent. Created in the booking transaction, so an idempotent replay does not create a second one. |
 | D3 arrival instructions | 48 hours before check-in | Includes arrival instructions and guest reservation link. |
-| D4 arrival access | 09:00 in the configured timezone on check-in day | Includes both active PINs and explains that returning the key ends the stay. If no valid pair exists, the worker creates the pair in the same transaction as preparing the encrypted email. |
-| D5 departure reminder | 24 hours before checkout | Refers to the Departure PIN already delivered in D4; it does not create or revoke a PIN. It waits for D4 to reach `SENT`; waiting does not consume a delivery attempt. If D4 becomes `FAILED` or `CANCELLED`, D5 becomes `FAILED` with its encrypted payload cleared. Reissuing codes creates a replacement D4 and rearms D5 when the previous D5 failed only because D4 was unavailable. |
+| D4 arrival access | 09:00 in the time zone of the property on check-in day | Includes both active PINs and explains that returning the key ends the stay. If no valid pair exists, the worker creates the pair in the same transaction as preparing the encrypted email. |
+| D5 departure reminder | 24 hours before checkout | Refers to the Departure PIN already delivered in D4; it does not create or revoke a PIN. It waits for D4 to reach `SENT`; waiting does not consume a delivery attempt. If D4 becomes `FAILED` or `CANCELLED`, D5 becomes `FAILED` with its encrypted payload cleared. Reissuing codes creates a replacement D4 and rearms D5 when the previous D5 failed only because D4 was unavailable. The text names the check-out, so when the check-out changes (an approved late check-out, or an extension of the stay by the owner) a waiting D5 is cancelled and a new revision with the new check-out is created; a D5 that was already sent is not touched by a late check-out (an extension adds a new one). |
 | D6 post-stay review | One hour after confirmed `CHECKED_OUT` by default | Thanks the guest and asks for a review. The delay is configurable; duplicate checkout handling creates no additional message. |
 | D7 cancellation (`D7_CANCELLATION`) | Immediately after a reservation reaches `CANCELLED` (owner or guest cancellation) | Created after all unsent messages are cancelled, revision 0. Rejected requests get none. Has no reservation link (it is revoked), so `{{reservationLink}}` is not allowed in its template. |
 | D7 modification (`D7_RESERVATION_CHANGED`) | Immediately after an edit that changes dates, guest count or total price, or after an owner price change (`ReservationPriceChangedEvent`) | Shows the new details and total price with a fresh guest link, also for a `PENDING` request. A name or email only edit sends nothing. A newer change replaces one that was not sent yet. Replaces the confirmation: an edit no longer re-sends D2. |
@@ -32,7 +32,7 @@ Status progression is `SCHEDULED` or `PENDING` → `PROCESSING` → `SENT`, `RET
 
 Scheduling controls:
 
-- `SMARTKEY_MESSAGING_TIMEZONE` (IANA timezone, default `UTC`)
+- `SMARTKEY_MESSAGING_TIMEZONE` (IANA timezone, default `UTC`): only a fallback. Dates and times in guest emails and the D4 time follow the time zone of the property (`properties.timezone`); this value is used only when the stored zone is missing or invalid.
 - `SMARTKEY_MESSAGING_INSTRUCTIONS_LEAD` (default `PT48H`)
 - `SMARTKEY_MESSAGING_ARRIVAL_TIME` (default `09:00`)
 - `SMARTKEY_MESSAGING_DEPARTURE_LEAD` (default `PT24H`)

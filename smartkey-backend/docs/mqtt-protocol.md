@@ -158,6 +158,11 @@ status-ul trimis la conectare si la reconectare poate contine starea curenta a s
 - un card nu schimba starea rezervarii: doar `KEY_REMOVED`, `KEY_RETURNED` si `DOOR_CLOSED` de la cutie o muta
 - incercarile cu card se supun acelorasi limite ca scanarea unui cod (per cutie si per cabana). O incercare respinsa cu card nu intra in `access_attempts`, deci nu poate bloca oaspetii; o deschidere reusita se scrie acolo cu `source = RFID`
 
+## alerte create doar de server (etapa 9, pasul 4)
+Niciuna nu schimba contractul MQTT: nu exista mesaje noi si nici campuri noi.
+- `DOOR_LEFT_OPEN` (R8): daca ultimul eveniment de usa al unui compartiment este `DOOR_OPENED` si a trecut `smartkey.door-alert.open-limit` (implicit `5m`, variabila `SMARTKEY_DOOR_OPEN_LIMIT`), proprietarul primeste alerta si notificarea `DEVICE_DOOR_LEFT_OPEN`, o singura data pe episod. `occurredAt` al alertei este momentul in care s-a depasit limita. Episodul se termina la `DOOR_CLOSED`; o noua deschidere lunga alerteaza din nou. Cutiile offline sau in modul `DEGRADED` sunt ignorate (starea usii poate fi veche). Jobul ruleaza la 30 de secunde, fara schimbari de schema
+- `ACCESS_LOCKED_OUT` (R10): blocarea porneste cu a `max-failed-attempts`-a (5) respingere in cel mult `smartkey.access.lockout-window` (implicit `5m`, ca in firmware) si tine o fereastra de la acea respingere. Alerta si notificarea apar o singura data, la respingerea care porneste blocarea; scanarile respinse in timpul blocarii se inregistreaza doar ca `SCAN_REJECTED` si nu prelungesc blocarea. Depasirea limitei de rata (per cutie/per cabana) ramane un caz separat si inregistreaza in continuare `ACCESS_LOCKED_OUT` la fiecare scanare refuzata
+
 ## modul degradat: coduri offline (H-3a, I4, I5, I12, C12)
 
 ### SYNC_CODES (backend spre cutie)
