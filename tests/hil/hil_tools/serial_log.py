@@ -157,6 +157,17 @@ MODE_CHANGE = re.compile(r"^mode (ONLINE|DEGRADED) -> (ONLINE|DEGRADED)$")
 STATE_CHANGE = re.compile(r"^state (\w+) -> (\w+)$")
 COMMAND_RESULT = re.compile(r"^(UNLOCK|DENY|unsupported|invalid|SYNC_CODES|TIME) command: (\S+)$")
 CONFIG_INCOMPLETE = re.compile(r"^configuration incomplete, network off")
+#lines used by the tests with a person at the box
+PULSE_ON = re.compile(r"^lock pulse on, (\d+) ms$")
+PULSE_OFF = re.compile(r"^lock pulse off$")
+SCREEN = re.compile(r"^screen (\w+) \(")
+EVENT = re.compile(r"^event (\w+)$")
+CODE_SUBMITTED = re.compile(r"^code submitted, (\d+) digits$")
+CARD_SUBMITTED = re.compile(r"^card submitted, uid of (\d+) bytes$")
+OFFLINE_RESULT = re.compile(r"^offline code (accepted|refused)$")
+JOURNAL_SAVED = re.compile(r"^event seq (\d+) (saved|kept in ram only)$")
+JOURNAL_FULL = re.compile(r"^journal full, (\d+) events dropped so far$")
+EVENTS_LOST = re.compile(r"^(\d+) events were lost \(full journal or no time at a reboot\), reported to the backend$")
 
 
 def _first(lines, pattern, tag=None):

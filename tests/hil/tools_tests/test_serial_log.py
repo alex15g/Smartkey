@@ -166,3 +166,29 @@ def test_assert_absent_reports_the_line():
     with pytest.raises(HilTimeout, match="the lock pulsed: I \\(70001\\) app: state LOCKED -> UNLOCKING"):
         buffer.assert_absent(r"-> UNLOCKING$", tag="app", what="the lock pulsed")
     buffer.assert_absent(r"-> LOCKOUT$", tag="app")
+
+
+def test_lines_of_the_tests_with_a_person():
+    lines = [parse_line(text) for text in (
+        "I (1000) app: lock pulse on, 1000 ms",
+        "I (2010) app: lock pulse off",
+        "I (2020) app: screen LOCKED_OUT (0/6)",
+        "I (2030) app: event KEY_RETURNED",
+        "I (2040) app: code submitted, 8 digits",
+        "I (2050) app: card submitted, uid of 4 bytes",
+        "I (2060) app: offline code accepted",
+        "I (2070) journal: event seq 41 saved",
+        "W (2080) journal: journal full, 3 events dropped so far",
+        "W (2090) net: 3 events were lost (full journal or no time at a reboot), reported to the backend",
+    )]
+    patterns = [(serial_log.PULSE_ON, "app", "1000"), (serial_log.PULSE_OFF, "app", None),
+                (serial_log.SCREEN, "app", "LOCKED_OUT"), (serial_log.EVENT, "app", "KEY_RETURNED"),
+                (serial_log.CODE_SUBMITTED, "app", "8"), (serial_log.CARD_SUBMITTED, "app", "4"),
+                (serial_log.OFFLINE_RESULT, "app", "accepted"), (serial_log.JOURNAL_SAVED, "journal", "41"),
+                (serial_log.JOURNAL_FULL, "journal", "3"), (serial_log.EVENTS_LOST, "net", "3")]
+    for line, (pattern, tag, group) in zip(lines, patterns):
+        match = serial_log.matches(line, pattern, tag)
+        assert match, line.text
+        if group is not None:
+            assert match.group(1) == group
+    assert serial_log.matches(lines[0], serial_log.PULSE_ON, "net") is None

@@ -17,6 +17,16 @@ COMMAND_ACK_S = 15
 BOOT_S = 20
 #wifi, sntp (lwip waits up to 5 s, retries after tens of seconds) and mqtt after a boot
 ONLINE_AFTER_BOOT_S = 90
+#5 refused codes lock the keypad for 5 minutes, in the box and in the backend
+LOCKOUT_S = 300
+MAX_DENIALS = 5
+#a code checked on the box offline may take up to 60 s before the fsm gives up
+OFFLINE_CHECK_S = 60
+#open door limit of the test stack (SMARTKEY_DOOR_OPEN_LIMIT in stack/docker-compose.hil.yml) and its job period
+DOOR_LEFT_OPEN_S = 60
+DOOR_WATCHDOG_S = 30
+#events kept by the offline journal of the box (EVENT_OUTBOX_SIZE)
+JOURNAL_CAPACITY = 32
 
 
 class HilTimeout(AssertionError):

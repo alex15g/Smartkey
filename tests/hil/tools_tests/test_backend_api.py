@@ -1,10 +1,12 @@
 """the owner api client against a fake http session, no backend needed"""
 
 import json
+from datetime import datetime, timezone
 
 import pytest
 
-from hil_tools.backend_api import TEST_LABEL, ApiError, BackendApi
+from hil_tools.backend_api import CARD_LABEL, TEST_GUEST_EMAIL, TEST_LABEL, ApiError, BackendApi
+from hil_tools.secret import Secret
 
 PASSWORD = "not-a-real-password-2"
 
@@ -127,3 +129,60 @@ def test_provision_fails_clearly_without_a_free_cabin():
     ])
     with pytest.raises(ApiError, match="no free active cabin"):
         api.provision_box("hil-box-01", 1)
+
+
+def test_reservation_pins_come_back_only_as_secrets():
+    issued = {"reservationId": "r-1", "arrivalCode": "111222", "departureCode": "333444",
+              "arrivalFrom": "2026-12-03T09:00:00Z", "arrivalUntil": "2026-12-04T08:00:00Z"}
+    api, _ = make([("POST", "/api/reservations/r-1/access-code", 201, issued)])
+    codes = api.issue_access_codes("r-1")
+    assert (codes.arrival.reveal(), codes.departure.reveal()) == ("111222", "333444")
+    assert "111222" not in repr(codes) and "333444" not in repr(codes)
+    assert "arrivalCode" not in codes.windows and codes.windows["arrivalFrom"] == "2026-12-03T09:00:00Z"
+
+
+def test_a_backup_code_for_a_person_is_a_secret():
+    created = {"id": "code-1", "label": TEST_LABEL, "code": "12345678"}
+    api, _ = make([("POST", "/slots/1/backup-codes", 201, created)])
+    answer, pin = api.create_backup_code_for_person("box-1", 1)
+    assert pin.reveal() == "12345678" and "code" not in answer
+
+
+def test_only_open_test_reservations_are_cancelled():
+    listed = [
+        {"id": "a", "guestEmail": TEST_GUEST_EMAIL, "status": "CONFIRMED"},
+        {"id": "b", "guestEmail": TEST_GUEST_EMAIL, "status": "CHECKED_IN"},
+        {"id": "c", "guestEmail": TEST_GUEST_EMAIL, "status": "CHECKED_OUT"},
+        {"id": "d", "guestEmail": "guest@example.test", "status": "CONFIRMED"},
+    ]
+    api, session = make([
+        ("GET", "&to=2026-12-05T00:00:00Z", 200, listed),
+        ("POST", "/api/reservations/a/cancel", 200, {"id": "a", "status": "CANCELLED"}),
+    ])
+    start = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    stuck = api.cancel_test_reservations("cabin-1", start, datetime(2026, 12, 5, tzinfo=timezone.utc))
+    assert [item["id"] for item in stuck] == ["b"]
+    assert "from=2026-12-01T00:00:00Z" in session.calls[1][1] and session.answers == []
+
+
+def test_a_test_reservation_is_one_guest_on_a_reserved_domain():
+    api, session = make([("POST", "/api/reservations/manual", 201, {"id": "r-1", "status": "CONFIRMED"})])
+    api.create_test_reservation("cabin-1", datetime(2026, 12, 3, 9, tzinfo=timezone.utc),
+                                datetime(2026, 12, 4, 9, tzinfo=timezone.utc))
+    assert session.calls[1][2] == {"cabinId": "cabin-1", "guestName": "HIL Test Guest", "guestEmail": TEST_GUEST_EMAIL,
+                                   "guestCount": 1, "checkIn": "2026-12-03T09:00:00Z",
+                                   "checkOut": "2026-12-04T09:00:00Z"}
+
+
+def test_test_cards_are_registered_and_only_they_are_revoked():
+    cards = [{"id": "a", "label": CARD_LABEL, "status": "ACTIVE"}, {"id": "b", "label": CARD_LABEL, "status": "REVOKED"},
+             {"id": "c", "label": "cleaning team", "status": "ACTIVE"}]
+    api, session = make([
+        ("POST", "/api/staff-cards", 201, {"id": "a", "label": CARD_LABEL, "status": "ACTIVE"}),
+        ("GET", "/api/staff-cards", 200, cards),
+        ("DELETE", "/api/staff-cards/a", 204, None),
+    ])
+    card = api.register_test_card(Secret("DEADBEEF"), ["cabin-1"])
+    assert session.calls[1][2] == {"label": CARD_LABEL, "uid": "DEADBEEF", "cabinIds": ["cabin-1"]}
+    assert "DEADBEEF" not in repr(card)
+    assert api.revoke_test_cards() == 1 and session.answers == []

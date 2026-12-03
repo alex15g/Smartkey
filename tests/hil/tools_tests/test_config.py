@@ -71,3 +71,16 @@ def test_the_guard_can_be_switched_off_on_purpose():
 def test_optional_values():
     config = load_config(env(HIL_SLOT="2", HIL_EXPECT_CLOCK="backend", HIL_BROKER_USER="hil", HIL_PBKDF2_MAX_US="50000"))
     assert (config.slot, config.expect_clock, config.broker_user, config.pbkdf2_max_us) == (2, "backend", "hil", 50000)
+
+
+def test_the_staff_card_uid_is_normalized_and_hidden():
+    config = load_config(env(HIL_STAFF_CARD_UID="de:ad-be ef"))
+    assert config.staff_card_uid.reveal() == "DEADBEEF"
+    assert "DEADBEEF" not in repr(config) and "de:ad" not in str(config)
+    assert load_config(env()).staff_card_uid is None
+
+
+def test_a_bad_staff_card_uid_is_refused_without_repeating_it():
+    with pytest.raises(ConfigError) as failure:
+        load_config(env(HIL_STAFF_CARD_UID="XYZ123"))
+    assert "XYZ123" not in str(failure.value) and "8 to 20 hexadecimal" in str(failure.value)

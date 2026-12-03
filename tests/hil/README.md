@@ -2,7 +2,7 @@
 
 teste pytest care ruleaza pe cutia reala: placa ESP32 legata prin USB la PC, backend si broker pornite din stiva de test. contractul verificat este `smartkey-backend/docs/mqtt-protocol.md`, iar comportamentul firmware-ului este cel din `smartkey-backend/docs/firmware/FIRMWARE.md`.
 
-partea 1 (acest director) contine tot ce merge fara o persoana langa cutie (marker `hil_auto`). markerul `hil_manual` este rezervat pentru partea 2.
+partea 1 contine tot ce merge fara o persoana langa cutie (marker `hil_auto`). partea 2 contine testele semi-automate (marker `hil_manual`): o persoana face actiunile fizice la cutie, testul ii spune pe consola ce sa faca, asteapta cu timeout linia reala din logul placii si verifica backend-ul si mesajele MQTT. ce nu poate verifica niciun test (portalul, emailurile reale, migrarea pe baza de dezvoltare) este in `MANUAL_ROUND.md`.
 
 ## structura
 
@@ -17,6 +17,10 @@ partea 1 (acest director) contine tot ce merge fara o persoana langa cutie (mark
 | apelurile API ale proprietarului | `hil_tools/backend_api.py` |
 | portul serial: log, consola, reset prin DTR/RTS | `hil_tools/board.py` |
 | pasi comuni (asteptare boot, ONLINE, verificare fara puls) | `hil_tools/box_flow.py` |
+| consola persoanei: instructiuni, coduri, intrebari da/nu cu timeout | `hil_tools/operator.py` |
+| un cod sau un uid care nu apare in repr, asertii sau traceback | `hil_tools/secret.py` |
+| pasii cu persoana (actiune -> eveniment, un singur clic, marcaje in backend) | `hil_tools/person_flow.py` |
+| runda manuala completa, pentru ce nu verifica un test | `MANUAL_ROUND.md` |
 | testele uneltelor, fara placa | `tools_tests/` |
 | testele pe placa | `board_tests/` |
 | loguri si mesaje exemplu pentru testele uneltelor | `samples/` |
@@ -45,7 +49,9 @@ testele nu folosesc niciodata containerele de dezvoltare (`smartkey-postgres`, `
 | `smartkey-hil-mosquitto` | broker anonim, aceeasi configuratie ca in dezvoltare | `127.0.0.1:1884` |
 | `smartkey-hil-backend` | backend construit din `smartkey-backend`, profiluri `development,demo` | `127.0.0.1:8090` |
 
-profilul `demo` creeaza proprietarul `demo@smartkey.local`, proprietatea si o cabana. la primul test, fixture-ul `test_box` inregistreaza cutia `HIL_DEVICE_ID` si ii leaga slotul `HIL_SLOT` de o cabana libera (de obicei cabana demo). rularile urmatoare le refolosesc. codurile de rezerva create de teste au eticheta `hil-auto` si sunt revocate la final (si la inceputul rularii urmatoare, daca o rulare a fost intrerupta).
+profilul `demo` creeaza proprietarul `demo@smartkey.local`, proprietatea si o cabana. la primul test, fixture-ul `test_box` inregistreaza cutia `HIL_DEVICE_ID` si ii leaga slotul `HIL_SLOT` de o cabana libera (de obicei cabana demo). rularile urmatoare le refolosesc. codurile de rezerva create de teste au eticheta `hil-auto` si sunt revocate la final (si la inceputul rularii urmatoare, daca o rulare a fost intrerupta). testele din partea 2 mai creeaza rezervari confirmate pe aceeasi cabana (oaspete `HIL Test Guest`, email pe domeniul rezervat `example.test`), anulate dupa test, si un card de staff cu eticheta `hil-manual`, revocat dupa test.
+
+stiva de test porneste backend-ul cu `SMARTKEY_DOOR_OPEN_LIMIT` = `60s` (productia si dezvoltarea pastreaza 5 minute), ca testul pentru usa lasata deschisa sa dureze aproximativ 3 minute. dupa o actualizare a acestui director, `hil-stack.ps1 up` recreeaza containerul backend cu limita noua.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tests\hil\stack\hil-stack.ps1 up
@@ -89,6 +95,7 @@ doar numele; valorile nu se scriu in fisiere din repository.
 | `HIL_PBKDF2_MAX_US` | nu | 45000 | limita calibrarii PBKDF2 la pornire, in us per 1000 de iteratii (masurat: aprox. 33000) |
 | `HIL_EXPECT_CLOCK` | nu | | `sntp` sau `backend`, daca testul trebuie sa verifice sursa de timp |
 | `HIL_ALLOW_DEV_STACK` | nu | | `1` scoate protectia pentru stiva de dezvoltare |
+| `HIL_STAFF_CARD_UID` | nu | | uid-ul cardului de staff folosit in partea 2 (8-20 caractere hex); fara el testele cu cardul de staff sunt sarite. nu se afiseaza si nu se scrie nicaieri, ajunge doar la API-ul stivei de test |
 
 `HIL_SERIAL_PORT` si `HIL_DEVICE_ID` se seteaza de mana, de exemplu `$env:HIL_SERIAL_PORT = "COM5"`.
 
@@ -104,6 +111,10 @@ din `tests\hil`:
 | un modul | `.\.venv\Scripts\python.exe -m pytest -m hil_auto board_tests/test_degraded.py` |
 | tot (unelte si placa) | `.\.venv\Scripts\python.exe -m pytest -m "hil_auto or not hil_auto"` |
 | lista testelor, fara rulare | `.\.venv\Scripts\python.exe -m pytest --collect-only -q -m hil_auto` |
+| partea 2, cu persoana, fara testul lung | `.\.venv\Scripts\python.exe -m pytest -s -m "hil_manual and not hil_slow and not hil_power"` |
+| partea 2, doar blocarea de 5 minute | `.\.venv\Scripts\python.exe -m pytest -s -m hil_slow` |
+| partea 2, alimentare si baterie | `.\.venv\Scripts\python.exe -m pytest -s -m hil_power` |
+| ora de la backend, separat (alta retea) | `.\.venv\Scripts\python.exe -m pytest -s -m hil_manual board_tests/test_manual_time_source.py` |
 
 `pytest.ini` exclude implicit testele pe placa; optiunea `-m` din linia de comanda inlocuieste acest filtru. Windows PowerShell 5.1 nu transmite un argument gol, de aceea „tot” se scrie `-m "hil_auto or not hil_auto"`, nu `-m ""`.
 
@@ -146,20 +157,69 @@ inainte si dupa fiecare test (fixture `online_box`) proxy-ul este refacut, backe
 
 comenzile negative sunt publicate direct pe topicul `commands` al broker-ului de test, cum le-ar trimite backend-ul. backend-ul de test logheaza ack-urile lor ca ack-uri pentru comenzi necunoscute si nu schimba nimic.
 
-## ce nu este automat (partea 2)
+## partea 2: teste cu o persoana la cutie (`hil_manual`)
 
-| scenariu | de ce |
+firmware-ul nu are si nu va avea o comanda care injecteaza taste sau coduri; codurile le tasteaza persoana. testul:
+
+- scrie instructiunile si codurile direct in terminal (`CONOUT$` pe Windows), nu in stdout, deci un cod nu ajunge intr-o iesire redirectionata, in `logs/` sau intr-un raport. de aceea testele cer `pytest -s` si un terminal interactiv; fara `-s` se opresc la primul test cu un mesaj clar
+- asteapta, cu timeout, linia reala din logul placii (`event DOOR_OPENED`, `code submitted, 6 digits`, `screen DENIED (0/6)`, `lock pulse on, 1000 ms` / `lock pulse off`); o persoana are 120 s pentru o actiune, usa trebuie deschisa in 15 s dupa clic
+- verifica apoi backend-ul (evenimente noi fata de un marcaj, `occurredAt` la cel mult 10 s de momentul liniei din log, starea slotului, statusul rezervarii) si mesajele MQTT
+- pune intrebari da/nu (`d`/`n`, apoi Enter) doar pentru ce se vede sau se aude: ecranul, buzzer-ul, incuietoarea
+- la inceputul si la sfarsitul fiecarui test (fixture `manual_box`) aduce compartimentul in starea de pornire: proxy refacut, cutia ONLINE, usa inchisa, cheia in cutie; daca nu este asa, ghideaza persoana (inchide usa, sau deschide cutia ca sa puna cheia la loc)
+
+### montaj pentru partea 2
+
+- tot ce cere partea 1, plus: tastatura, cititorul RFID, ecranul, buzzer-ul, senzorii de usa si cheie montati; alimentarea de 12 V a incuietorii pornita (testele vizuale verifica miscarea)
+- o persoana langa cutie si langa PC (citeste consola, apasa Enter, raspunde d/n)
+- pentru testele cu card: un card de staff cu uid-ul in `HIL_STAFF_CARD_UID` si un al doilea card sau tag, neinregistrat
+- usa compartimentului: daca incuietoarea prinde usa la fiecare inchidere, testul de jurnal plin se face tinand usa deschisa si actionand senzorul usii cu mana
+- ora de la backend: placa provizionata inainte de pytest pe o retea fara internet (vezi ghidul afisat de test); modulul se ruleaza separat
+
+### durata
+
+| ce | aprox. |
 |:--|:--|
-| cod de oaspete tastat online, cod de rezerva tastat offline (PBKDF2 pe cutie, `OFFLINE_CODE_USED`) | firmware-ul nu are o cale de intrare pentru taste in afara tastaturii; PIN-ul nu este pastrat de teste |
-| blocarea dupa 5 refuzuri si numaratoarea `ASTEAPTA mm:ss` | un refuz conteaza doar in starea `VALIDATING`, la care se ajunge numai cu un cod tastat; un `DENY` trimis in `LOCKED` este ignorat |
-| usa si cheia (`DOOR_OPENED`, `KEY_REMOVED`, `KEY_RETURNED`, `DOOR_CLOSED`, check-in/check-out) | senzorii sunt mecanici |
-| card RFID de personal | cardul trebuie apropiat fizic; uid-ul nu poate fi trimis de test fara sa fie secret in test |
-| ecranul OLED si buzzer-ul | nu exista o iesire citibila de PC |
-| incuietoarea care se misca | releul se vede doar in log; miscarea se verifica de o persoana |
-| sursa de timp `backend` cand SNTP lipseste | cere o retea fara internet (sau blocarea `pool.ntp.org` pe router); testul o verifica doar cu `HIL_EXPECT_CLOCK=backend` |
-| `POWER_LOST` / `POWER_RESTORED`, `BATTERY_LOW` | cer scoaterea adaptorului si divizorul montat (`POWER_MAINS_ENABLED`) |
+| `hil_manual` fara `hil_slow` si `hil_power` | 35-50 minute |
+| `hil_slow` (blocarea de 5 minute, cu pauza de pana la 5 minute daca au existat refuzuri recente) | 8-13 minute |
+| `test_manual_time_source.py` (fara reprovizionare) | 5 minute |
+| `hil_power`, dupa montarea circuitului | 5 minute |
+
+### ce face fiecare test cu persoana
+
+| fisier | test | ce face persoana | ce verifica testul |
+|:--|:--|:--|:--|
+| `test_manual_lockout.py` (`hil_slow`) | `test_five_wrong_codes_lock_the_box_for_five_minutes` | tasteaza 5 coduri gresite afisate, apasa taste in timpul blocarii, apoi o cifra si `*` | inainte: un unlock de proprietar sterge refuzurile numarate de cutie, iar testul asteapta sa iasa din fereastra de 5 minute refuzurile vechi; 4 x `DENY` si ecran `DENIED`, la al cincilea `VALIDATING -> LOCKOUT` si ecran `LOCKED_OUT`, `ACCESS_LOCKED_OUT` o singura data in backend, tastele ignorate, deblocare dupa 300 +/- 10 s, tastatura merge din nou, niciun clic |
+| `test_manual_access.py` | `test_arrival_pin_opens_online_and_a_wrong_code_is_refused` | tasteaza PIN-ul de sosire, nu deschide usa; apoi un cod gresit | `UNLOCK`, un singur clic, ecran `OPEN`, `SCAN_ACCEPTED`, rezervarea ramane `CONFIRMED`; codul gresit: `DENY`, ecran `DENIED`, niciun clic, `SCAN_REJECTED` cu `DENIED` |
+| | `test_backup_code_opens_offline_and_is_reported_after_the_reconnect` | tasteaza codul de rezerva de 8 cifre cu legatura taiata | lista ajunge pe cutie prin `SYNC_CODES`, proxy taiat, `offline code accepted`, un singur clic; dupa revenire `OFFLINE_CODE_USED` (`late`) pe MQTT si o singura data in backend, cu momentul acceptarii, `BACKUP_CODE_USED`, codul marcat folosit |
+| `test_manual_door_key.py` | `test_door_and_key_events_reach_the_backend_with_their_moments` | dupa unlock: deschide usa, scoate cheia, o pune la loc, inchide usa | `DOOR_OPENED`, `KEY_REMOVED`, `KEY_RETURNED`, `DOOR_CLOSED` cate o data, cu momentele liniilor din log si in aceasta ordine; fara `UNAUTHORIZED_DOOR_OPEN` sau `KEY_STATE_CONFLICT`; slot `CLOSED` / `IN_BOX` |
+| | `test_door_left_open_alerts_once_per_episode` | deschide usa si o lasa deschisa aproximativ 3 minute | `DOOR_LEFT_OPEN` cu momentul deschiderii + 60 s, tot una dupa inca doua rulari ale verificarii, o singura notificare `DEVICE_DOOR_LEFT_OPEN` |
+| `test_manual_checkin.py` | `test_a_staff_card_opening_never_checks_in` | cu cardul de staff: deschide, scoate cheia, inchide; apoi pune cheia la loc | `STAFF_CARD_USED`, cheia `WITH_GUEST`, rezervarea ramane `CONFIRMED` (cazul A) |
+| | `test_b_arrival_pin_door_key_door_checks_in_and_the_pin_is_then_refused` | PIN de sosire, usa, cheia, usa; acelasi PIN din nou; PIN de plecare si cheia la loc | `CHECKED_IN`, PIN-ul de sosire refuzat apoi, check-out `CHECKED_OUT` cu PIN-ul de plecare (cazul B) |
+| | `test_c_arrival_pin_with_the_key_already_out_opens_and_alerts` | scoate cheia dupa un unlock de proprietar; tasteaza PIN-ul de sosire; pune cheia la loc | cutia deschide, `ARRIVAL_KEY_MISSING`, rezervarea ramane `CONFIRMED` (cazul C) |
+| `test_manual_card.py` | `test_registered_staff_card_opens` | apropie cardul de staff, nu deschide usa | `UNLOCK`, un singur clic, `STAFF_CARD_USED`, `lastUsedAt` setat, uid-ul nu apare in logul serial |
+| | `test_unknown_card_is_refused` | apropie un card neinregistrat | `DENY`, ecran `CARD_DENIED`, niciun clic, `STAFF_CARD_REJECTED` |
+| `test_manual_visual.py` | `test_idle_screen_shows_locked_and_online` | raspunde d/n | ecranul `SMARTKEY` / `INTRODU CODUL`, `ONLINE WIFI+ MQTT+` |
+| | `test_unlock_shows_open_beeps_once_and_moves_the_lock` | priveste si asculta, raspunde d/n | un singur clic in log; ecran `OK` / `DESCHIDE USA`, un bip scurt, incuietoarea se misca o data si revine |
+| | `test_refused_code_shows_refused_and_a_long_beep` | tasteaza un cod gresit, raspunde d/n | `REFUZAT` / `COD NEACCEPTAT`, bip lung, incuietoarea nemiscata |
+| | `test_degraded_screen_after_the_link_is_cut` | raspunde d/n | cu proxy taiat `DEGRADED WIFI+ MQTT-`, apoi din nou `ONLINE` |
+| `test_manual_time_source.py` | `test_box_uses_backend_time_without_sntp` | pregateste reteaua fara internet dupa ghid; deschide si inchide usa | dupa reset: `clock source backend`, mod `ONLINE`, nicio ora refuzata, `MODE_CHANGED` si heartbeat cu ora corecta, usa cu momentele corecte in backend. raspunsul `n` la intrebarea de inceput sare testul |
+| `test_manual_journal.py` | `test_full_journal_reports_the_lost_events` | dupa unlock deschide usa, apoi cu legatura taiata o misca de 35 de ori, la comanda | 36 de evenimente in jurnalul de 32, 4 pierdute (`journal full`), dupa revenire suma `droppedEvents` de pe MQTT = evenimentele pierdute, linia `... events were lost ...` cu acelasi numar, evenimentele de usa ramase ajung toate. backend-ul nu salveaza `droppedEvents`, de aceea se verifica mesajul MQTT. deschiderile offline pot da mai tarziu alerte de usa fara cod in backend; sunt asteptate |
+| `test_manual_power.py` (`hil_power`) | `test_unplugged_adapter_gives_power_lost_then_power_restored` | scoate si pune la loc cablul adaptorului de 12 V (placa ramane pe USB) | `POWER_LOST`, ecran `FARA CURENT`, `POWER_RESTORED`, cate unul singur |
+| | `test_low_battery_gives_one_battery_low` | coboara sursa reglabila pusa in locul bateriei la 10,8 V | `BATTERY_LOW` o singura data, ecran `BATERIE SLABA` |
+
+testele `hil_power` sunt sarite cu motivul afisat cat timp `POWER_MAINS_ENABLED` / `POWER_BATTERY_ENABLED` sunt `false` in `firmware/src/app_config.h` (citite direct din fisier). se activeaza dupa montarea divizorului 220k/10k pe gpio34 (si a bateriei), schimbarea flagurilor si incarcarea firmware-ului.
+
+### ce ramane complet manual
+
+| ce | de ce |
+|:--|:--|
+| notificarile si datele vazute in portal, dupa reincarcare | portalul ruleaza doar pe stiva de dezvoltare; testele folosesc API-ul, nu interfata |
+| emailuri cu SMTP real si fusul orar al proprietatii | stiva de test nu are SMTP; un email real se verifica in cutia postala |
+| sarcina de curatenie, editarea (R15), prelungirea, reemiterea PIN-ului de plecare (D4A) | se verifica din portal, impreuna cu emailurile |
+| migrarea V46 pe baza de dezvoltare | testele nu ating niciodata baza de dezvoltare |
 | Wi-Fi pierdut (nu doar broker-ul) | cere oprirea retelei sau a routerului |
-| jurnal plin (32 de evenimente) si `droppedEvents` | cere multe evenimente de usa sau cheie in modul offline |
+
+pasii acestora sunt in `MANUAL_ROUND.md`.
 
 ## securitate
 
@@ -169,3 +229,6 @@ comenzile negative sunt publicate direct pe topicul `commands` al broker-ului de
 - erorile API arata doar `detail` din raspunsul de problema, nu corpul raspunsului
 - logul serial salvat ascunde SSID-ul, host-ul, portul si utilizatorul broker-ului; firmware-ul nu scrie coduri, uid-uri sau parole
 - testele trimit prin consola seriala doar `reboot`, niciodata o parola sau o configuratie
+- un cod pe care il tasteaza persoana (PIN de sosire sau de plecare, cod de rezerva, cod gresit) este tinut intr-un `Secret` si apare doar in terminal, in momentul in care e nevoie de el; nu intra in stdout, in `logs/`, in mesajele de eroare sau in traceback (`repr` arata `Secret(<hidden>)`)
+- uid-ul cardului de staff vine doar din `HIL_STAFF_CARD_UID`, merge doar in corpul cererii catre API-ul stivei de test, iar testul verifica ca nu apare in logul serial
+- nu rula partea 2 cu iesirea redirectionata intr-un fisier si nu face capturi de ecran ale consolei cu coduri

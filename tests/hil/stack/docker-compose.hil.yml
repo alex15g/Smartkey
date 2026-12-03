@@ -54,6 +54,8 @@ services:
       SMARTKEY_MQTT_ENABLED: "true"
       SMARTKEY_MQTT_URL: tcp://broker:1883
       SMARTKEY_MQTT_CLIENT_ID: smartkey-hil-backend
+      #test stack only, production keeps 5m: the door test waits for this limit (DOOR_LEFT_OPEN_S in hil_tools/waiting.py)
+      SMARTKEY_DOOR_OPEN_LIMIT: 60s
     ports:
       - "127.0.0.1:${HIL_STACK_BACKEND_PORT:-8090}:8080"
     healthcheck:

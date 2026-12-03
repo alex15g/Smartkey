@@ -4,7 +4,12 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
+from .secret import Secret
+
 DEVICE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+#same rule as the backend (CardUidHasher): 4 to 10 bytes in hex, separators ignored
+CARD_UID_SEPARATORS = re.compile(r"[\s:\-]")
+CARD_UID_PATTERN = re.compile(r"^(?:[0-9A-F]{2}){4,10}$")
 
 #ports of the development stack (docker-compose.yml of the backend, mvn spring-boot:run)
 DEV_BACKEND_PORT = 8080
@@ -40,6 +45,7 @@ class HilConfig:
     proxy_port: int
     pbkdf2_max_us: int
     expect_clock: str | None
+    staff_card_uid: Secret | None = None
 
     def __repr__(self):
         #never print the passwords, pytest shows fixtures in some error reports
@@ -85,6 +91,17 @@ def _check_not_dev_stack(backend_url, broker_port, env):
                           "use the broker of the test stack")
 
 
+def _card_uid(env):
+    """the uid of a staff card for the card tests; the error never repeats the value"""
+    raw = env.get("HIL_STAFF_CARD_UID", "")
+    if not raw.strip():
+        return None
+    uid = CARD_UID_SEPARATORS.sub("", raw).upper()
+    if not CARD_UID_PATTERN.match(uid):
+        raise ConfigError("HIL_STAFF_CARD_UID must have 8 to 20 hexadecimal characters")
+    return Secret(uid)
+
+
 def load_config(env):
     missing = missing_variables(env)
     if missing:
@@ -125,4 +142,5 @@ def load_config(env):
         proxy_port=proxy_port,
         pbkdf2_max_us=_int(env, "HIL_PBKDF2_MAX_US", 45000, 1000, 1000000),
         expect_clock=expect_clock,
+        staff_card_uid=_card_uid(env),
     )

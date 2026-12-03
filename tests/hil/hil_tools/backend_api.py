@@ -1,9 +1,29 @@
 """the few calls of the owner api that the hardware tests need
 
-the token and the password stay in memory; a backup code pin is dropped from the answer before it is returned
+the token and the password stay in memory; a pin or a card uid is never returned as plain text, a test that
+needs one for a person gets it wrapped in a Secret
 """
 
+from dataclasses import dataclass
+
+from .messages import format_iso
+from .secret import Secret
+
 TEST_LABEL = "hil-auto"
+#staff cards registered by the tests with a person at the box
+CARD_LABEL = "hil-manual"
+#reservations of the tests; example.test is a reserved domain, no email can ever be delivered there
+TEST_GUEST_NAME = "HIL Test Guest"
+TEST_GUEST_EMAIL = "hil-guest@example.test"
+OPEN_RESERVATION = ("PENDING", "CONFIRMED")
+
+
+@dataclass(frozen=True)
+class AccessCodes:
+    """the pins of one reservation, for the person at the keypad; the windows are harmless"""
+    windows: dict
+    arrival: Secret | None
+    departure: Secret
 
 
 class ApiError(AssertionError):
@@ -119,6 +139,76 @@ class BackendApi:
                 if code.get("label") == TEST_LABEL and code.get("status") == "ACTIVE"]
         for code in live:
             self.revoke_backup_code(box_id, code["id"])
+        return len(live)
+
+    def create_backup_code_for_person(self, box_id, slot, valid_days=1):
+        """a backup code that a person types; the pin comes back only as a Secret"""
+        answer = self.request("POST", f"/api/key-boxes/{box_id}/slots/{slot}/backup-codes",
+                              {"label": TEST_LABEL, "validDays": valid_days})
+        pin = answer.pop("code", None)
+        if not pin:
+            raise ApiError(201, "POST", "backup-codes", "no pin in the answer")
+        return answer, Secret(pin)
+
+    def slot(self, box_id, slot_number):
+        slot = next((item for item in self.box(box_id)["slots"] if item["slotNumber"] == slot_number), None)
+        if slot is None:
+            raise ApiError(404, "GET", "/api/key-boxes", f"slot {slot_number} is not on the test box")
+        return slot
+
+    def notifications(self, limit=100):
+        return self.request("GET", f"/api/owner/notifications?limit={limit}")["items"]
+
+    def reservation(self, reservation_id):
+        return self.request("GET", f"/api/reservations/{reservation_id}")
+
+    def reservations(self, cabin_id, start, end):
+        return self.request("GET", f"/api/reservations?cabinId={cabin_id}&from={format_iso(start)}"
+                                   f"&to={format_iso(end)}")
+
+    def create_test_reservation(self, cabin_id, check_in, check_out):
+        """a manual reservation, confirmed at once by the backend"""
+        body = {"cabinId": cabin_id, "guestName": TEST_GUEST_NAME, "guestEmail": TEST_GUEST_EMAIL,
+                "guestCount": 1, "checkIn": format_iso(check_in), "checkOut": format_iso(check_out)}
+        return self.request("POST", "/api/reservations/manual", body)
+
+    def cancel_reservation(self, reservation_id):
+        return self.request("POST", f"/api/reservations/{reservation_id}/cancel", {"reason": "hil test cleanup"})
+
+    def cancel_test_reservations(self, cabin_id, start, end):
+        """cancels the open test reservations in this range; returns the ones a cancel cannot end"""
+        stuck = []
+        for item in self.reservations(cabin_id, start, end):
+            if item["guestEmail"] != TEST_GUEST_EMAIL:
+                continue
+            if item["status"] in OPEN_RESERVATION:
+                self.cancel_reservation(item["id"])
+            elif item["status"] in ("CHECKED_IN", "OVERDUE"):
+                stuck.append(item)
+        return stuck
+
+    def issue_access_codes(self, reservation_id):
+        """new pins for the reservation, the previous ones stop working"""
+        answer = self.request("POST", f"/api/reservations/{reservation_id}/access-code")
+        arrival = answer.pop("arrivalCode", None)
+        departure = answer.pop("departureCode", None)
+        if not departure:
+            raise ApiError(201, "POST", "access-code", "no departure pin in the answer")
+        return AccessCodes(windows=answer, arrival=Secret(arrival) if arrival else None,
+                           departure=Secret(departure))
+
+    def staff_cards(self):
+        return self.request("GET", "/api/staff-cards")
+
+    def register_test_card(self, uid, cabin_ids):
+        """uid is a Secret; the backend keeps only an hmac and never repeats it in an answer"""
+        return self.request("POST", "/api/staff-cards",
+                            {"label": CARD_LABEL, "uid": uid.reveal(), "cabinIds": list(cabin_ids)})
+
+    def revoke_test_cards(self):
+        live = [card for card in self.staff_cards() if card["label"] == CARD_LABEL and card["status"] == "ACTIVE"]
+        for card in live:
+            self.request("DELETE", f"/api/staff-cards/{card['id']}")
         return len(live)
 
 
