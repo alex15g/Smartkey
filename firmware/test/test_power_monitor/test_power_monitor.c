@@ -15,6 +15,13 @@
 #define BATTERY_MS 30000
 #define ERRORS 5
 #define STEP_MS 1000
+#define SENSORS_OFF_MV 3000
+#define SAMPLES 16
+//rail with the adapter (xl4015 output before d1) and with the battery alone
+#define ADAPTER_MV 14000
+#define BATTERY_MV 12600
+
+static const power_calibration_t NEUTRAL = {.top_ohm = TOP, .bottom_ohm = BOTTOM, .gain = 1.0f, .offset_mv = 0};
 
 static power_monitor_t pm;
 static power_config_t cfg;
@@ -306,6 +313,249 @@ static void test_works_across_the_ms_wrap(void) {
     TEST_ASSERT_EQUAL_INT(1, lost);
 }
 
+//calibration
+
+static void test_neutral_calibration_is_the_divider_ratio(void) {
+    TEST_ASSERT_EQUAL_UINT32(power_rail_mv(522, TOP, BOTTOM, 1000), power_calibrated_mv(522, &NEUTRAL));
+    TEST_ASSERT_EQUAL_UINT32(12006, power_calibrated_mv(522, &NEUTRAL));
+    TEST_ASSERT_EQUAL_UINT32(0, power_calibrated_mv(0, &NEUTRAL));
+}
+
+static void test_calibration_gain_and_offset(void) {
+    power_calibration_t cal = NEUTRAL;
+    cal.gain = 1.01f;
+    TEST_ASSERT_EQUAL_UINT32(12126, power_calibrated_mv(522, &cal));
+    cal.gain = 1.0f;
+    cal.offset_mv = -150;
+    TEST_ASSERT_EQUAL_UINT32(11856, power_calibrated_mv(522, &cal));
+    cal.offset_mv = 200;
+    TEST_ASSERT_EQUAL_UINT32(12206, power_calibrated_mv(522, &cal));
+    //a negative offset never wraps below 0
+    cal.offset_mv = -500;
+    TEST_ASSERT_EQUAL_UINT32(0, power_calibrated_mv(10, &cal));
+    //no bottom resistor gives 0 before the offset
+    cal = NEUTRAL;
+    cal.bottom_ohm = 0;
+    TEST_ASSERT_EQUAL_UINT32(0, power_calibrated_mv(522, &cal));
+}
+
+static void test_calibration_examples_of_the_guide(void) {
+    //ratio 1, so the numbers are the rail volts of POWER_CALIBRATION.md
+    power_calibration_t cal = {.top_ohm = 0, .bottom_ohm = 1, .gain = 1.0f, .offset_mv = 0};
+    //one point: log 13.20 v, multimeter 13.45 v, gain 13.45 / 13.20
+    cal.gain = 1.0189f;
+    TEST_ASSERT_UINT32_WITHIN(1, 13450, power_calibrated_mv(13200, &cal));
+    //two points: log 9.85 v and 13.78 v, multimeter 10.00 v and 14.00 v
+    cal.gain = 1.0178f;
+    cal.offset_mv = -25;
+    TEST_ASSERT_UINT32_WITHIN(1, 10000, power_calibrated_mv(9850, &cal));
+    TEST_ASSERT_UINT32_WITHIN(1, 14000, power_calibrated_mv(13780, &cal));
+}
+
+//sample level sequences: adc samples -> filter -> calibration -> monitor
+
+static uint32_t noise_seed;
+
+//deterministic noise in [-amplitude, amplitude]
+static int32_t noise(int32_t amplitude) {
+    noise_seed = noise_seed * 1103515245u + 12345u;
+    return (int32_t)((noise_seed >> 16) % (uint32_t)(2 * amplitude + 1)) - amplitude;
+}
+
+//pin voltage of the 220k/10k divider for a rail voltage
+static uint32_t pin_for(uint32_t rail_mv) {
+    return (rail_mv * BOTTOM + (TOP + BOTTOM) / 2) / (TOP + BOTTOM);
+}
+
+//one reading from SAMPLES adc samples around the rail voltage, spikes are samples forced to 0 v
+static power_reading_t sampled(uint32_t rail_mv, int32_t noise_mv, size_t spikes) {
+    uint32_t samples[SAMPLES];
+    for (size_t i = 0; i < SAMPLES; i++) {
+        int32_t pin = (int32_t)pin_for(rail_mv) + noise(noise_mv);
+        samples[i] = pin < 0 ? 0 : (uint32_t)pin;
+    }
+    for (size_t i = 0; i < spikes && i < SAMPLES; i++) {
+        samples[(i * 5) % SAMPLES] = 0;
+    }
+    uint32_t pin_mv;
+    TEST_ASSERT_TRUE(power_filter_mv(samples, SAMPLES, &pin_mv));
+    return at(power_calibrated_mv(pin_mv, &NEUTRAL));
+}
+
+static void test_adc_noise_on_a_good_supply_never_fires(void) {
+    //25 mv of noise on the pin is more than half a volt on the rail
+    noise_seed = 1;
+    for (uint32_t t = 0; t <= 600000; t += STEP_MS) {
+        count(power_monitor_update(&pm, sampled(ADAPTER_MV, 25, t % 7 == 0 ? 3 : 0), NO_READING, t));
+    }
+    TEST_ASSERT_EQUAL_INT(0, lost + restored + failing);
+}
+
+static void test_short_glitch_never_fires(void) {
+    noise_seed = 2;
+    hold_mains(ADAPTER_MV, 0, 10000);
+    //six of the sixteen samples at 0 v inside one reading
+    count(power_monitor_update(&pm, sampled(ADAPTER_MV, 10, 6), NO_READING, 11000));
+    //two whole readings at 0 v: a loose plug for two seconds
+    count(power_monitor_update(&pm, sampled(0, 10, 0), NO_READING, 12000));
+    count(power_monitor_update(&pm, sampled(0, 10, 0), NO_READING, 13000));
+    for (uint32_t t = 14000; t <= 120000; t += STEP_MS) {
+        count(power_monitor_update(&pm, sampled(ADAPTER_MV, 10, 0), NO_READING, t));
+    }
+    TEST_ASSERT_EQUAL_INT(0, lost + restored);
+    TEST_ASSERT_FALSE(power_monitor_mains_lost(&pm));
+}
+
+static void test_slow_drop_fires_once_after_the_wait(void) {
+    //the xl4015 capacitors draining through the divider: 14 v to 0 v in 70 s
+    noise_seed = 3;
+    uint32_t crossed_ms = 0;
+    uint32_t lost_ms = 0;
+    for (uint32_t t = 0; t <= 200000; t += STEP_MS) {
+        uint32_t rail = t >= 70000 ? 0 : ADAPTER_MV - ADAPTER_MV / 70 * (t / 1000);
+        if (crossed_ms == 0 && rail < LOST_MV) {
+            crossed_ms = t;
+        }
+        power_changes_t c = power_monitor_update(&pm, sampled(rail, 25, 0), NO_READING, t);
+        if (c.lost) {
+            lost_ms = t;
+        }
+        count(c);
+    }
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    TEST_ASSERT_EQUAL_INT(0, restored);
+    //the noise may hold the change back a few readings near 9 v, never longer
+    TEST_ASSERT_TRUE(lost_ms >= crossed_ms + LOST_MS - 2 * STEP_MS);
+    TEST_ASSERT_TRUE(lost_ms <= crossed_ms + LOST_MS + 5 * STEP_MS);
+}
+
+static void test_sudden_drop_fires_after_exactly_the_wait(void) {
+    noise_seed = 4;
+    for (uint32_t t = 0; t < 10000; t += STEP_MS) {
+        count(power_monitor_update(&pm, sampled(ADAPTER_MV, 25, 0), NO_READING, t));
+    }
+    for (uint32_t t = 10000; t < 13000; t += STEP_MS) {
+        count(power_monitor_update(&pm, sampled(0, 25, 0), NO_READING, t));
+    }
+    TEST_ASSERT_EQUAL_INT(0, lost);
+    count(power_monitor_update(&pm, sampled(0, 25, 0), NO_READING, 13000));
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    //and back after the restore wait
+    for (uint32_t t = 14000; t < 19000; t += STEP_MS) {
+        count(power_monitor_update(&pm, sampled(ADAPTER_MV, 25, 0), NO_READING, t));
+    }
+    TEST_ASSERT_EQUAL_INT(0, restored);
+    count(power_monitor_update(&pm, sampled(ADAPTER_MV, 25, 0), NO_READING, 19000));
+    TEST_ASSERT_EQUAL_INT(1, restored);
+}
+
+//sensors not wired
+
+static int sensors_off;
+static int sensors_back;
+
+static void start_with_sensor_check(void) {
+    start(true);
+    cfg.sensors_off_mv = SENSORS_OFF_MV;
+    power_monitor_init(&pm, &cfg, 0);
+    sensors_off = sensors_back = 0;
+}
+
+static void hold_both(uint32_t mains_mv, uint32_t battery_mv, uint32_t from_ms, uint32_t to_ms) {
+    for (uint32_t t = from_ms; t <= to_ms; t += STEP_MS) {
+        power_changes_t c = power_monitor_update(&pm, at(mains_mv), at(battery_mv), t);
+        sensors_off += c.sensors_off;
+        sensors_back += c.sensors_back;
+        count(c);
+    }
+}
+
+static void test_both_lines_near_zero_give_no_events(void) {
+    start_with_sensor_check();
+    //board on usb, dividers not wired: the bottom resistors or the adc floor give about 0 v
+    hold_both(0, 0, 0, 600000);
+    hold_both(2300, 1800, 601000, 700000);
+    TEST_ASSERT_EQUAL_INT(1, sensors_off);
+    TEST_ASSERT_EQUAL_INT(0, sensors_back);
+    TEST_ASSERT_EQUAL_INT(0, lost + restored + battery_low + battery_ok + failing);
+    TEST_ASSERT_FALSE(power_monitor_mains_lost(&pm));
+    TEST_ASSERT_FALSE(power_monitor_battery_low(&pm));
+}
+
+static void test_sensors_read_again_after_wiring(void) {
+    start_with_sensor_check();
+    hold_both(0, 0, 0, 60000);
+    //circuit connected with the adapter: one log line, no POWER_RESTORED, the state was never lost
+    hold_both(ADAPTER_MV, 13400, 61000, 120000);
+    TEST_ASSERT_EQUAL_INT(1, sensors_off);
+    TEST_ASSERT_EQUAL_INT(1, sensors_back);
+    TEST_ASSERT_EQUAL_INT(0, lost + restored + battery_low + battery_ok);
+    //the checks work again: the adapter unplugged
+    hold_both(0, BATTERY_MV, 121000, 124000);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+}
+
+static void test_sensors_off_restarts_a_pending_loss(void) {
+    start_with_sensor_check();
+    hold_both(0, BATTERY_MV, 0, 2000);
+    hold_both(0, 0, 3000, 3000);
+    hold_both(0, BATTERY_MV, 4000, 6000);
+    TEST_ASSERT_EQUAL_INT(0, lost);
+    hold_both(0, BATTERY_MV, 7000, 7000);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    //a lost mains is kept while the sensors look off, nothing is restored
+    hold_both(0, 0, 8000, 60000);
+    TEST_ASSERT_TRUE(power_monitor_mains_lost(&pm));
+    TEST_ASSERT_EQUAL_INT(0, restored);
+    TEST_ASSERT_EQUAL_INT(2, sensors_off);
+}
+
+static void test_one_line_near_zero_is_a_real_reading(void) {
+    start_with_sensor_check();
+    //battery disconnected or blown fuse while the adapter works: battery low, never sensors off
+    hold_both(ADAPTER_MV, 0, 0, 31000);
+    TEST_ASSERT_EQUAL_INT(0, sensors_off);
+    TEST_ASSERT_EQUAL_INT(1, battery_low);
+    TEST_ASSERT_EQUAL_INT(0, lost);
+}
+
+static void test_sensor_check_needs_the_battery_line(void) {
+    //without the battery line a mains at 0 v cannot be told from a missing divider: it is a loss
+    start(false);
+    cfg.sensors_off_mv = SENSORS_OFF_MV;
+    power_monitor_init(&pm, &cfg, 0);
+    hold_mains(0, 0, 3000);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+}
+
+//boot
+
+static void test_boot_on_battery_reports_power_lost_after_the_wait(void) {
+    //the box starts without the adapter, the battery keeps the rail
+    start_with_sensor_check();
+    hold_both(0, BATTERY_MV, 0, 2000);
+    TEST_ASSERT_EQUAL_INT(0, lost);
+    hold_both(0, BATTERY_MV, 3000, 3000);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    TEST_ASSERT_TRUE(power_monitor_mains_lost(&pm));
+    hold_both(0, BATTERY_MV, 4000, 600000);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    TEST_ASSERT_EQUAL_INT(0, sensors_off + battery_low);
+}
+
+static void test_boot_with_the_adapter_reports_nothing(void) {
+    start_with_sensor_check();
+    hold_both(ADAPTER_MV, 13400, 0, 600000);
+    TEST_ASSERT_EQUAL_INT(0, lost + restored + battery_low + battery_ok + sensors_off + sensors_back);
+}
+
+static void test_boot_on_a_low_battery_reports_both(void) {
+    start_with_sensor_check();
+    hold_both(0, 10800, 0, 30000);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    TEST_ASSERT_EQUAL_INT(1, battery_low);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_conversion_with_the_divider_ratio);
@@ -327,5 +577,20 @@ int main(void) {
     RUN_TEST(test_disabled_battery_is_ignored);
     RUN_TEST(test_battery_errors_keep_its_state);
     RUN_TEST(test_works_across_the_ms_wrap);
+    RUN_TEST(test_neutral_calibration_is_the_divider_ratio);
+    RUN_TEST(test_calibration_gain_and_offset);
+    RUN_TEST(test_calibration_examples_of_the_guide);
+    RUN_TEST(test_adc_noise_on_a_good_supply_never_fires);
+    RUN_TEST(test_short_glitch_never_fires);
+    RUN_TEST(test_slow_drop_fires_once_after_the_wait);
+    RUN_TEST(test_sudden_drop_fires_after_exactly_the_wait);
+    RUN_TEST(test_both_lines_near_zero_give_no_events);
+    RUN_TEST(test_sensors_read_again_after_wiring);
+    RUN_TEST(test_sensors_off_restarts_a_pending_loss);
+    RUN_TEST(test_one_line_near_zero_is_a_real_reading);
+    RUN_TEST(test_sensor_check_needs_the_battery_line);
+    RUN_TEST(test_boot_on_battery_reports_power_lost_after_the_wait);
+    RUN_TEST(test_boot_with_the_adapter_reports_nothing);
+    RUN_TEST(test_boot_on_a_low_battery_reports_both);
     return UNITY_END();
 }

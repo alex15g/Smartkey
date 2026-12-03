@@ -21,7 +21,7 @@ esp_err_t power_adc_init(void);
 //only adc1 pins are accepted, adc2 is used by the wifi driver
 esp_err_t power_adc_add(gpio_num_t pin, power_adc_input_t *input);
 
-//calibrated voltage on the pin in mv for each sample, false at the first read error
-bool power_adc_sample(const power_adc_input_t *input, uint32_t *pin_mv, size_t count);
+//raw adc code and calibrated voltage on the pin in mv for each sample, false at the first read error
+bool power_adc_sample(const power_adc_input_t *input, uint32_t *raw, uint32_t *pin_mv, size_t count);
 
 #endif

@@ -71,6 +71,7 @@ reboot
 - **cardul este decis doar de backend.** cutia citeste uid-ul si il trimite ca pe un cod; nu il compara cu nimic, nu il scrie in log si il sterge din memorie. in mod DEGRADED cardul este refuzat si ecranul cere un cod. un card refuzat nu intra in blocarea locala, ca sa nu blocheze oaspetii.
 - **cititorul lipsa nu opreste cutia.** daca rc522 nu raspunde, apare o singura avertizare si un text pe ecran; tastatura, fsm-ul si incuietoarea merg mai departe, iar task-ul incearca din nou la 10 s.
 - **watchdog pe task-uri.** daca `input` sau `app` se blocheaza 5 secunde, placa reporneste in LOCKED.
+- **alimentarea.** fiecare citire este media jumatatii din mijloc a 16 esantioane, iar o schimbare de stare cere ca toate citirile sa ramana de partea cealalta a pragului 3 s (retea pierduta), 5 s (revenita) sau 30 s (baterie). o cutie pornita fara adaptor trimite `POWER_LOST` dupa aceleasi 3 s. retea si baterie amandoua sub 3 V inseamna divizoare nelegate: nu se trimite nimic, apare o singura linie in log. calibrarea si verificarea dupa montaj sunt in `POWER_CALIBRATION.md`.
 
 ## stadiu
 
@@ -85,7 +86,8 @@ reboot
 | 7a | mod degradat: SYNC_CODES salvat in NVS, verificare PBKDF2 locala a codurilor offline | scrisa, teste pe PC, neverificata pe placa |
 | 7a+ | viteza PBKDF2: bucla SHA-256 proprie, task la prioritate 1, 240 MHz, limita de timp, benchmark de dezvoltare | scrisa, teste pe PC, neverificata pe placa (28.7 s masurat inainte, aprox. 4-5 s estimat) |
 | 7b | OFFLINE_CODE_USED, jurnal offline in NVS | urmeaza |
-| 8 | alimentare (POWER_LOST, BATTERY_LOW) | urmeaza, asteapta piesele |
+| 8 | alimentare (POWER_LOST, POWER_RESTORED, BATTERY_LOW) | scrisa, teste pe PC, oprita (`POWER_MAINS_ENABLED`, `POWER_BATTERY_ENABLED` false) pana la montaj |
+| 9.9 | alimentare pregatita pentru baterie: calibrare (gain, offset, divizor) per canal in `app_config.h`, senzori deconectati fara evenimente, log de calibrare `POWER_DEBUG_LOG`, ghid `POWER_CALIBRATION.md` | scrisa, teste pe PC, neverificata pe placa |
 | 9.7 | ora de la backend (`TIME`), jurnal NVS de 32 de evenimente cu conversia celui vechi, `droppedEvents` | scrisa, teste pe PC, neverificata pe placa |
 
 in mod DEGRADED cutia verifica local codul tastat (6 sau 8 cifre) fata de lista primita prin SYNC_CODES. verificarea ruleaza in task-ul `offline` si poate dura cateva secunde; timpul apare in log. o verificare care nu incape in 55 s este refuzata (cutia ramane incuiata). benchmark-ul de dezvoltare se porneste cu `OFFLINE_BENCH_ITERATIONS` din `src/app_config.h` (0 = oprit). fara ora primita prin SNTP sau de la backend (`TIME`) de la ultima pornire orice cod offline este refuzat. dupa 5 coduri refuzate cutia intra in LOCKOUT 5 minute.

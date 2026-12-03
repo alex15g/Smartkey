@@ -12,6 +12,18 @@ uint32_t power_rail_mv(uint32_t pin_mv, uint32_t top_ohm, uint32_t bottom_ohm, u
     return mv > UINT32_MAX ? UINT32_MAX : (uint32_t)mv;
 }
 
+uint32_t power_calibrated_mv(uint32_t pin_mv, const power_calibration_t *cal) {
+    uint32_t divided = power_rail_mv(pin_mv, cal->top_ohm, cal->bottom_ohm, 1000);
+    float mv = (float)divided * cal->gain + (float)cal->offset_mv;
+    if (mv <= 0.0f) {
+        return 0;
+    }
+    if (mv >= (float)UINT32_MAX) {
+        return UINT32_MAX;
+    }
+    return (uint32_t)(mv + 0.5f);
+}
+
 static void sort(uint32_t *values, size_t count) {
     for (size_t i = 1; i < count; i++) {
         uint32_t value = values[i];
@@ -84,11 +96,32 @@ void power_monitor_init(power_monitor_t *pm, const power_config_t *cfg, uint32_t
     line_init(&pm->battery, &cfg->battery, now_ms);
     pm->battery_enabled = cfg->battery_enabled;
     pm->error_limit = cfg->error_limit;
+    pm->sensors_off_mv = cfg->sensors_off_mv;
+}
+
+//a board running from the rail always sees it on the battery line, so both near 0 v means no dividers
+//(or a board on usb only); with the battery line off a lost mains cannot be told apart
+static bool sensors_look_off(const power_monitor_t *pm, power_reading_t mains, power_reading_t battery) {
+    return pm->battery_enabled && pm->sensors_off_mv > 0 && mains.valid && battery.valid &&
+           mains.mv < pm->sensors_off_mv && battery.mv < pm->sensors_off_mv;
 }
 
 power_changes_t power_monitor_update(power_monitor_t *pm, power_reading_t mains, power_reading_t battery,
                                      uint32_t now_ms) {
     power_changes_t changes = {0};
+    bool off = sensors_look_off(pm, mains, battery);
+    if (off != pm->sensors_off) {
+        pm->sensors_off = off;
+        changes.sensors_off = off;
+        changes.sensors_back = !off;
+    }
+    if (off) {
+        pm->mains.pending = false;
+        pm->battery.pending = false;
+        pm->mains.errors = 0;
+        pm->battery.errors = 0;
+        return changes;
+    }
     if (!mains.valid) {
         changes.mains_failing = line_error(&pm->mains, pm->error_limit);
     } else {

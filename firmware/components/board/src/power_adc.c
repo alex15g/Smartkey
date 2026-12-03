@@ -57,7 +57,7 @@ esp_err_t power_adc_add(gpio_num_t pin, power_adc_input_t *input) {
     return err;
 }
 
-bool power_adc_sample(const power_adc_input_t *input, uint32_t *pin_mv, size_t count) {
+bool power_adc_sample(const power_adc_input_t *input, uint32_t *raw_codes, uint32_t *pin_mv, size_t count) {
     if (!input->ready) {
         return false;
     }
@@ -65,9 +65,10 @@ bool power_adc_sample(const power_adc_input_t *input, uint32_t *pin_mv, size_t c
         int raw;
         int mv;
         if (adc_oneshot_read(unit, input->channel, &raw) != ESP_OK ||
-            adc_cali_raw_to_voltage(cali, raw, &mv) != ESP_OK || mv < 0) {
+            adc_cali_raw_to_voltage(cali, raw, &mv) != ESP_OK || raw < 0 || mv < 0) {
             return false;
         }
+        raw_codes[i] = (uint32_t)raw;
         pin_mv[i] = (uint32_t)mv;
     }
     return true;
