@@ -86,7 +86,6 @@ AGENTS.md
 #production deployment secrets, backups and certificates
 /.env.prod
 !.env.prod.example
-/backups/
 /deploy/certs/
 
 #broker secrets and certificates
@@ -95,14 +94,9 @@ AGENTS.md
 /mosquitto/passwd*
 /mosquitto/dynamic-security.json
 
-# documentatie interna si de lucru
-/docs/firmware/
+#hardware docs, published after the final assembly
 /docs/hardware/
-/docs/development/SESSION_HANDOFF.md
-/docs/development/CURRENT_STATE.md
-/docs/development/IMPLEMENTATION_LOG.md
-/docs/development/NEXT_TASKS.md
-/docs/development/CODEX_HANDOFF_SMARTKEY.md
+
 #hil stack state (normally outside the repository)
 stack-state.json
 

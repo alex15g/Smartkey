@@ -405,7 +405,7 @@ The full index is [smartkey-backend/docs/README.md](smartkey-backend/docs/README
 - [Architecture notes](smartkey-backend/docs/development/ARCHITECTURE.md): modules, scheduled jobs, provisioning, production layout
 - [MQTT contract](smartkey-backend/docs/mqtt-protocol.md) (Romanian) and [REST API notes](smartkey-backend/docs/api.md)
 - [Security](smartkey-backend/docs/SECURITY.md)
-- [Firmware](firmware/README.md) (Romanian) and [real-board tests](tests/hil/README.md) (Romanian)
+- [Firmware](firmware/README.md) (Romanian), [detailed firmware notes](smartkey-backend/docs/firmware/FIRMWARE.md) and [real-board tests](tests/hil/README.md) (Romanian)
 
 ## License and author
 

@@ -26,11 +26,12 @@ Where two documents disagree, the source code and the tests win.
 | Document | What it is | For |
 |---|---|---|
 | [../../firmware/README.md](../../firmware/README.md) | firmware folder layout, build commands, serial configuration, design decisions (Romanian) | firmware developers |
+| [firmware/FIRMWARE.md](firmware/FIRMWARE.md) | detailed firmware notes: tasks, state machine, serial console, offline codes and PBKDF2 speed, clock sources, limits | firmware developers |
 | [../../firmware/POWER_CALIBRATION.md](../../firmware/POWER_CALIBRATION.md) | calibrating and checking the voltage measurement (Romanian) | whoever builds the box |
 | [../../tests/hil/README.md](../../tests/hil/README.md) | tests that run on the real board with pytest, the separate test stack (Romanian) | developers with a board |
 | [../../tests/hil/MANUAL_ROUND.md](../../tests/hil/MANUAL_ROUND.md) | the manual round for what no automated test can check (Romanian) | whoever tests the box |
 
-The hardware summary (components, power chain, what was checked on the board) is in the root README, section "Hardware".
+The hardware summary (components, power chain, what was checked on the board) is in the root README, section "Hardware". The detailed hardware documentation is added after the final assembly.
 
 ## Operations
 
@@ -51,4 +52,4 @@ The hardware summary (components, power chain, what was checked on the board) is
 
 ## Not in this repository
 
-Some files named in the code comments or in older notes are the author's working documents and are not published: the master plan, the functionality list with priorities, the detailed firmware and hardware notes (`docs/firmware/`, `docs/hardware/`) and the development journal under `development/` (current state, roadmap, task lists, session notes). The facts that matter from them are in the root README, in this folder and in the firmware README.
+Some files named in the code comments or in older notes are the author's working documents and are not published: the master plan, the functionality list with priorities, the detailed hardware notes (added after the final assembly) and the development journal under `development/` (current state, roadmap, task lists, session notes). The facts that matter from them are in the root README, in this folder and in the firmware README.
