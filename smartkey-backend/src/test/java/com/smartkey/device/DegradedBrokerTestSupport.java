@@ -162,8 +162,13 @@ abstract class DegradedBrokerTestSupport extends PostgresTestBase {
             this.client = new MqttClient(brokerUrl(), "line-" + UUID.randomUUID().toString().substring(0, 8),
                     new MemoryPersistence());
             client.connect(new MqttConnectOptions());
-            client.subscribe("smartkey/devices/" + deviceId + "/commands", 1, (topic, message) ->
-                    commands.add(new String(message.getPayload(), StandardCharsets.UTF_8)));
+            client.subscribe("smartkey/devices/" + deviceId + "/commands", 1, (topic, message) -> {
+                String payload = new String(message.getPayload(), StandardCharsets.UTF_8);
+                //the backend sends a time command after every heartbeat, it is not what these tests count
+                if (!"TIME".equals(objectMapper.readTree(payload).path("type").asText())) {
+                    commands.add(payload);
+                }
+            });
             client.subscribe("smartkey/devices/" + deviceId + "/events", 1, (topic, message) -> {
                 String payload = new String(message.getPayload(), StandardCharsets.UTF_8);
                 if (payload.contains(EventType.OFFLINE_CODE_USED.name())) {
