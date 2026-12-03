@@ -204,10 +204,16 @@ firmware-ul nu are si nu va avea o comanda care injecteaza taste sau coduri; cod
 | | `test_degraded_screen_after_the_link_is_cut` | raspunde d/n | cu proxy taiat `DEGRADED WIFI+ MQTT-`, apoi din nou `ONLINE` |
 | `test_manual_time_source.py` | `test_box_uses_backend_time_without_sntp` | pregateste reteaua fara internet dupa ghid; deschide si inchide usa | dupa reset: `clock source backend`, mod `ONLINE`, nicio ora refuzata, `MODE_CHANGED` si heartbeat cu ora corecta, usa cu momentele corecte in backend. raspunsul `n` la intrebarea de inceput sare testul |
 | `test_manual_journal.py` | `test_full_journal_reports_the_lost_events` | dupa unlock deschide usa, apoi cu legatura taiata o misca de 35 de ori, la comanda | 36 de evenimente in jurnalul de 32, 4 pierdute (`journal full`), dupa revenire suma `droppedEvents` de pe MQTT = evenimentele pierdute, linia `... events were lost ...` cu acelasi numar, evenimentele de usa ramase ajung toate. backend-ul nu salveaza `droppedEvents`, de aceea se verifica mesajul MQTT. deschiderile offline pot da mai tarziu alerte de usa fara cod in backend; sunt asteptate |
-| `test_manual_power.py` (`hil_power`) | `test_unplugged_adapter_gives_power_lost_then_power_restored` | scoate si pune la loc cablul adaptorului de 12 V (placa ramane pe USB) | `POWER_LOST`, ecran `FARA CURENT`, `POWER_RESTORED`, cate unul singur |
-| | `test_low_battery_gives_one_battery_low` | coboara sursa reglabila pusa in locul bateriei la 10,8 V | `BATTERY_LOW` o singura data, ecran `BATERIE SLABA` |
+| `test_manual_power.py` (`hil_power`) | `test_unplugged_adapter_gives_power_lost_then_power_restored` | confirma ca bateria este montata pe sina, apoi scoate si pune la loc cablul adaptorului de 19,5 V (placa ramane pe USB) | `POWER_LOST` (asteptat pana la 90 s), ecran `FARA CURENT`, `POWER_RESTORED`, cate unul singur. raspunsul `n` la intrebarea despre baterie sare testul |
+| | `test_low_battery_gives_one_battery_low` | coboara sursa reglabila pusa in locul bateriei la 10,8 V, adaptorul scos | `BATTERY_LOW` o singura data, ecran `FARA CURENT BAT SLABA` (adaptorul scos inseamna si curent pierdut) |
 
-testele `hil_power` sunt sarite cu motivul afisat cat timp `POWER_MAINS_ENABLED` / `POWER_BATTERY_ENABLED` sunt `false` in `firmware/src/app_config.h` (citite direct din fisier). se activeaza dupa montarea divizorului 220k/10k pe gpio34 (si a bateriei), schimbarea flagurilor si incarcarea firmware-ului.
+testele `hil_power` sunt sarite cu motivul afisat cat timp `POWER_MAINS_ENABLED` sau `POWER_BATTERY_ENABLED` sunt `false` in `firmware/src/app_config.h` (citite direct din fisier). se activeaza dupa montarea divizorului 220k/10k pe gpio34, a bateriei pe sina si a divizorului ei, schimbarea ambelor flaguri si incarcarea firmware-ului.
+
+alimentarea cutiei: adaptorul este de 19,5 V, urmat de un convertor XL4015 care da aproximativ 14 V pe sina. alimentarea de 12 V a incuietorii este separata si ramane de 12 V.
+
+atentie la testul de retea: bateria trebuie sa fie montata pe sina si `POWER_BATTERY_ENABLED` sa fie `true`. fara baterie ambele canale citesc 0 V, firmware-ul le trateaza ca senzori deconectati si nu emite `POWER_LOST`.
+
+dupa scoaterea adaptorului, condensatoarele XL4015 se descarca doar prin divizor (aproximativ 230 kohm), iar tensiunea scade in zeci de secunde; de aceea testul asteapta pana la 90 s. daca durata deranjeaza, solutia hardware este un rezistor de descarcare de aproximativ 4,7 kohm la iesirea XL4015, inainte de D1.
 
 ### ce ramane complet manual
 

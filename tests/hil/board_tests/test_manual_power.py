@@ -16,16 +16,21 @@ BATTERY_ENABLED = MAINS_ENABLED and firmware_flag("POWER_BATTERY_ENABLED") is Tr
 
 pytestmark = [pytest.mark.hil_power, pytest.mark.hil_manual]
 
-needs_mains = pytest.mark.skipif(not MAINS_ENABLED, reason=(
-    "POWER_MAINS_ENABLED is false in firmware/src/app_config.h: mount the 220k/10k divider on gpio34, "
-    "set the flag and upload the firmware first"))
+#both tests need the battery channel: without a battery on the rail both channels read 0 V and the firmware
+#treats them as disconnected sensors
 needs_battery = pytest.mark.skipif(not BATTERY_ENABLED, reason=(
-    "POWER_BATTERY_ENABLED (with POWER_MAINS_ENABLED) is false in firmware/src/app_config.h: mount the battery "
-    "and its divider, set both flags and upload the firmware first"))
+    "POWER_MAINS_ENABLED and POWER_BATTERY_ENABLED must be true in firmware/src/app_config.h: mount the 220k/10k "
+    "divider on gpio34, the battery on the rail and its divider, set both flags and upload the firmware first"))
 
 #POWER_MAINS_LOST_MS 3000 and POWER_MAINS_RESTORED_MS 5000, sampled every second, plus the trip to the backend
-MAINS_LOST_S = 3 + 2 + 15
+#after the adapter is unplugged the xl4015 output capacitors discharge only through the divider (about 230 kohm),
+#so the voltage on the divider falls in tens of seconds, not in the 3 s of the firmware wait
+MAINS_LOST_S = 90
 MAINS_RESTORED_S = 5 + 2 + 15
+MAINS_LOST_SLOW_HINT = (
+    "the mains voltage can stay above the threshold for tens of seconds after the unplug, because the xl4015 "
+    "capacitors discharge only through the divider (about 230 kohm); if this keeps happening, the hardware fix "
+    "is a discharge resistor of about 4.7 kohm on the xl4015 output, before D1")
 #POWER_BATTERY_LOW_MS 30000
 BATTERY_LOW_S = 30 + 2 + 15
 #no second event may follow while the supply stays as it is
@@ -37,16 +42,22 @@ def _single(api, box_id, known, kind):
     assert len(events) == 1, f"expected one {kind}, the backend has {len(events)}"
 
 
-@needs_mains
+@needs_battery
 def test_unplugged_adapter_gives_power_lost_then_power_restored(manual_box, api, board, operator):
     box_id = manual_box["id"]
-    operator.say("placa ramane alimentata prin USB de la PC; scoti doar cablul adaptorului de 12 V")
+    operator.say("placa ramane alimentata prin USB de la PC; scoti doar cablul adaptorului de 19,5 V "
+                 "(dupa el vine XL4015, aproximativ 14 V)")
+    operator.say("conditie: bateria trebuie sa fie montata pe sina de alimentare si POWER_BATTERY_ENABLED sa fie "
+                 "true; fara baterie ambele canale citesc 0 V, firmware-ul le trateaza ca senzori deconectati "
+                 "si nu emite POWER_LOST")
+    if not operator.ask_yes_no("bateria este montata pe sina de alimentare?"):
+        pytest.skip("the battery is not on the supply rail, without it both channels read 0 V and no POWER_LOST is sent")
     known = known_event_ids(api, box_id)
-    operator.wait_enter("scoate acum cablul adaptorului de 12 V")
-    wait_new_event(api, box_id, known, "POWER_LOST", MAINS_LOST_S)
+    operator.wait_enter("scoate acum cablul adaptorului de 19,5 V")
+    wait_new_event(api, box_id, known, "POWER_LOST", MAINS_LOST_S, detail=MAINS_LOST_SLOW_HINT)
     operator.check("ecranul arata FARA CURENT?", "the idle screen does not show the lost mains")
 
-    operator.wait_enter("pune la loc cablul adaptorului de 12 V")
+    operator.wait_enter("pune la loc cablul adaptorului de 19,5 V")
     wait_new_event(api, box_id, known, "POWER_RESTORED", MAINS_RESTORED_S)
     time.sleep(SETTLE_S)
     _single(api, box_id, known, "POWER_LOST")
@@ -58,13 +69,14 @@ def test_low_battery_gives_one_battery_low(manual_box, api, board, operator):
     box_id = manual_box["id"]
     operator.steps((
         "in locul bateriei foloseste o sursa reglabila, pornita la 12,5 V",
-        "scoate cablul adaptorului de 12 V, cutia merge de pe sursa reglabila",
+        "scoate cablul adaptorului de 19,5 V, cutia merge de pe sursa reglabila",
         "coboara tensiunea sursei la 10,8 V si las-o asa cel putin 30 s",
     ))
     known = known_event_ids(api, box_id)
     operator.wait_enter("dupa ce ai coborat tensiunea la 10,8 V")
     wait_new_event(api, box_id, known, "BATTERY_LOW", BATTERY_LOW_S)
-    operator.check("ecranul arata BATERIE SLABA?", "the idle screen does not show the low battery")
+    #the adapter is out, so the mains is lost too and the screen shows both notes
+    operator.check("ecranul arata FARA CURENT BAT SLABA?", "the idle screen does not show the lost mains with the low battery")
     time.sleep(SETTLE_S)
     _single(api, box_id, known, "BATTERY_LOW")
-    operator.wait_enter("ridica tensiunea la 12,5 V si pune la loc cablul adaptorului")
+    operator.wait_enter("ridica tensiunea la 12,5 V si pune la loc cablul adaptorului de 19,5 V")

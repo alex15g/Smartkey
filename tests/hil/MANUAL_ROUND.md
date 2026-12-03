@@ -39,7 +39,7 @@ trecut daca: o singura notificare de check-out, iar ora afisata este ora la care
 
 se face doar dupa ce `POWER_MAINS_ENABLED` este pornit si divizorul montat (vezi testul `hil_power`).
 
-1. scoate cablul adaptorului de 12 V (placa ramane pe USB), asteapta 10 s, pune-l la loc
+1. scoate cablul adaptorului de 19,5 V (placa ramane pe USB; bateria trebuie sa fie montata pe sina), asteapta pana apare alerta (pana la 90 s, condensatoarele XL4015 se descarca lent), pune-l la loc
 2. reincarca portalul
 
 ce trebuie sa vezi: alerta de curent pierdut si notificarea "curent revenit" (`DEVICE_POWER_RESTORED`), care apare doar in portal, fara email.
