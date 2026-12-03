@@ -12,8 +12,8 @@ export type MessageTemplate = {
 type Request = <T,>(path: string, init?: RequestInit) => Promise<T>;
 
 const typeLabelKeys = [
-  "D2_CONFIRMATION", "D2A_REQUEST_RECEIVED", "D3_ARRIVAL_INSTRUCTIONS", "D4_ACCESS_CODES", "D5_DEPARTURE_REMINDER",
-  "D6_POST_STAY_REVIEW", "D7_CANCELLATION", "D7_RESERVATION_CHANGED", "D7_PAYMENT_REMINDER", "D7_STAY_TIME_DECISION",
+  "D2_CONFIRMATION", "D2A_REQUEST_RECEIVED", "D3_ARRIVAL_INSTRUCTIONS", "D4_ACCESS_CODES", "D4A_DEPARTURE_PIN",
+  "D5_DEPARTURE_REMINDER", "D6_POST_STAY_REVIEW", "D7_CANCELLATION", "D7_RESERVATION_CHANGED", "D7_PAYMENT_REMINDER", "D7_STAY_TIME_DECISION",
 ];
 
 //an unknown type keeps its code
@@ -33,6 +33,9 @@ export const templateVariables: [string, string][] = [
 const totalPriceVariable: [string, string] = ["totalPrice", "prețul total"];
 const amountDueVariable: [string, string] = ["amountDue", "suma de plătit"];
 const dueDateVariable: [string, string] = ["dueDate", "data scadenței"];
+const departurePinVariables: [string, string][] = [
+  ["departureFrom", "începutul valabilității PIN-ului de plecare"], ["departureUntil", "sfârșitul valabilității PIN-ului de plecare"],
+];
 const stayTimeVariables: [string, string][] = [
   ["requestKind", "tipul cererii"], ["requestedTime", "ora cerută"], ["decision", "decizia proprietarului"],
 ];
@@ -43,6 +46,8 @@ export function variablesFor(type: string): [string, string][] {
   if (type === "D7_RESERVATION_CHANGED") return [...templateVariables, totalPriceVariable];
   if (type === "D7_PAYMENT_REMINDER") return [...templateVariables, totalPriceVariable, amountDueVariable, dueDateVariable];
   if (type === "D7_STAY_TIME_DECISION") return [...templateVariables, ...stayTimeVariables];
+  //the arrival pin is no longer valid when the departure pin is reissued
+  if (type === "D4A_DEPARTURE_PIN") return [...templateVariables.filter(([name]) => name !== "arrivalCode"), ...departurePinVariables];
   return templateVariables;
 }
 
@@ -84,6 +89,7 @@ function PreviewResult({ preview, error }: { preview: Preview | null; error: str
 const requiredVariables: Record<string, string[]> = {
   D3_ARRIVAL_INSTRUCTIONS: ["checkInInstructions"],
   D4_ACCESS_CODES: ["arrivalCode", "departureCode", "checkInInstructions"],
+  D4A_DEPARTURE_PIN: ["departureCode"],
   D5_DEPARTURE_REMINDER: ["checkOutInstructions"],
 };
 

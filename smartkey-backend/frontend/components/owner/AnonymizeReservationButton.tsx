@@ -2,7 +2,7 @@
 
 import { useT } from "../../lib/i18n/context";
 
-const FINISHED = ["CHECKED_OUT", "CANCELLED", "REJECTED"];
+const FINISHED = ["CHECKED_OUT", "CANCELLED", "REJECTED", "NO_SHOW"];
 
 //removes the guest data of a finished reservation after the owner confirms, dates and money stay
 export function AnonymizeReservationButton({ reservationId, status, anonymized, request, onChanged, onError }: {

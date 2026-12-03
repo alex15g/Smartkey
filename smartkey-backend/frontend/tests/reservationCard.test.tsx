@@ -42,6 +42,17 @@ describe("ReservationCard stay times", () => {
   });
 });
 
+describe("ReservationCard no-show", () => {
+  it("is final: no edit, cancel, reject or access code actions", () => {
+    setup(reservation({ status: "NO_SHOW" }));
+    expect(screen.getByText("Neprezentare")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Editează rezervarea" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Anulează rezervarea" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refuză" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Confirmă" })).toBeNull();
+  });
+});
+
 describe("ReservationCard reject and cancel", () => {
   function open() {
     //the details content is in the dom while the card is closed

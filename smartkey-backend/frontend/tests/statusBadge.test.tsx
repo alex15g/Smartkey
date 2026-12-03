@@ -13,6 +13,7 @@ describe("statusTone", () => {
     expect(statusTone("reservation", "CHECKED_IN")).toBe("ok");
     expect(statusTone("reservation", "CANCELLED")).toBe("neutral");
     expect(statusTone("reservation", "OVERDUE")).toBe("danger");
+    expect(statusTone("reservation", "NO_SHOW")).toBe("neutral");
     expect(statusTone("payment", "UNPAID")).toBe("danger");
     expect(statusTone("payment", "DEPOSIT_PAID")).toBe("info");
     expect(statusTone("payment", "PAID")).toBe("ok");
@@ -52,7 +53,7 @@ describe("statusTone", () => {
 
 describe("statusLabel", () => {
   it("has a label in both languages for every known code", () => {
-    const codes = ["PENDING", "CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "CANCELLED", "REJECTED", "OVERDUE", "UNPAID", "NOT_RECORDED", "PARTIAL",
+    const codes = ["PENDING", "CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "CANCELLED", "REJECTED", "OVERDUE", "NO_SHOW", "UNPAID", "NOT_RECORDED", "PARTIAL",
       "DEPOSIT_PAID", "PAID", "ONLINE", "OFFLINE", "DEGRADED", "ALERT", "TAMPER", "COLLECTED", "RETURNED", "WITHHELD", "PARTIALLY_WITHHELD",
       "TO_CLEAN", "IN_PROGRESS", "CLEAN", "OPEN", "RESOLVED", "FREE", "OCCUPIED", "SCHEDULED", "PROCESSING", "SENT", "RETRYING", "FAILED"];
     for (const code of codes) {

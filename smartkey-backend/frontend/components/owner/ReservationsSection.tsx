@@ -15,7 +15,7 @@ import { StayTimeRequest, StayTimeRequestsPanel } from "./StayTimeRequestsPanel"
 import { nextMonth, today } from "./owner-shared";
 import type { Block, Box, Hold, OwnerContext, Reservation, Row } from "./owner-shared";
 
-const STATUSES = ["PENDING", "CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "OVERDUE", "CANCELLED", "REJECTED"];
+const STATUSES = ["PENDING", "CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "OVERDUE", "CANCELLED", "REJECTED", "NO_SHOW"];
 const SOURCES: [string, MessageKey][] = [
   ["DIRECT", "owner.rs.src.DIRECT"], ["MANUAL", "owner.rs.src.MANUAL"], ["AIRBNB_ICAL", "owner.rs.src.AIRBNB_ICAL"],
 ];

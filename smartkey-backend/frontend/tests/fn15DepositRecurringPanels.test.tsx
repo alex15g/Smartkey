@@ -13,6 +13,7 @@ const reservations = [
   { id: "r-1", cabinName: "Cabana 1", guestName: "Ion", checkIn: "2026-12-01T12:00:00Z", status: "CONFIRMED" },
   { id: "r-2", cabinName: "Cabana 2", guestName: "Maria", checkIn: "2026-12-05T12:00:00Z", status: "PENDING" },
   { id: "r-3", cabinName: "Cabana 3", guestName: "Dan", checkIn: "2026-12-07T12:00:00Z", status: "CANCELLED" },
+  { id: "r-4", cabinName: "Cabana 4", guestName: "Eva", checkIn: "2026-12-09T12:00:00Z", status: "NO_SHOW" },
 ];
 
 const deposit = (overrides: Partial<SecurityDeposit> = {}): SecurityDeposit => ({
@@ -38,6 +39,14 @@ describe("security deposit panel", () => {
     expect(options.some((text) => text?.includes("Ion"))).toBe(true);
     expect(options.some((text) => text?.includes("Maria"))).toBe(false);
     expect(options.some((text) => text?.includes("Dan"))).toBe(false);
+  });
+
+  it("does not offer a no-show reservation for a deposit", async () => {
+    panel([]);
+    await screen.findByLabelText("Rezervare");
+    const options = within(screen.getByLabelText("Rezervare")).getAllByRole("option").map((option) => option.textContent);
+    expect(options.some((text) => text?.includes("Eva"))).toBe(false);
+    expect(options.some((text) => text?.includes("Ion"))).toBe(true);
   });
 
   it("creates a deposit with the chosen reservation and amount", async () => {

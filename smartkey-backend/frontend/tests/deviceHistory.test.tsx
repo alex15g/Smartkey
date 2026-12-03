@@ -22,9 +22,9 @@ const commands = [
   { id: "k2", type: "DENY", slotNumber: 1, status: "EXPIRED", attempts: 3, createdAt: "2027-06-01T12:00:00Z", expiresAt: "2027-06-01T12:01:30Z", ackedAt: null },
 ];
 
-function setup() {
+function setup(alertRows: unknown[] = alerts) {
   const answers: Record<string, unknown> = {
-    "key-boxes/b1/alerts?limit=50": alerts,
+    "key-boxes/b1/alerts?limit=50": alertRows,
     "key-boxes/b1/events?limit=50": alerts.slice(1),
     "key-boxes/b1/commands?limit=50": commands,
     "key-boxes/b1/mqtt-credentials": { username: "box-1", status: "PENDING", version: 0, issuedAt: null, revokedAt: null, lastError: null },
@@ -86,7 +86,7 @@ describe("device history table", () => {
 
 describe("device history rows", () => {
   it("picks the columns of the api per kind", () => {
-    expect(historyFields("alerts")).toEqual(["type", "occurredAt", "slotNumber", "detail"]);
+    expect(historyFields("alerts")).toEqual(["type", "occurredAt", "late", "slotNumber", "detail"]);
     expect(historyFields("events")).toEqual(historyFields("alerts"));
     expect(historyFields("commands")).toEqual(["type", "slotNumber", "status", "createdAt", "ackedAt"]);
   });
@@ -97,5 +97,55 @@ describe("device history rows", () => {
     expect(rows.map((row) => row.id)).toEqual(["e1", "e2"]);
     const [command] = historyRows([{ id: "k1", type: "SYNC_CODES", status: "FAILED" }], "commands", "en");
     expect(command).toMatchObject({ type: "Code sync", status: "Failed" });
+  });
+});
+
+describe("late events and mode changes", () => {
+  const reconnect = [
+    { eventId: "m1", type: "MODE_CHANGED", slotNumber: null, occurredAt: "2027-06-01T09:00:00Z", detail: "DEGRADED", previousMode: "ONLINE", late: true },
+    { eventId: "d1", type: "UNAUTHORIZED_DOOR_OPEN", slotNumber: 1, occurredAt: "2027-06-01T09:10:00Z", detail: "OFFLINE", late: false },
+    { eventId: "k1", type: "DOOR_LEFT_OPEN", slotNumber: 1, occurredAt: "2027-06-01T09:20:00Z", detail: null },
+  ];
+
+  it("marks a late event, says from which mode the box switched and names the offline door alert", () => {
+    const [mode, door, left] = historyRows(reconnect, "events", "ro");
+    expect(mode).toMatchObject({ late: "Cu întârziere", detail: "Din Online în Degradat" });
+    expect(door).toMatchObject({ late: null, detail: "Deschisă cât cutia era fără conexiune" });
+    expect(left).toMatchObject({ type: "Ușă lăsată deschisă", late: null, detail: null });
+  });
+
+  it("keeps the mode alone when the previous mode is unknown and leaves other details untouched", () => {
+    const rows = historyRows([
+      { eventId: "m2", type: "MODE_CHANGED", detail: "ONLINE" },
+      { eventId: "m3", type: "MODE_CHANGED", detail: "ONLINE", previousMode: "BROKEN" },
+      { eventId: "o1", type: "DEVICE_OFFLINE", detail: "last will" },
+      { eventId: "u1", type: "UNAUTHORIZED_DOOR_OPEN", detail: "SOMETHING" },
+    ], "events", "en");
+    expect(rows.map((row) => row.detail)).toEqual(["Online", "Online", "last will", "SOMETHING"]);
+  });
+
+  it("leaves commands as they were, without the late column", () => {
+    const [command] = historyRows([{ id: "k1", type: "UNLOCK", status: "ACKED", detail: "OFFLINE" }], "commands", "ro");
+    expect(command).toMatchObject({ type: "Deblocare", status: "Confirmată de cutie", detail: "OFFLINE" });
+    expect(historyFields("commands")).not.toContain("late");
+  });
+
+  it("shows the late column and the explanation only when a row is late", async () => {
+    setup(reconnect);
+    fireEvent.click(screen.getByRole("button", { name: "Alerte" }));
+    const table = historyTable();
+    expect(await table.findByText("Din Online în Degradat")).toBeInTheDocument();
+    expect(table.getByRole("columnheader", { name: "Raportat" })).toBeInTheDocument();
+    expect(table.getByText("Cu întârziere", { selector: "td" })).toBeInTheDocument();
+    expect(table.getByText(/a raportat după reconectare|l-a raportat după reconectare/)).toBeInTheDocument();
+    expect(table.getByText("Deschisă cât cutia era fără conexiune")).toBeInTheDocument();
+  });
+
+  it("hides the explanation when no event is late", async () => {
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: "Alerte" }));
+    const table = historyTable();
+    await table.findByText("Card de personal respins");
+    expect(table.queryByText(/după reconectare/)).toBeNull();
   });
 });

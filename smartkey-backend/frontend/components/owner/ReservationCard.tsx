@@ -9,6 +9,7 @@ import { StatusBadge } from "../ui/StatusBadge";
 import { AccessCodePanel } from "./AccessCodePanel";
 import { AnonymizeReservationButton } from "./AnonymizeReservationButton";
 import { ReservationDeviceState } from "./DeviceStateBadges";
+import { ExtendStayPanel } from "./ExtendStayPanel";
 import { OnlineCheckInInfo } from "./OnlineCheckInInfo";
 import { PaymentPanel, toLocalInput } from "./PaymentPanel";
 import { ReservationHistoryPanel } from "./ReservationHistoryPanel";
@@ -123,6 +124,8 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
           <button className="button button-danger" disabled={!cancelReason.trim()} onClick={() => void decide("cancel")}>{t("owner.rc.cancel")}</button>
         </div>}
       </section>}
+
+      {row.status === "CHECKED_IN" && <ExtendStayPanel reservationId={row.id} request={request} onChanged={onChanged} />}
 
       <section className="grid grid-cols-1 gap-3 border-t border-stone-200 pt-4">
         {canEdit && <>

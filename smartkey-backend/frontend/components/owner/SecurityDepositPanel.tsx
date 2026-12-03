@@ -12,7 +12,7 @@ export type SecurityDeposit = {
   amount: number; currency: string; status: string; withheldAmount: number; ownerNote: string | null;
 };
 
-const blockedStatuses = ["PENDING", "CANCELLED", "REJECTED"];
+const blockedStatuses = ["PENDING", "CANCELLED", "REJECTED", "NO_SHOW"];
 
 export function SecurityDepositPanel({ reservations, request }: { reservations: DepositReservation[]; request: Request }) {
   const t = useT();

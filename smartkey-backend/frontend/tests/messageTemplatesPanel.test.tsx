@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { messageTypeLabel } from "@/components/owner/message-log";
 import { MessageTemplatesPanel, templateErrorText, templateVariables, variablesFor, type MessageTemplate } from "@/components/owner/MessageTemplatesPanel";
 
 const types = [
-  "D2_CONFIRMATION", "D2A_REQUEST_RECEIVED", "D3_ARRIVAL_INSTRUCTIONS", "D4_ACCESS_CODES", "D5_DEPARTURE_REMINDER",
+  "D2_CONFIRMATION", "D2A_REQUEST_RECEIVED", "D3_ARRIVAL_INSTRUCTIONS", "D4_ACCESS_CODES", "D4A_DEPARTURE_PIN", "D5_DEPARTURE_REMINDER",
   "D6_POST_STAY_REVIEW", "D7_CANCELLATION", "D7_RESERVATION_CHANGED", "D7_PAYMENT_REMINDER",
   "D7_STAY_TIME_DECISION",
 ];
@@ -69,7 +70,7 @@ describe("message templates panel", () => {
 
   it("shows every allowed variable while editing", () => {
     setup(defaults());
-    fireEvent.click(within(card(/^D4/)).getByRole("button", { name: "Editează" }));
+    fireEvent.click(within(card(/^D4 ·/)).getByRole("button", { name: "Editează" }));
     const list = screen.getByRole("list", { name: "Variabile permise" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(11);
     for (const [name] of templateVariables) expect(within(list).getByText(`{{${name}}}`)).toBeInTheDocument();
@@ -95,6 +96,23 @@ describe("message templates panel", () => {
     fireEvent.click(within(card(/Reminder de plată/)).getByRole("button", { name: "Editează" }));
     const list = screen.getByRole("list", { name: "Variabile permise" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(14);
+  });
+
+  it("shows the reissued departure pin template with its own variables and the departure code required", () => {
+    const names = (type: string) => variablesFor(type).map(([name]) => name);
+    expect(names("D4A_DEPARTURE_PIN")).not.toContain("arrivalCode");
+    expect(names("D4A_DEPARTURE_PIN")).toEqual(expect.arrayContaining(["departureCode", "departureFrom", "departureUntil", "reservationLink"]));
+    expect(names("D4_ACCESS_CODES")).not.toContain("departureFrom");
+    expect(messageTypeLabel("D4A_DEPARTURE_PIN", "ro")).toBe("PIN de plecare nou");
+
+    setup(defaults());
+    const pin = card(/^D4A ·/);
+    expect(pin).toHaveTextContent("PIN de plecare nou");
+    fireEvent.click(within(pin).getByRole("button", { name: "Editează" }));
+    expect(screen.getByText(/{{departureCode}}/, { selector: "p" })).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Variabile permise" });
+    expect(within(list).queryByText("{{arrivalCode}}")).toBeNull();
+    expect(within(list).getByText("{{departureFrom}}")).toBeInTheDocument();
   });
 
   it("previews the saved text with a post and shows it in a sandboxed frame", async () => {
@@ -222,7 +240,7 @@ describe("message templates panel", () => {
     setup(defaults(), {
       "POST message-templates": () => { throw new ApiError("D4 template must include both access codes and arrival instructions", 400); },
     });
-    fireEvent.click(within(card(/^D4/)).getByRole("button", { name: "Editează" }));
+    fireEvent.click(within(card(/^D4 ·/)).getByRole("button", { name: "Editează" }));
     fireEvent.click(screen.getByRole("button", { name: "Salvează" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("variabilele obligatorii");
   });

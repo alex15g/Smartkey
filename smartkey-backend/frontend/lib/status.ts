@@ -7,7 +7,7 @@ export type StatusKind = "reservation" | "payment" | "device" | "deposit" | "cle
 const tones: Record<StatusKind, Record<string, StatusTone>> = {
   reservation: {
     PENDING: "warn", CONFIRMED: "info", CHECKED_IN: "ok", CHECKED_OUT: "neutral",
-    CANCELLED: "neutral", REJECTED: "danger", OVERDUE: "danger",
+    CANCELLED: "neutral", REJECTED: "danger", OVERDUE: "danger", NO_SHOW: "neutral",
     //shown only in the portal, the reservation itself is still pending in the api
     PENDING_EXPIRED: "danger",
   },

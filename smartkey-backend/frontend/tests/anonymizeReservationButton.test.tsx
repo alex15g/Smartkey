@@ -13,7 +13,7 @@ function setup(status: string, anonymized = false, request = vi.fn().mockResolve
 }
 
 describe("AnonymizeReservationButton", () => {
-  it.each(["CHECKED_OUT", "CANCELLED", "REJECTED"])("is shown for a finished %s reservation", (status) => {
+  it.each(["CHECKED_OUT", "CANCELLED", "REJECTED", "NO_SHOW"])("is shown for a finished %s reservation", (status) => {
     setup(status);
     expect(screen.getByRole("button", { name: "Anonimizează" })).toBeInTheDocument();
   });
