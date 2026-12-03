@@ -94,6 +94,18 @@ flowchart LR
 
 The full set of diagrams is in [smartkey-backend/docs/architecture.md](smartkey-backend/docs/architecture.md): the [data model](smartkey-backend/docs/architecture.md#data-model) from the migrations, [check-in and check-out](smartkey-backend/docs/architecture.md#check-in-and-check-out), and the [offline mode](smartkey-backend/docs/architecture.md#offline-degraded-mode) sequence.
 
+### Design diagrams (UML)
+
+The UML diagrams drawn at the start of the project (context, use cases, classes, database, components, activity, sequences, collaboration) are in [smartkey-backend/docs/uml/](smartkey-backend/docs/uml/README.md), in Romanian, with a table that says which ones still match the code. Two that still do:
+
+Use cases of the public site and of reservations: the guest books without an account, the owner and staff manage reservations, prices and access codes.
+
+![Use cases: public site and reservations](smartkey-backend/docs/uml/01-use-case-public-site.png)
+
+Use cases of the key handover: check-in and check-out with a code, checking the key return, manual opening with a staff card.
+
+![Use cases: access and key handover](smartkey-backend/docs/uml/03-use-case-access-and-keys.png)
+
 ### Reservation states
 
 ```mermaid
@@ -402,6 +414,7 @@ The real-board suite and its separate test stack: [tests/hil/README.md](tests/hi
 The full index is [smartkey-backend/docs/README.md](smartkey-backend/docs/README.md). The most useful entry points:
 
 - [Architecture diagrams](smartkey-backend/docs/architecture.md): system, data model, state machines, sequences
+- [Design diagrams (UML)](smartkey-backend/docs/uml/README.md): the diagrams from the start of the project, with how far each one still matches the code
 - [Architecture notes](smartkey-backend/docs/development/ARCHITECTURE.md): modules, scheduled jobs, provisioning, production layout
 - [MQTT contract](smartkey-backend/docs/mqtt-protocol.md) (Romanian) and [REST API notes](smartkey-backend/docs/api.md)
 - [Security](smartkey-backend/docs/SECURITY.md)
