@@ -43,3 +43,41 @@ Start the backend with demo data and the frontend (see the root README, "Running
 | `16-message-templates.png` | owner portal, Devices, message templates | the list of guest messages (D2 to D7) and one template with its preview | — |
 | `17-owner-reports.png` | owner portal, Reports | occupancy and income for a period, with the CSV / PDF export buttons | real amounts if you ever use real data |
 | `18-public-property-page.png` | public site `/p/<slug>` | the property page with cabins, availability search and prices | — |
+
+## Regenerating the screenshots
+
+[frontend/scripts/capture-screenshots.mjs](../../frontend/scripts/capture-screenshots.mjs) fills a fresh test stack with demo data through the REST API and takes screenshots 10 to 18 with Playwright (1440 x 900, English interface). The check-in, the check-out and the device alerts come from the Java key-box simulator, not from database edits. Before each screenshot the script replaces emails, 6 to 8 digit codes and long tokens with `•••` and refuses to save a screen where one is still visible.
+
+It needs the test stack of [tests/hil/stack](../../../tests/hil/stack/hil-stack.ps1) (backend on port 8090 with the `development,demo` profiles, broker on 1884), never the development containers. From the repository root, in PowerShell:
+
+```powershell
+#1. a fresh test stack (the seed refuses a stack that already has its data)
+powershell -ExecutionPolicy Bypass -File tests\hil\stack\hil-stack.ps1 up
+. .\tests\hil\stack\hil-stack.ps1 env
+
+#2. the classpath of the simulator (compiles into target/, offline)
+cd smartkey-backend
+mvn -q -o compile dependency:build-classpath "-Dmdep.outputFile=$env:TEMP\smartkey-sim-cp.txt"
+
+#3. the frontend, built against the test backend (second terminal, same variables)
+cd frontend
+$env:SMARTKEY_API_URL = "http://127.0.0.1:8090"
+npx next build
+npx next start -H 127.0.0.1 -p 3000
+
+#4. demo data and screenshots (first terminal, in smartkey-backend\frontend)
+$env:SMARTKEY_CAPTURE_PASSWORD = $env:HIL_OWNER_PASSWORD
+$env:SMARTKEY_CAPTURE_SIM_CP = "$env:TEMP\smartkey-sim-cp.txt"
+node scripts\capture-screenshots.mjs all
+
+#5. clean up: stop next start (Ctrl+C), then
+cd ..\..
+powershell -ExecutionPolicy Bypass -File tests\hil\stack\hil-stack.ps1 down
+Remove-Item "$env:LOCALAPPDATA\smartkey-hil\capture-state.json"
+```
+
+- `all` seeds and captures with one simulator session, so the key box stays online and keeps its real compartment state. `seed` and `capture` run the two halves separately; `capture` alone shows the box offline.
+- The seed runs for about five minutes: it waits two minutes after the last unlock (`smartkey.device.unlock-grace`) so that the forced door opening raises its alert.
+- `capture-state.json` holds the guest link path and the password of the demo staff account made by the seed; it stays outside the repository and is deleted in step 5.
+- `next build` rewrites `frontend/next-env.d.ts`; do not commit that change.
+- Some text stays in Romanian whatever the language: the owner notification messages (written by the backend), the staff portal headings and buttons, and the demo property and cabin descriptions.
