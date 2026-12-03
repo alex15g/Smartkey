@@ -20,4 +20,9 @@ public class MqttCommandPublisher implements CommandPublisher {
     public void publish(String topic, String payload) {
         connection.publish(topic, payload);
     }
+
+    @Override
+    public void publishAtMostOnce(String topic, String payload) {
+        connection.publishAtMostOnce(topic, payload);
+    }
 }

@@ -16,4 +16,9 @@ public class NoopCommandPublisher implements CommandPublisher {
     public void publish(String topic, String payload) {
         throw new PublishFailedException("mqtt is disabled (smartkey.mqtt.enabled=false)");
     }
+
+    @Override
+    public void publishAtMostOnce(String topic, String payload) {
+        throw new PublishFailedException("mqtt is disabled (smartkey.mqtt.enabled=false)");
+    }
 }

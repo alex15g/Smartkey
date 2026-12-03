@@ -5,6 +5,7 @@ import java.time.Instant;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,14 +24,17 @@ public class DeviceStatusService {
     private final Clock clock;
     private final CodeSyncService codeSync;
     private final SlotSnapshotReconciler snapshots;
+    private final ApplicationEventPublisher events;
 
     public DeviceStatusService(KeyBoxRepository boxes, DeviceEventRecorder recorder, Clock clock,
-                               CodeSyncService codeSync, SlotSnapshotReconciler snapshots) {
+                               CodeSyncService codeSync, SlotSnapshotReconciler snapshots,
+                               ApplicationEventPublisher events) {
         this.codeSync = codeSync;
         this.boxes = boxes;
         this.recorder = recorder;
         this.clock = clock;
         this.snapshots = snapshots;
+        this.events = events;
     }
 
     @Transactional
@@ -48,6 +52,8 @@ public class DeviceStatusService {
                 snapshots.reconcile(box, status.at(), status.slots());
                 //a box that is alive gets the live code list until it confirms the current version
                 codeSync.syncIfNeeded(box);
+                //the time goes out after the commit, at connect and with every heartbeat
+                events.publishEvent(new HeartbeatReceivedEvent(box.getDeviceId()));
             } else if (box.markOffline()) {
                 recorder.record(box, null, EventType.DEVICE_OFFLINE, now, "last will received");
             }

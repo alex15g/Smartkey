@@ -109,6 +109,19 @@ class SimulatedKeyBoxTest {
     }
 
     @Test
+    void timeFromTheBackendIsIgnoredWithoutAnAcknowledgement() throws Exception {
+        List<String> acknowledgements = new ArrayList<>();
+        SimulatedKeyBox box = new SimulatedKeyBox(new SimulatorConfig("tcp://localhost:1883", "box-1", 2, null, null, null, null),
+                transport(acknowledgements));
+
+        box.onCommand("{\"commandId\":\"" + UUID.randomUUID() + "\",\"type\":\"TIME\",\"epochSeconds\":1796000000}");
+
+        assertThat(acknowledgements).isEmpty();
+        assertThat(box.describe()).contains("unlockedSlots=[]");
+        box.stop();
+    }
+
+    @Test
     void expiredCommandIsRejectedAndNeverExecuted() throws Exception {
         List<String> acknowledgements = new ArrayList<>();
         Instant now = Instant.parse("2026-11-12T10:00:00Z");

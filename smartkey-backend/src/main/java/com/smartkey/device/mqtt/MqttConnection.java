@@ -99,11 +99,20 @@ public class MqttConnection implements MqttCallbackExtended {
     }
 
     public void publish(String topic, String payload) {
+        publish(topic, payload, QOS);
+    }
+
+    //the broker does not keep a qos 0 message for a box that is away
+    public void publishAtMostOnce(String topic, String payload) {
+        publish(topic, payload, 0);
+    }
+
+    private void publish(String topic, String payload, int qos) {
         if (client == null || !client.isConnected()) {
             throw new PublishFailedException("mqtt client is not connected");
         }
         try {
-            client.publish(topic, payload.getBytes(StandardCharsets.UTF_8), QOS, false);
+            client.publish(topic, payload.getBytes(StandardCharsets.UTF_8), qos, false);
         } catch (MqttException ex) {
             throw new PublishFailedException("mqtt publish failed: " + ex.getMessage(), ex);
         }

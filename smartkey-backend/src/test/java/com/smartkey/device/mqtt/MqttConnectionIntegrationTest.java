@@ -20,6 +20,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
+import org.eclipse.paho.client.mqttv3.MqttCallback;
 import org.eclipse.paho.client.mqttv3.MqttClient;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.eclipse.paho.client.mqttv3.MqttException;
@@ -313,6 +315,72 @@ class MqttConnectionIntegrationTest {
                 close(device, second == null ? first : second);
             }
         }
+    }
+
+    //etapa 9 pasul 7: a time published while the box is away must never reach it later, a qos 1 command does
+    @Test
+    void timeIsNotKeptForADisconnectedBoxButACommandIs() throws Exception {
+        String commandsTopic = "smartkey/devices/box-1/commands";
+        List<String> received = new CopyOnWriteArrayList<>();
+        List<Integer> qos = new CopyOnWriteArrayList<>();
+        CountDownLatch liveTime = new CountDownLatch(1);
+        CountDownLatch queuedCommand = new CountDownLatch(1);
+        MqttCallback callback = new MqttCallback() {
+            @Override
+            public void connectionLost(Throwable cause) {
+            }
+
+            @Override
+            public void messageArrived(String topic, MqttMessage message) {
+                String payload = new String(message.getPayload(), StandardCharsets.UTF_8);
+                received.add(payload);
+                qos.add(message.getQos());
+                if (payload.contains("live")) {
+                    liveTime.countDown();
+                }
+                if (payload.contains("queued")) {
+                    queuedCommand.countDown();
+                }
+            }
+
+            @Override
+            public void deliveryComplete(IMqttDeliveryToken token) {
+            }
+        };
+        try (GenericContainer<?> broker = startBroker()) {
+            String brokerUrl = brokerUrl(broker);
+            String boxId = newClientId("box");
+            MqttConnection backend = startBackend(brokerUrl, newClientId("be"),
+                    org.mockito.Mockito.mock(DeviceMessageRouter.class));
+            MqttClient box = connectPersistentBox(brokerUrl, boxId, callback);
+            try {
+                box.subscribe(commandsTopic, 1);
+                backend.publishAtMostOnce(commandsTopic, "{\"type\":\"TIME\",\"note\":\"live\"}");
+                assertThat(liveTime.await(15, TimeUnit.SECONDS)).isTrue();
+                assertThat(qos).containsExactly(0);
+
+                box.disconnect();
+                box.close();
+                backend.publishAtMostOnce(commandsTopic, "{\"type\":\"TIME\",\"note\":\"stale\"}");
+                backend.publish(commandsTopic, "{\"type\":\"DENY\",\"note\":\"queued\"}");
+
+                box = connectPersistentBox(brokerUrl, boxId, callback);
+                assertThat(queuedCommand.await(15, TimeUnit.SECONDS)).isTrue();
+                assertThat(received).noneMatch(payload -> payload.contains("stale"));
+            } finally {
+                close(box, backend);
+            }
+        }
+    }
+
+    private MqttClient connectPersistentBox(String brokerUrl, String clientId, MqttCallback callback)
+            throws MqttException {
+        MqttClient box = new MqttClient(brokerUrl, clientId, new MemoryPersistence());
+        box.setCallback(callback);
+        MqttConnectOptions options = new MqttConnectOptions();
+        options.setCleanSession(false);
+        box.connect(options);
+        return box;
     }
 
     private GenericContainer<?> startBroker() {

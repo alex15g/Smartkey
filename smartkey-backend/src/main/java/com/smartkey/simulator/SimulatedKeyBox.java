@@ -304,6 +304,10 @@ public class SimulatedKeyBox {
             JsonNode command = mapper.readTree(json);
             String id = command.get("commandId").asText();
             String type = command.get("type").asText();
+            if ("TIME".equals(type)) {
+                //the simulator always has the clock of the pc, the time is never acknowledged
+                return;
+            }
             int slot = command.path("slot").asInt();
             say("command " + type + " for slot " + slot + " (" + id + ")");
 

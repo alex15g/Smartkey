@@ -21,7 +21,7 @@ ambele parti folosesc sesiune persistenta (`cleanSession=false`) cu `clientId` s
 - campurile necunoscute sunt ignorate (compatibilitate in viitor)
 - orice mesaj de la cutie are `messageId` (uuid nou la fiecare mesaj). backend-ul il retine si ignora duplicatele
 - orice comanda de la backend are `commandId` (uuid). cutia retine id-urile primite: la o comanda repetata nu face actiunea a doua oara, doar trimite din nou ack-ul
-- orice comanda are `expiresAt`. cutia refuza (`REJECTED`, motiv `expired`) o comanda expirata. un unlock intarziat nu se executa niciodata
+- orice comanda are `expiresAt`. cutia refuza (`REJECTED`, motiv `expired`) o comanda expirata. un unlock intarziat nu se executa niciodata. Singura exceptie este `TIME` (vezi "ora cutiei"), care nu este o actiune si nu primeste ack
 
 ## cutie spre backend
 
@@ -136,6 +136,7 @@ status-ul trimis la conectare si la reconectare poate contine starea curenta a s
 | `DENY` | `slot`, `reason` (`DENIED` sau `LOCKED_OUT`) | ramane blocat, afiseaza motivul |
 | `SYNC_CODES` | `version`, `codes` | inlocuieste lista de coduri offline a cutiei (vezi sectiunea de mai jos) |
 | `CAPTURE` | rezervat | camera (pas viitor) |
+| `TIME` | `epochSeconds` | ora backend-ului pentru o cutie fara SNTP; fara `expiresAt`, fara ack, qos 0 (vezi "ora cutiei") |
 
 ### unlock initiat de proprietar (FN-18, C10)
 ```json
@@ -163,6 +164,29 @@ Niciuna nu schimba contractul MQTT: nu exista mesaje noi si nici campuri noi.
 - `DOOR_LEFT_OPEN` (R8): daca ultimul eveniment de usa al unui compartiment este `DOOR_OPENED` si a trecut `smartkey.door-alert.open-limit` (implicit `5m`, variabila `SMARTKEY_DOOR_OPEN_LIMIT`), proprietarul primeste alerta si notificarea `DEVICE_DOOR_LEFT_OPEN`, o singura data pe episod. `occurredAt` al alertei este momentul in care s-a depasit limita. Episodul se termina la `DOOR_CLOSED`; o noua deschidere lunga alerteaza din nou. Cutiile offline sau in modul `DEGRADED` sunt ignorate (starea usii poate fi veche). Jobul ruleaza la 30 de secunde, fara schimbari de schema
 - `ACCESS_LOCKED_OUT` (R10): blocarea porneste cu a `max-failed-attempts`-a (5) respingere in cel mult `smartkey.access.lockout-window` (implicit `5m`, ca in firmware) si tine o fereastra de la acea respingere. Alerta si notificarea apar o singura data, la respingerea care porneste blocarea; scanarile respinse in timpul blocarii se inregistreaza doar ca `SCAN_REJECTED` si nu prelungesc blocarea. Depasirea limitei de rata (per cutie/per cabana) ramane un caz separat si inregistreaza in continuare `ACCESS_LOCKED_OUT` la fiecare scanare refuzata
 
+## ora cutiei: TIME (etapa 9, pasul 7, 3 decembrie 2026)
+o cutie intr-o retea fara internet nu primeste ora prin SNTP. Daca are totusi legatura MQTT cu backend-ul, ia ora de la backend.
+```json
+{ "commandId": "0b7e...", "type": "TIME", "epochSeconds": 1796292000 }
+```
+- `epochSeconds`: ora backend-ului in momentul trimiterii, secunde intregi de la 1970-01-01T00:00:00Z (UTC), numar JSON intreg. Este singurul timp din contract care nu este in format iso 8601, la cererea utilizatorului
+- cand: backend-ul raspunde cu `TIME` la fiecare status `online: true` al unei cutii inregistrate, dupa commit-ul tranzactiei status-ului. Cutia trimite status la conectare (si fara ora, vezi "status") si la fiecare 30 de secunde, deci ora vine imediat dupa conectare si apoi periodic, la 30 de secunde
+- nu se trimite: catre un `deviceId` necunoscut, la last will (`online: false`), cat timp backend-ul nu are legatura cu broker-ul (se trimite la urmatorul heartbeat)
+- este o exceptie de la regulile comenzilor: are `commandId` (uuid nou la fiecare mesaj) dar nu are `issuedAt`/`expiresAt`, nu se salveaza in `device_commands`, nu are reincercari si **nu primeste ack**. Se publica cu **qos 0**: broker-ul nu o pastreaza pentru o cutie deconectata (Mosquitto, `queue_qos0_messages` implicit `false`), deci o ora veche nu poate ajunge la cutie mai tarziu. Un esec la publicare nu afecteaza heartbeat-ul
+- cutia (firmware): SNTP are prioritate. `TIME` se foloseste doar cat timp SNTP nu a dat o ora valida de la pornire; cutia retine diferenta fata de ceasul monoton, deci ora merge si intre mesaje si dupa pierderea legaturii, pana la repornire. Refuza o valoare mai veche decat data compilarii firmware-ului, dupa 2100-01-01 sau cu mai mult de 5 minute in urma fata de cea mai noua ora acceptata. Ora astfel obtinuta se foloseste exact ca ora SNTP: fereastra codurilor offline, `expiresAt`, `occurredAt`, `at`, modul `ONLINE`. Detalii in `docs/firmware/FIRMWARE.md`, "Clock sources"
+- compatibilitate: un firmware vechi raspunde la `TIME` cu ack `REJECTED` / `unsupported`; backend-ul logheaza `ack for unknown command` si nu schimba nimic. Simulatorul ignora `TIME` fara ack
+- securitate: `TIME` este la fel de credibil ca broker-ul. Cu broker-ul de dezvoltare (anonim, fara ACL) oricine din retea poate trimite o ora unei cutii fara SNTP; in productie doar backend-ul poate publica pe `commands`
+- Backend: IMPLEMENTED, TESTED LOCALLY. Firmware: IMPLEMENTED, TESTED LOCALLY, NOT VERIFIED on the board
+
+### camp optional `droppedEvents` la evenimente (etapa 9, pasul 7)
+```json
+{ "messageId": "c3d4...", "type": "MODE_CHANGED", "occurredAt": "2026-11-12T10:00:05Z",
+  "detail": "DEGRADED", "previousMode": "ONLINE", "late": true, "droppedEvents": 3 }
+```
+- numarul de evenimente pe care cutia le-a pierdut (jurnalul offline de 32 de evenimente plin, sau evenimente fara ora la o repornire) si nu le-a raportat inca. Apare doar cand este peste 0, pe primul eveniment de usa, cheie, mod sau alimentare trimis dupa pierdere (de obicei primul dupa reconectare), niciodata pe `OFFLINE_CODE_USED`
+- cutia scade contorul numai dupa PUBACK-ul mesajului care l-a purtat; un mesaj pierdut il trimite din nou
+- compatibil in ambele sensuri: campul este optional, iar backend-ul actual il accepta ca pe orice camp necunoscut, **fara sa-l salveze sau sa-l afiseze** (pas viitor, daca se doreste). Evenimentul in sine se proceseaza normal
+
 ## modul degradat: coduri offline (H-3a, I4, I5, I12, C12)
 
 ### SYNC_CODES (backend spre cutie)
@@ -181,7 +205,7 @@ Niciuna nu schimba contractul MQTT: nu exista mesaje noi si nici campuri noi.
 - un cod este valabil intre `validFrom` (inclusiv) si `validUntil` (exclusiv), dupa ceasul cutiei
 - PIN-ul nu se trimite niciodata; datele de verificare sunt tratate ca secrete (un PIN scurt poate fi aflat prin forta bruta dintr-un verificator): nu apar in loguri, nu se expun prin API, iar `device_commands.payload` este rescris fara lista (`{"commandId":"...","type":"SYNC_CODES","redacted":true}`) imediat ce comanda se incheie (`ACKED`, `REJECTED`, `EXPIRED`, `FAILED`)
 - backend-ul o trimite cand `codes_version` difera de ultima versiune confirmata: dupa fiecare schimbare facuta de proprietar (daca cutia e online), la fiecare heartbeat al unei cutii cu lista nesincronizata si la cererea proprietarului. O sincronizare in zbor pentru aceeasi versiune se refoloseste, una mai veche este inlocuita (`EXPIRED`)
-- stare firmware esp32 (etapa 7a, IMPLEMENTED, TESTED ON THE BOARD la 2 decembrie 2026): lista este salvata in NVS inainte de ack-ul `OK`; cutia pastreaza doar codurile compartimentului ei si raspunde `REJECTED` cu `invalid` la o lista cu mai mult de 16 coduri pentru compartiment sau cu `iterations` peste 1.000.000; fara ora primita prin SNTP de la ultima pornire refuza orice cod offline. Etapa 7b (IMPLEMENTED, TESTED ON THE BOARD la 2 decembrie 2026): `OFFLINE_CODE_USED` este scris in NVS impreuna cu marcajul de cod folosit inainte de releu si trimis la revenirea legaturii, in ordine, fiecare eveniment cu momentul lui real si `late` = `true`. Ordinea la reconectare: `MODE_CHANGED` (`DEGRADED`, `previousMode` `ONLINE`, `late`), apoi jurnalul (`OFFLINE_CODE_USED`, `DOOR_OPENED`, `KEY_REMOVED`, `KEY_RETURNED`, `DOOR_CLOSED`), apoi `MODE_CHANGED` (`ONLINE`), apoi status-ul. Detalii in `docs/firmware/FIRMWARE.md`
+- stare firmware esp32 (etapa 7a, IMPLEMENTED, TESTED ON THE BOARD la 2 decembrie 2026): lista este salvata in NVS inainte de ack-ul `OK`; cutia pastreaza doar codurile compartimentului ei si raspunde `REJECTED` cu `invalid` la o lista cu mai mult de 16 coduri pentru compartiment sau cu `iterations` peste 1.000.000; fara ora primita prin SNTP de la ultima pornire refuza orice cod offline (din etapa 9 pasul 7: fara ora din SNTP sau din `TIME`). Etapa 7b (IMPLEMENTED, TESTED ON THE BOARD la 2 decembrie 2026): `OFFLINE_CODE_USED` este scris in NVS impreuna cu marcajul de cod folosit inainte de releu si trimis la revenirea legaturii, in ordine, fiecare eveniment cu momentul lui real si `late` = `true`. Ordinea la reconectare: `MODE_CHANGED` (`DEGRADED`, `previousMode` `ONLINE`, `late`), apoi jurnalul (`OFFLINE_CODE_USED`, `DOOR_OPENED`, `KEY_REMOVED`, `KEY_RETURNED`, `DOOR_CLOSED`), apoi `MODE_CHANGED` (`ONLINE`), apoi status-ul. Detalii in `docs/firmware/FIRMWARE.md`
 
 ### OFFLINE_CODE_USED (cutie spre backend)
 ```json
