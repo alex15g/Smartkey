@@ -1,0 +1,64 @@
+#disposable stack for the hardware tests: its own postgres, broker and backend, nothing shared with the development stack
+#start and stop it only through tests/hil/stack/hil-stack.ps1, which generates the one-time secrets and passes them as HIL_STACK_* variables
+#the board never talks to this broker directly: it goes through the relay that pytest opens on HIL_PROXY_PORT
+name: smartkey-hil
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: smartkey-hil-db
+    environment:
+      POSTGRES_DB: smartkey
+      POSTGRES_USER: smartkey
+      POSTGRES_PASSWORD: ${HIL_STACK_DB_PASSWORD:?run tests/hil/stack/hil-stack.ps1}
+    #data lives in memory and disappears with the container
+    tmpfs:
+      - /var/lib/postgresql/data:rw,size=512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smartkey -d smartkey"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  broker:
+    image: eclipse-mosquitto:2
+    container_name: smartkey-hil-mosquitto
+    #anonymous development configuration of the backend repository, read only
+    volumes:
+      - ../../../smartkey-backend/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    ports:
+      - "127.0.0.1:${HIL_STACK_BROKER_PORT:-1884}:1883"
+
+  backend:
+    build:
+      context: ../../../smartkey-backend
+    image: smartkey-hil-backend:local
+    container_name: smartkey-hil-backend
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_started
+    environment:
+      #development allows the anonymous broker, demo creates the owner, the property and one cabin
+      SPRING_PROFILES_ACTIVE: development,demo
+      SMARTKEY_DEMO_ENABLED: "true"
+      SMARTKEY_DEMO_PASSWORD: ${HIL_STACK_OWNER_PASSWORD:?run tests/hil/stack/hil-stack.ps1}
+      SMARTKEY_DB_URL: jdbc:postgresql://db:5432/smartkey
+      SMARTKEY_DB_USER: smartkey
+      SMARTKEY_DB_PASSWORD: ${HIL_STACK_DB_PASSWORD:?run tests/hil/stack/hil-stack.ps1}
+      SMARTKEY_JWT_SECRET: ${HIL_STACK_JWT_SECRET:?run tests/hil/stack/hil-stack.ps1}
+      SMARTKEY_ACCESS_PEPPER: ${HIL_STACK_ACCESS_PEPPER:?run tests/hil/stack/hil-stack.ps1}
+      SMARTKEY_MESSAGE_ENCRYPTION_KEY: ${HIL_STACK_MESSAGE_KEY:?run tests/hil/stack/hil-stack.ps1}
+      SMARTKEY_ICAL_ENCRYPTION_KEY: ${HIL_STACK_ICAL_KEY:?run tests/hil/stack/hil-stack.ps1}
+      SMARTKEY_MQTT_ENABLED: "true"
+      SMARTKEY_MQTT_URL: tcp://broker:1883
+      SMARTKEY_MQTT_CLIENT_ID: smartkey-hil-backend
+    ports:
+      - "127.0.0.1:${HIL_STACK_BACKEND_PORT:-8090}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 30s

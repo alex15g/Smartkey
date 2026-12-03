@@ -1,0 +1,12 @@
+I (70000) app: UNLOCK command: ok
+I (70001) app: state LOCKED -> UNLOCKING
+I (70002) app: screen OPEN (0/6)
+I (71050) app: state UNLOCKING -> WAITING_DOOR_OPEN
+I (71051) app: screen OPEN (0/6)
+I (86100) app: state WAITING_DOOR_OPEN -> LOCKED
+I (86101) app: screen IDLE (0/6)
+I (90000) app: UNLOCK command: expired
+I (90500) app: DENY command: ok
+I (91000) app: unsupported command: unsupported
+I (95000) app: code list version 8 saved, 2 codes for this slot
+I (95001) app: SYNC_CODES command: ok

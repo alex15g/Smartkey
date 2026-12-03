@@ -1,0 +1,29 @@
+W (60123) mqtt: disconnected
+I (60125) net: mode ONLINE -> DEGRADED
+I (60130) journal: event seq 42 saved
+show
+wifi ssid: example-ssid
+wifi password: set
+mqtt host: 192.0.2.10
+mqtt port: 1885
+mqtt user: -
+mqtt password: not set
+device id: hil-box-01
+slot: 1
+configuration: complete
+reboot
+rebooting
+ets Jul 29 2019 12:21:46
+
+rst:0xc (SW_CPU_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)
+I (310) app: reset reason SW (3)
+I (318) app: door closed, key present
+I (402) app: offline code list version 7, 1 codes for this slot
+I (412) journal: 1 events waiting, 0 used offline codes, next seq 43
+I (430) app: smartkey firmware 0.2.0 started, state LOCKED, mode DEGRADED
+I (575) offline: pbkdf2 variant 2: 33240 us per 1000 iterations, time limit 55000 ms
+I (2900) wifi: connected
+I (4800) clock: clock source backend, sntp has not answered
+W (5000) mqtt_client: Error transport connect
+I (20000) mqtt: connected
+I (20150) net: mode DEGRADED -> ONLINE

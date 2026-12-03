@@ -1,0 +1,17 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+I (29) boot: ESP-IDF v5.4.1 2nd stage bootloader
+I (312) app: reset reason POWERON (1)
+I (318) app: door closed, key present
+I (402) app: offline code list version 7, 1 codes for this slot
+I (410) journal: nvs entries: 212 used, 418 free, a journal write needs about 145
+I (412) journal: 0 events waiting, 0 used offline codes, next seq 41
+I (430) app: smartkey firmware 0.2.0 started, state LOCKED, mode DEGRADED
+I (580) offline: pbkdf2 variant 2: 33012 us per 1000 iterations, time limit 55000 ms
+I (2950) wifi: connected
+I (3990) mqtt: connected
+I (5120) clock: clock source sntp
+I (5160) net: mode DEGRADED -> ONLINE
+I (5170) journal: event seq 41 saved

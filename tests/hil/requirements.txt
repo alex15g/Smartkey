@@ -1,0 +1,5 @@
+#tools of the hardware tests only, installed in tests/hil/.venv; nothing here goes into the backend, frontend or firmware
+pytest>=8.3,<10
+pyserial==3.5
+paho-mqtt>=2.1,<3
+requests>=2.32,<3
