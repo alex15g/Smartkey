@@ -1,22 +1,20 @@
-#copy to start-dev.ps1 (ignored by git) and replace every <set-me> with your own value
+#start-dev.ps1 reads these variables from the environment and fails with a clear message if one is missing
+#to keep them in a file, copy this file to start-dev.local.ps1 (ignored by git) and fill in the values
 #generate a 32 byte key in PowerShell:
 #  [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }) -as [byte[]])
 #keep the keys that already encrypted your development data, new keys make stored messages and feed urls unreadable
-$env:SPRING_PROFILES_ACTIVE = "development"
-$env:SMARTKEY_MESSAGE_ENCRYPTION_KEY = "<set-me>"
-$env:SMARTKEY_MESSAGE_ENCRYPTION_KEY_ID = "v1"
-$env:SMARTKEY_ICAL_ENCRYPTION_KEY = "<set-me>"
-$env:SMARTKEY_MQTT_ENABLED = "true"
-$env:SMARTKEY_MESSAGING_TIMEZONE = "Europe/Bucharest"
 
-#smtp is optional in development, set SMARTKEY_SMTP_ENABLED to "false" to skip it
-$env:SMARTKEY_SMTP_ENABLED = "true"
-$env:SMARTKEY_SMTP_HOST = "smtp.gmail.com"
-$env:SMARTKEY_SMTP_PORT = "587"
-$env:SMARTKEY_SMTP_STARTTLS = "true"
-$env:SMARTKEY_SMTP_USERNAME = "<set-me>"
-#for gmail this is an app password, never your account password
-$env:SMARTKEY_SMTP_PASSWORD = "<set-me>"
-$env:SMARTKEY_SMTP_FROM = "<set-me>"
+#required
+$env:SMARTKEY_MESSAGE_ENCRYPTION_KEY = ""
+$env:SMARTKEY_ICAL_ENCRYPTION_KEY = ""
 
-mvn spring-boot:run
+#smtp is optional in development and off by default
+#when SMARTKEY_SMTP_ENABLED is "true" the username, password and from address are required
+#for gmail the password is an app password, never your account password
+$env:SMARTKEY_SMTP_ENABLED = "false"
+$env:SMARTKEY_SMTP_USERNAME = ""
+$env:SMARTKEY_SMTP_PASSWORD = ""
+$env:SMARTKEY_SMTP_FROM = ""
+
+#optional, defaults in start-dev.ps1: SPRING_PROFILES_ACTIVE, SMARTKEY_MESSAGE_ENCRYPTION_KEY_ID,
+#SMARTKEY_MQTT_ENABLED, SMARTKEY_MESSAGING_TIMEZONE, SMARTKEY_SMTP_HOST, SMARTKEY_SMTP_PORT, SMARTKEY_SMTP_STARTTLS

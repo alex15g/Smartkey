@@ -7,3 +7,16 @@ sdkconfig.old
 build/
 managed_components/
 dependencies.lock
+
+#secrets and local state
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+stack-state.json
+*.log
+

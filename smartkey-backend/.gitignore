@@ -102,3 +102,6 @@ AGENTS.md
 /docs/development/IMPLEMENTATION_LOG.md
 /docs/development/NEXT_TASKS.md
 /docs/development/CODEX_HANDOFF_SMARTKEY.md
+#hil stack state (normally outside the repository)
+stack-state.json
+
