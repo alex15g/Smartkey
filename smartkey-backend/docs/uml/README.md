@@ -2,6 +2,8 @@
 
 > These diagrams are the design documentation made at the start of the project and may differ from the current implementation. For diagrams that match the current code, see [../architecture.md](../architecture.md).
 
+The project presentation from the start of the semester is [../presentation/SmartKey_Prezentare.pdf](../presentation/SmartKey_Prezentare.pdf): design documentation that may differ from the current implementation (see [../architecture.md](../architecture.md)).
+
 The diagrams are in Romanian, as they were drawn. The table says, for each one, whether it still matches the code (checked against the entities, the Flyway migrations, `ReservationStatus`, `DeviceEventService`, `AccessVerificationService`, the messaging dispatcher and `pom.xml`).
 
 | File | What it shows | State compared with the code |

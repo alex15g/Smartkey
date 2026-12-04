@@ -12,6 +12,7 @@ Where two documents disagree, the source code and the tests win.
 | [architecture.md](architecture.md) | diagrams drawn from the code: system, data model, reservation states, key box mode, opening with a code, check-in and check-out, offline mode | everyone |
 | [development/ARCHITECTURE.md](development/ARCHITECTURE.md) | how the current system works, module by module: boundaries, flows, scheduled jobs, provisioning, production layout | developers |
 | [uml/README.md](uml/README.md) | the UML design diagrams from the start of the project (Romanian), with a table of what still matches the code | everyone |
+| [presentation/SmartKey_Prezentare.pdf](presentation/SmartKey_Prezentare.pdf) | the project presentation from the start of the semester (Romanian); design documentation that may differ from the current code | everyone |
 
 ## Contracts and reference
 

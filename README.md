@@ -415,6 +415,7 @@ The full index is [smartkey-backend/docs/README.md](smartkey-backend/docs/README
 
 - [Architecture diagrams](smartkey-backend/docs/architecture.md): system, data model, state machines, sequences
 - [Design diagrams (UML)](smartkey-backend/docs/uml/README.md): the diagrams from the start of the project, with how far each one still matches the code
+- [Project presentation](smartkey-backend/docs/presentation/SmartKey_Prezentare.pdf) (PDF, Romanian): the presentation from the start of the semester; design documentation that may differ from the current implementation (see [architecture.md](smartkey-backend/docs/architecture.md))
 - [Architecture notes](smartkey-backend/docs/development/ARCHITECTURE.md): modules, scheduled jobs, provisioning, production layout
 - [MQTT contract](smartkey-backend/docs/mqtt-protocol.md) (Romanian) and [REST API notes](smartkey-backend/docs/api.md)
 - [Security](smartkey-backend/docs/SECURITY.md)
