@@ -399,6 +399,17 @@ async function scrollToHeading(page, text) {
   await page.waitForTimeout(500);
 }
 
+//adds the extra demo key boxes that are still missing, so a second run does not fail
+async function addExtraBoxes() {
+  const token = await login(ownerEmail, ownerPassword);
+  const existing = (await call("GET", "/api/key-boxes", token)).map((box) => box.deviceId);
+  const extra = [["demo-box-2", "Key box - parking area"], ["demo-box-3", "Key box - riverside path"],
+    ["demo-box-4", "Key box - workshop"], ["demo-box-5", "Key box - guest house"]];
+  for (const [deviceId, name] of extra) {
+    if (!existing.includes(deviceId)) await call("POST", "/api/key-boxes", token, { deviceId, name });
+  }
+}
+
 //the key box is shown online only while the simulator that seeded it is still connected
 async function capture() {
   if (!existsSync(statePath)) fail("run the seed step first");
@@ -416,11 +427,6 @@ async function capture() {
     await scrollToHeading(owner, "Calendar and list");
     await shoot(owner, "10-owner-calendar.png");
 
-    //a stay with a deposit shows the payment state under the list of status badges
-    await owner.locator("summary").filter({ hasText: "Paul Exemplu" }).click();
-    await scrollToHeading(owner, "Reservation list");
-    await shoot(owner, "11-owner-reservations.png");
-
     await openSection(owner, "Notifications");
     await owner.evaluate(() => window.scrollTo(0, 0));
     await shoot(owner, "12-owner-alerts.png");
@@ -430,6 +436,11 @@ async function capture() {
     await owner.evaluate(() => window.scrollTo(0, 0));
     await shoot(owner, "13-owner-devices.png");
 
+    //more key boxes, all open, make the left column as long as the templates so the frame has no empty half
+    await addExtraBoxes();
+    await owner.reload();
+    await openSection(owner, "Devices & messages");
+    for (const summary of await owner.locator("details > summary").all()) await summary.click();
     await scrollToHeading(owner, "Templates");
     //the arrival instructions template, its preview uses sample values and no access code
     const arrivalTemplate = owner.locator('section[aria-label^="D3"]');

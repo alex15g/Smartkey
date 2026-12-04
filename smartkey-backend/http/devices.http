@@ -2,13 +2,13 @@
 POST http://localhost:8080/api/auth/login
 Content-Type: application/json
 
-{ "email": "PUNE-EMAIL", "password": "PUNE-PAROLA" }
+{ "email": "YOUR-EMAIL", "password": "YOUR-PASSWORD" }
 
 ###
 @token = YOUR-ACCESS-TOKEN
-@cabinId = PUNE-ID-CABANA
-@reservationId = PUNE-ID-REZERVARE
-@keyBoxId = PUNE-ID-CUTIE-DIN-RASPUNSUL-DE-LA-PASUL-2
+@cabinId = YOUR-CABIN-ID
+@reservationId = YOUR-RESERVATION-ID
+@keyBoxId = YOUR-KEY-BOX-ID-FROM-STEP-2
 
 ### 2. register the key box, deviceId must be the same as --device of the simulator
 POST http://localhost:8080/api/key-boxes
