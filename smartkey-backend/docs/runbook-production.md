@@ -2,7 +2,7 @@
 
 For the person who runs the server. Installation steps are in [`deploy/README.md`](../deploy/README.md). All commands run from the repository root on the server. Abbreviation used below:
 
-```
+```bash
 DC="docker compose -f docker-compose.prod.yml --env-file .env.prod"
 ```
 
@@ -39,9 +39,9 @@ What must be backed up, and what is lost without it:
 | Broker data volume (`smartkey-prod-mosquitto-data`, holds `dynamic-security.json`) | `docker run --rm -v smartkey-prod-mosquitto-data:/d -v "$PWD/backups:/b" alpine tar -C /d -czf /b/mosquitto-data.tar.gz .` | the accounts of all key boxes (they can be issued again from the portal, one by one) |
 | `deploy/certs/` | copy by hand | certificates can be issued again, a lab CA means every box must trust the new CA |
 
-Schedule the two scripts with cron (example, daily at 02:30), and copy `./backups` off the server (another machine or object storage). Backups are not encrypted by the scripts and contain guest data: encrypt them before they leave the server, store them with restricted access, and delete them according to the privacy retention you decided (DEC-11).
+Schedule the two scripts with cron (example, daily at 02:30), and copy `./backups` off the server (another machine or object storage). Backups are not encrypted by the scripts and contain guest data: encrypt them before they leave the server, store them with restricted access, and delete them according to the privacy retention you decide (the default retention of guest data is a provisional value).
 
-```
+```text
 30 2 * * * cd /opt/smartkey && bash deploy/backup/pg-backup.sh && bash deploy/backup/media-backup.sh >> backups/backup.log 2>&1
 ```
 
@@ -65,7 +65,7 @@ Restore test: do it once after the first installation and after every change of 
 |---|---|
 | `SMARTKEY_JWT_SECRET` | change it, restart the backend. Everybody is signed out (access tokens become invalid); refresh tokens are stored hashed and stay valid, so users re-login only when the access token expires |
 | `SMARTKEY_ACCESS_PEPPER` | **do not change while PINs exist**: every issued PIN stops working. Change only together with reissuing all PINs |
-| `SMARTKEY_MESSAGE_ENCRYPTION_KEY`, `SMARTKEY_ICAL_ENCRYPTION_KEY` | there is no keyring (S-4). A new key makes old data unreadable. Procedure: wait until no guest message is waiting to be sent, change the key, re-enter every iCal feed URL in the portal, and accept that old stored messages cannot be read any more. Plan it, do not do it in a hurry |
+| `SMARTKEY_MESSAGE_ENCRYPTION_KEY`, `SMARTKEY_ICAL_ENCRYPTION_KEY` | there is no keyring (one active key only). A new key makes old data unreadable. Procedure: wait until no guest message is waiting to be sent, change the key, re-enter every iCal feed URL in the portal, and accept that old stored messages cannot be read any more. Plan it, do not do it in a hurry |
 | database password | `docker exec smartkey-prod-postgres sh -c 'psql -U "$POSTGRES_USER" -c "alter user \"$POSTGRES_USER\" password '"'"'<new>'"'"'"'`, then the same value in `.env.prod`, then `$DC up -d backend` |
 | broker backend and admin accounts | change them in the broker with `mosquitto_ctrl` (see `mosquitto/dynsec-setup.sh`) and the same values in `.env.prod`, then `$DC up -d backend` |
 | key box passwords | owner portal, "issue credentials" for the box; the old password stops working at once |
@@ -86,4 +86,4 @@ After any secret was exposed (log, chat, screenshot, git): rotate it first, inve
 
 ## 7. Not covered yet
 
-Metrics and dashboards (I-3, needs a dependency), alerting on a failed backup, off-site storage, a public certificate for the broker (S-1), high availability, and the delivery of the broker password to the physical box (H-2). Until these exist, check the status and the last backup by hand every day.
+Metrics and dashboards (they need a new dependency), alerting on a failed backup, off-site storage, a public certificate for the broker, high availability, and the delivery of the broker password to the physical box (it is typed in the serial console of the firmware). Until these exist, check the status and the last backup by hand every day.

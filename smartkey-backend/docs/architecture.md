@@ -1,6 +1,6 @@
 # SmartKey architecture diagrams
 
-The diagrams below are drawn from the code: the Flyway migrations (`src/main/resources/db/migration`), `ReservationStatus`, `DeviceEventService`, the access services and the firmware state machine. The overview is in the [root README](../../README.md); the module-by-module description is in [development/ARCHITECTURE.md](development/ARCHITECTURE.md) and the message formats are in [mqtt-protocol.md](mqtt-protocol.md).
+The diagrams below are drawn from the code: the Flyway migrations (`src/main/resources/db/migration`), `ReservationStatus`, `DeviceEventService`, the access services and the firmware state machine. The overview is in the [root README](../../README.md); the module-by-module description (boundaries, device channel rules, scheduled jobs, provisioning, production layout) is in [backend-modules.md](backend-modules.md) and the message formats are in [mqtt-protocol.md](mqtt-protocol.md).
 
 ## Contents
 

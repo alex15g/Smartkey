@@ -8,7 +8,7 @@ toate valorile de schimbat sunt intr-un singur fisier: `src/app_config.h`.
 
 montajul final:
 
-```
+```text
 adaptor 19.5 V -> XL4015 (aprox 14 V) -> dioda D1 -> sina (aprox 13.4 V cu adaptor)
                        |                               |-- baterie 12 V 5 Ah (direct pe sina)
                        |                               |-- LM2596 -> 5 V -> ESP32 (VIN)
@@ -48,7 +48,7 @@ in `src/app_config.h`:
 
 apoi, din PowerShell, in folderul `firmware`:
 
-```
+```powershell
 pio run -e esp32dev -t upload
 pio device monitor
 ```
@@ -59,7 +59,7 @@ pio device monitor
 
 la fiecare 10 s apare o linie de forma:
 
-```
+```text
 I (12345) power: calibration: mains 13.95 V (divider 13.95 V, pin 607 mV, adc 1712); battery 13.38 V (divider 13.38 V, pin 582 mV, adc 1640)
 ```
 
@@ -85,14 +85,14 @@ daca diferenta este sub 0.10 V, nu schimba nimic. altfel, calculeaza corectia.
 
 cand ai doar adaptorul si bateria:
 
-```
+```text
 gain = tensiune multimetru / tensiune divider din log
 offset = 0
 ```
 
 exemplu: logul arata `divider 13.20 V`, multimetrul arata 13.45 V.
 
-```
+```text
 gain = 13.45 / 13.20 = 1.0189
 ```
 
@@ -104,7 +104,7 @@ verificare in al doilea punct: scoate adaptorul. bateria singura are aprox 12.4 
 
 folosita cand varianta simpla e buna intr-un punct dar gresita in altul. ai nevoie de o sursa reglabila pusa **in locul adaptorului** (pentru retea) sau **in locul bateriei** (pentru baterie). alege doua tensiuni departate, de ex. 10 V si 14 V. doua puncte apropiate (de ex. 12.6 V si 13.4 V) dau un gain gresit, pentru ca o eroare de 0.01 V a multimetrului se mareste mult.
 
-```
+```text
 gain   = (M2 - M1) / (L2 - L1)
 offset = M1 - gain * L1          (in volti, apoi inmultit cu 1000 pentru mV)
 ```
@@ -113,7 +113,7 @@ unde `L1`, `L2` sunt valorile `divider` din log si `M1`, `M2` valorile multimetr
 
 exemplu: la 10 V logul arata 9.85 V, la 14 V logul arata 13.78 V; multimetrul arata 10.00 V si 14.00 V.
 
-```
+```text
 gain   = (14.00 - 10.00) / (13.78 - 9.85) = 4.00 / 3.93 = 1.0178
 offset = 10.00 - 1.0178 * 9.85 = 10.00 - 10.025 = -0.025 V = -25 mV
 ```

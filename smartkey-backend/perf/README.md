@@ -1,6 +1,6 @@
-# SmartKey performance measurements (CT15)
+# SmartKey performance measurements
 
-Reproducible measurements for the thesis. Everything runs in throwaway containers; the development containers
+Reproducible measurements. Everything runs in throwaway containers; the development containers
 (`smartkey-postgres`, `smartkey-manual-postgres`, `smartkey-mosquitto`) are never touched. Results are written to
 `perf/results/` (ignored by git); the numbers that matter are copied by hand into `docs/performance-report.md`.
 
@@ -56,7 +56,7 @@ numbers include its own CPU use; report the hardware next to them.
 Data in the stack: 10 cabins in one property, about 4,300 reservations (past and future), one key box with
 1,000,000 events (about 5 percent alerts). A thresholds failure makes k6 exit with code 99; the results are still saved.
 
-| Script | What it measures | Thresholds (initial, from the plan) |
+| Script | What it measures | Thresholds (initial) |
 |---|---|---|
 | `01-public-availability.js` | cabin list, cabin detail, availability calendar, search | p95 < 300 ms, errors < 1 % |
 | `02-event-history.js` | `/events` and `/alerts` with a cursor at depth 0 to 990,000 | p95 < 200 ms, errors < 1 % |

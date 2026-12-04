@@ -1,4 +1,4 @@
-# SmartKey – raport de performanță (CT15)
+# SmartKey – raport de performanță
 
 Măsurători din 21 noiembrie 2026, rulate local (**TESTED LOCALLY**), nu pe un server de producție. Toate cifrele de mai jos
 sunt copiate din rezultatele brute (`perf/results/`, ignorate de Git) produse de scripturile din [`perf/`](../perf/README.md);
@@ -16,8 +16,7 @@ nimic nu este estimat. Reproducerea este descrisă în `perf/README.md`.
 | 6 | Citirile publice (listă, detaliu, calendar, căutare) și cotațiile de preț: p95 sub 100 ms la 1 174 req/s, 0 erori. | §4.1 |
 | 7 | Rezervări publice concurente: niciun conflict nedetectat. După 1 295 de rezervări create și 10 947 de refuzuri 409, în baza de date nu există nicio pereche de rezervări active suprapuse, iar slotul "fierbinte" a fost creat o singură dată. | §4.3 |
 
-Concluzia 2 contrazice formularea din `SMARTKEY_MASTER_PLAN.md` (liniile 72 și 197) și din `FEATURE_AUDIT.md` (C5), care descriu
-paginarea keyset ca fiind validată prin `EXPLAIN ANALYZE`. **Corectată prin P-1 (aprobat de utilizator): cele două interogări folosesc acum comparația pe tuplu; cifrele "înainte" și "după" sunt în §7.** Constatările 2–5 de mai sus descriu starea *dinainte* de P-1.
+Concluzia 2 contrazice ideea că paginarea keyset din cod ar fi fost deja validată prin `EXPLAIN ANALYZE`: forma scrisă inițial nu folosea indexul ca interval. **Corectat: cele două interogări folosesc acum comparația pe tuplu; cifrele "înainte" și "după" sunt în §7.** Constatările 2–5 de mai sus descriu starea *dinainte* de această optimizare.
 
 ## 2. Mediu și metodologie
 
@@ -36,7 +35,7 @@ Metodă:
 
 - fiecare interogare EXPLAIN rulează de trei ori, se raportează a treia (cache cald); `EXPLAIN (ANALYZE, BUFFERS)`, timpii sunt `Execution Time`;
 - k6: 15 s de creștere, pauza principală, 10 s de scădere; "mediană" = p50; throughput = cereri totale / durata totală a rulării (inclusiv rampele);
-- pragurile inițiale (D8) au fost păstrate neschimbate: p95 < 300 ms pentru citiri publice și rezervări, p95 < 200 ms pentru istoric, erori < 1 % (fără 429 intenționate);
+- pragurile inițiale au fost păstrate neschimbate: p95 < 300 ms pentru citiri publice și rezervări, p95 < 200 ms pentru istoric, erori < 1 % (fără 429 intenționate);
 - o primă rulare a scenariului 01, făcută prin portul publicat de Docker Desktop (`host.docker.internal`), a avut 38 de cereri cu status 0 (`dial: i/o timeout`) la începutul rampei. Cauza era proxy-ul de porturi, nu backendul, așa că rularea a fost **aruncată** și scenariile s-au mutat în rețeaua Docker a stack-ului. Cifrele de mai jos sunt cele din rularea curată.
 
 ## 3. Keyset față de OFFSET (`EXPLAIN (ANALYZE, BUFFERS)`)
@@ -71,7 +70,7 @@ Timpii de planificare sunt sub 0,2 ms în toate cazurile.
 | 25 000 | 22,019 ms, 11 205 buffere (sortare pe disc: `external merge`, 2 520 kB) | 199,233 ms, 499 075 buffere |
 
 La alerte, planificatorul alege alt plan pentru OFFSET (bitmap + sortare), care la adâncime este mai rapid decât forma OR a keyset-ului. Forma row value nu era în prima rulare a
-benchmark-ului; a fost adăugată pentru P-1 și măsurată în §7.
+benchmark-ului; a fost adăugată pentru optimizarea descrisă în §7 și măsurată acolo.
 
 ### Utilizarea indexurilor după benchmark
 
@@ -83,7 +82,7 @@ benchmark-ului; a fost adăugată pentru P-1 și măsurată în §7.
 | `device_events_pkey` | 0 | 37 MB |
 
 Tabelul are 91 MB. `idx_device_events_box_time` (V8) este prefix al lui `device_events_box_cursor_idx`, dar **nu este neutilizat**: planificatorul îl alege pentru interogările pe alerte
-(`type in (...)` nu permite ordonarea direct din `device_events_alert_cursor_idx`) și pentru o parte din măsurătorile OFFSET/OR. Ștergerea lui nu este justificată de aceste date (decizia D6 rămâne: nu se șterge).
+(`type in (...)` nu permite ordonarea direct din `device_events_alert_cursor_idx`) și pentru o parte din măsurătorile OFFSET/OR. Ștergerea lui nu este justificată de aceste date (indexul rămâne).
 
 ## 4. Teste de încărcare (k6)
 
@@ -142,7 +141,7 @@ Prima pagină durează 2 ms singură, dar 105 ms mediană sub 30 VU: cererile a�
 La adâncimea 990 000, `/events`: 4 502,4 / 6 196,0 / 7 298,2 ms; la adâncimea 0: 1 311,0 / 2 903,0 / 3 759,4 ms. **Pragul nu a fost atins.**
 Throughput-ul scade de 10 ori față de rularea B, pentru că interogările adânci ocupă cele 2 CPU ale bazei de date și cele 10 conexiuni ale pool-ului.
 
-Rulările k6 nu izolează singure cauza: legătura cu predicatul OR rezultă din tabelul A (aceeași interogare, același plan, același cost la aceeași adâncime). Rulările de mai sus sunt cele *dinainte* de P-1; rulările "după" sunt în §7.
+Rulările k6 nu izolează singure cauza: legătura cu predicatul OR rezultă din tabelul A (aceeași interogare, același plan, același cost la aceeași adâncime). Rulările de mai sus sunt cele *dinainte* de optimizare; rulările "după" sunt în §7.
 
 ### 4.3 Rezervări concurente – `03-booking-stress.js` (40 VU, 1 min)
 
@@ -176,17 +175,17 @@ Observații:
 - datele sunt sintetice: o singură proprietate cu 10 cabane și o cutie cu 1 000 000 de evenimente, distribuție uniformă în timp;
 - pool-ul Hikari (10 conexiuni) și limita de 2 CPU pentru baza de date influențează pragul de saturare; nu s-au variat;
 - un singur set de rulări pe scenariu, fără repetări și fără intervale de încredere; diferențele de câteva procente nu sunt semnificative;
-- latența de la cod la deschidere (firmware) și rularea a două instanțe de backend nu fac parte din CT15 (rămân în T-4/H-2);
-- tabelul B nu include forma row value (măsurată doar în §7); rulările §4.2 sunt cele dinainte de P-1;
+- latența de la cod la deschidere (firmware) și rularea a două instanțe de backend nu fac parte din aceste măsurători (nu au fost măsurate);
+- tabelul B nu include forma row value (măsurată doar în §7); rulările §4.2 sunt cele dinainte de optimizare;
 - în §7 stack-ul a fost reconstruit și reîncărcat cu date (aceleași scripturi și volum, dar o instanță nouă, cu alte identificatoare și alte valori aleatorii), iar portul gazdei a fost 18080 în loc de 8080 (8080 nu era disponibil pe gazdă); k6 rulează tot în rețeaua stack-ului, deci portul nu influențează cifrele.
 
-## 6. Decizii deschise pentru utilizator
+## 6. Observații rămase
 
-1. **Interogările keyset din `DeviceEventRepository`** (`findPageBefore`, `findAlertsBefore`): **rezolvat prin P-1** (comparație pe tuplu, HQL 6, fără schimbarea contractului REST); vezi §7.
-2. **Denumirea `access_events`** din Master Plan nu există în schemă: istoricul de acces este `device_events` (V8). `access_attempts` (V6) are doar indexul `(cabin_id, attempted_at)` și nicio paginare.
-3. **Pragurile D8** au fost lăsate neschimbate; decizia utilizatorului: pragul de 200 ms pentru istoric rămâne. După P-1 este atins în toate rulările (§7).
+1. **Interogările keyset din `DeviceEventRepository`** (`findPageBefore`, `findAlertsBefore`): **rezolvat** prin comparația pe tuplu (HQL 6, fără schimbarea contractului REST); vezi §7.
+2. **Istoricul de acces** este în `device_events` (V8); nu există o tabelă `access_events`. `access_attempts` (V6) are doar indexul `(cabin_id, attempted_at)` și nicio paginare.
+3. **Pragurile** au fost lăsate neschimbate: pragul de 200 ms pentru istoric rămâne. După optimizare este atins în toate rulările (§7).
 
-## 7. Înainte vs. După optimizarea P-1
+## 7. Înainte vs. după optimizarea comparației pe tuplu
 
 **Modificarea** ([`DeviceEventRepository`](../src/main/java/com/smartkey/device/domain/DeviceEventRepository.java)): în `findPageBefore` și `findAlertsBefore`, predicatul
 `e.occurredAt < :beforeAt or (e.occurredAt = :beforeAt and e.id < :beforeId)` a devenit `(e.occurredAt, e.id) < (:beforeAt, :beforeId)`. Rămâne HQL (Hibernate 6.6 traduce comparația pe tuplu în `ROW(occurred_at, id) < ROW(...)` pentru PostgreSQL); nu a fost nevoie de `nativeQuery`, care ar fi cerut legarea manuală a enum-ului `EventType`.
@@ -198,7 +197,7 @@ Suita completă nu a fost rulată în această etapă.
 
 ### 7.1 EXPLAIN (ANALYZE) – aceeași rulare de benchmark, 1 000 000 de rânduri
 
-Execution Time, a treia rulare (cache cald). "OR" = forma dinainte de P-1; "tuplu" = forma de acum.
+Execution Time, a treia rulare (cache cald). "OR" = forma dinainte de optimizare; "tuplu" = forma de acum.
 
 | Interogare | Poziție | OR (înainte) | Tuplu (după) |
 |---|---|---|---|
@@ -212,7 +211,7 @@ Execution Time, a treia rulare (cache cald). "OR" = forma dinainte de P-1; "tupl
 
 - evenimente: forma tuplu are `Index Cond: (key_box_id = ... AND ROW(occurred_at, id) < ROW(...))` pe `device_events_box_cursor_idx`, fără `Rows Removed by Filter`;
 - alerte: forma tuplu folosește `device_events_box_cursor_idx` cu aceeași `Index Cond` pe tuplu (la poziția 1 000, `idx_device_events_box_time` cu `occurred_at <= ...`), iar `type in (...)` rămâne `Filter` care respinge între 920 și 1 100 de rânduri, față de 20 519–495 856 în forma OR (buffere: 982–1 161, față de aproximativ 20 000–499 000);
-- alerte: forma tuplu a fost măsurată pentru prima dată aici (nu exista în CT15); la alerte filtrul pe tip rămâne, dar nu mai crește cu adâncimea;
+- alerte: forma tuplu a fost măsurată pentru prima dată aici (nu exista în prima rulare); la alerte filtrul pe tip rămâne, dar nu mai crește cu adâncimea;
 - valorile OR diferă cu câteva procente de cele din §3 (de exemplu 251,9 ms față de 244,7 ms la 590 000): variație între rulări (două rulări ale benchmark-ului).
 
 ### 7.2 k6 – `02-event-history.js` prin API (1 000 000 de evenimente, aceeași configurație, pragul p95 < 200 ms)
@@ -248,6 +247,6 @@ Latența de aproximativ 65 ms p95 la 30 VU este acum cea a cozii de cereri pe un
 
 - o singură rulare pe scenariu, fără repetări sau intervale de încredere; stack-ul "după" este o instanță nouă, cu date generate din aceleași scripturi, deci cursoarele nu sunt aceleași rânduri ca "înainte";
 - scenariile 01 și 03 nu au fost rulate din nou (interogările lor nu au fost modificate);
-- `idx_device_events_box_time`: neschimbat (D6); planificatorul îl mai alege la alerte pentru poziții mici;
+- `idx_device_events_box_time`: neschimbat; planificatorul îl mai alege la alerte pentru poziții mici;
 - nu s-a rulat suita completă de teste, doar `KeyBoxControllerIntegrationTest` și `SimulatedKeyBoxTest`;
 - nu s-a testat pe un server real și nu s-a variat pool-ul Hikari.

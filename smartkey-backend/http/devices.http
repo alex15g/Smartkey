@@ -5,7 +5,7 @@ Content-Type: application/json
 { "email": "PUNE-EMAIL", "password": "PUNE-PAROLA" }
 
 ###
-@token = PUNE-ACCESS-TOKEN
+@token = YOUR-ACCESS-TOKEN
 @cabinId = PUNE-ID-CABANA
 @reservationId = PUNE-ID-REZERVARE
 @keyBoxId = PUNE-ID-CUTIE-DIN-RASPUNSUL-DE-LA-PASUL-2

@@ -1,6 +1,6 @@
 # Guest messaging operations
 
-The messaging module implements owner-managed D1 templates, automated D2–D6 emails, reservation-relative D8 scheduling, and the D9 message log and retry path. D10 supplies an SMTP adapter. The frontend uses it too: the guest page `/reservations/[token]` and the owner template editor and message log; no SMS/WhatsApp channel is included. `docs/api.md` documents the HTTP contract.
+The messaging module implements owner-managed message templates, the automated guest emails D2–D6 (and the change, cancellation and payment reminder emails below), their scheduling relative to the reservation, the message log with its retry path, and an SMTP adapter. The frontend uses it too: the guest page `/reservations/[token]` and the owner template editor and message log; no SMS/WhatsApp channel is included. `docs/api.md` documents the HTTP contract.
 
 ## Transactional message outbox
 
@@ -53,7 +53,7 @@ The worker decrypts only when it is ready to call the sender. It clears the encr
 
 The implementation has one active encryption key and no keyring. Rotation therefore requires an operational drain/cancel-and-regenerate procedure for pending encrypted messages and guest links. Changing the key ID without decryptable old-key support makes existing ciphertext unreadable; processing fails closed and clears the payload rather than sending corrupted or unprotected content. The key must be backed up and delivered through the deployment secret manager. Losing it can make pending messages unrecoverable.
 
-## Guest data retention (S-3)
+## Guest data retention
 
 When a reservation is anonymized (daily job after the retention period, or the owner action), unsent messages are cancelled with their encrypted payload cleared, the guest link is revoked and its ciphertext cleared, and `guest_messages.recipient_email` becomes `anonymized@invalid`. Message rows, types, statuses and timestamps stay for the delivery history. Only finished reservations (`CHECKED_OUT`, `CANCELLED`, `REJECTED`) are anonymized, so a manual anonymization right after check-out also cancels a not yet sent post-stay message.
 
@@ -61,7 +61,7 @@ When a reservation is anonymized (daily job after the retention period, or the o
 
 Templates are scoped to the authenticated owner and a message type (D2–D6, D2A, D7). Substitution accepts only the allowlisted variables; arbitrary expressions are not evaluated. The payment variables are type specific: `totalPrice` is valid for `D7_RESERVATION_CHANGED` and `D7_PAYMENT_REMINDER`, `amountDue` and `dueDate` only for `D7_PAYMENT_REMINDER` (amounts include the currency). `POST /api/message-templates/preview` renders any template text with fixed sample values (no reservation, guest link, PIN or email is involved) and the owner UI shows the result in a sandboxed frame. The renderer escapes values for HTML and restricts tags and anchor attributes. An invalid template fails its message with a sanitized category and must not expose its contents in logs or the message API. D6 has an owner-customizable template. No per-owner review URL is currently available in the property model or settings, so D6 does not add a review link.
 
-The owner API returns templates and delivery metadata, but never the encrypted payload or rendered email. A guest link exposes only the read-only reservation response described in `docs/api.md`. The frontend route is `/reservations/{token}`, which calls `/api/public/reservations/{token}`. The guest link is created with the booking (also returned as `guestReservationUrl`) and later messages reuse the same token while it is valid; it expires at check-out plus `SMARTKEY_GUEST_LINK_RETENTION`. Editing a reservation revokes the link; when dates, guest count or price changed, the `D7_RESERVATION_CHANGED` email carries a fresh link (this also covers a `PENDING` request, closing the FN-04 limitation). A name or email only edit still revokes the link without an email. PINs are never shown on the guest page (DEC-06).
+The owner API returns templates and delivery metadata, but never the encrypted payload or rendered email. A guest link exposes only the read-only reservation response described in `docs/api.md`. The frontend route is `/reservations/{token}`, which calls `/api/public/reservations/{token}`. The guest link is created with the booking (also returned as `guestReservationUrl`) and later messages reuse the same token while it is valid; it expires at check-out plus `SMARTKEY_GUEST_LINK_RETENTION`. Editing a reservation revokes the link; when dates, guest count or price changed, the `D7_RESERVATION_CHANGED` email carries a fresh link (this also covers a `PENDING` request). A name or email only edit still revokes the link without an email. PINs are never shown on the guest page.
 
 ## SMTP configuration and verification
 

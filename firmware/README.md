@@ -1,6 +1,6 @@
 # firmware smartkey
 
-firmware pentru cutia de chei (ESP32 DevKit 30 de pini), scris in C pe ESP-IDF 5.4 si FreeRTOS, construit cu PlatformIO (`espressif32 @ 6.10.0`). contractul cu backend-ul este `docs/mqtt-protocol.md`, iar cerintele sunt in sectiunea 7 din `SMARTKEY_MASTER_PLAN.md`.
+firmware pentru cutia de chei (ESP32 DevKit 30 de pini), scris in C pe ESP-IDF 5.4 si FreeRTOS, construit cu PlatformIO (`espressif32 @ 6.10.0`). contractul cu backend-ul este `smartkey-backend/docs/mqtt-protocol.md`, iar descrierea detaliata a firmware-ului este in `smartkey-backend/docs/firmware/FIRMWARE.md`.
 
 ## structura
 
@@ -19,7 +19,7 @@ firmware pentru cutia de chei (ESP32 DevKit 30 de pini), scris in C pe ESP-IDF 5
 | `test` | teste Unity care ruleaza pe PC (mediul native) |
 | `sdkconfig.defaults` | watchdog, brownout, partitie mare, optiuni mqtt |
 
-`smartkey_core`, `smartkey_proto`, `ui_core` si `rfid_core` nu includ headere ESP-IDF, de aceea se testeaza pe PC. detalii: `docs/firmware/FIRMWARE.md` din backend, documentatia de hardware se adauga dupa montajul final.
+`smartkey_core`, `smartkey_proto`, `ui_core` si `rfid_core` nu includ headere ESP-IDF, de aceea se testeaza pe PC. detalii: [FIRMWARE.md](../smartkey-backend/docs/firmware/FIRMWARE.md) (in engleza), ce s-a verificat pe placa: [BOARD_VERIFICATION.md](../smartkey-backend/docs/firmware/BOARD_VERIFICATION.md). documentatia de hardware se adauga dupa montajul final.
 
 ## comenzi
 
@@ -42,7 +42,7 @@ la incarcare: alimentarea de 12 V a incuietorii scoasa din priza, USB si VIN nic
 
 in monitorul serial (115200). fara configuratie completa reteaua nu porneste.
 
-```
+```text
 wifi <ssid> <parola>
 mqtt <host> <port> [user] [parola]
 device <deviceId> <slot>
@@ -54,6 +54,7 @@ reboot
 - valorile cu spatii se pun intre ghilimele. la tastare parolele apar ca `*`.
 - `host` fara `mqtt://`. `deviceId` trebuie sa fie identic cu cel inregistrat in portal.
 - parolele stau in NVS necriptat: cine are placa in mana le poate citi. nu exista valori implicite in cod.
+
 ## decizii
 
 - **masina de stari separata de hardware.** `box_fsm_handle(event) -> actions` nu atinge pini: primeste evenimente si intoarce actiuni (puls, trimite cod, beep, ecran). asa se testeaza fiecare tranzitie pe PC, inclusiv timeout-urile si depasirea contorului de milisecunde. alternativa (logica direct in task-uri) nu se poate testa fara placa.
@@ -77,15 +78,15 @@ reboot
 
 | etapa | continut | stare |
 |:--|:--|:--|
-| 1 | structura, build, teste pe PC, CI | scrisa, CI nerulat pe GitHub |
-| 2 | masina de stari, garda comenzilor, timp, debounce | scrisa, teste pe PC, verificata pe placa de utilizator |
-| 3 | drivere: incuietoare, tastatura, senzori, buzzer; aplicatia cu task-uri | scrisa, verificata pe placa de utilizator |
-| 4 | afisaj OLED | scrisa, teste pe PC, verificata pe placa de proprietar |
-| 5 | configurare seriala, Wi-Fi, SNTP, MQTT (scan, commands, acks, events, status) | scrisa, teste pe PC pentru logica pura, rulata pe placa de utilizator; fluxurile pana la etapa 8 verificate pe placa de proprietar; SNTP ca rezerva de ceas neverificat pe placa |
-| 6 | RFID (RC522) | scrisa, teste pe PC pentru logica pura, verificata pe placa de proprietar |
-| 7a | mod degradat: SYNC_CODES salvat in NVS, verificare PBKDF2 locala a codurilor offline | scrisa, teste pe PC, verificata pe placa de proprietar |
-| 7a+ | viteza PBKDF2: bucla SHA-256 proprie, task la prioritate 1, 240 MHz, limita de timp, benchmark de dezvoltare | scrisa, teste pe PC, verificata pe placa de proprietar (28.7 s masurat inainte, aprox. 3,96 s dupa) |
-| 7b | OFFLINE_CODE_USED, jurnal offline in NVS | scrisa, teste pe PC, verificata pe placa de proprietar |
+| 1 | structura, build, teste pe PC, CI | scrisa, CI ruleaza pe GitHub (`firmware.yml`) |
+| 2 | masina de stari, garda comenzilor, timp, debounce | scrisa, teste pe PC, verificata pe placa |
+| 3 | drivere: incuietoare, tastatura, senzori, buzzer; aplicatia cu task-uri | scrisa, verificata pe placa |
+| 4 | afisaj OLED | scrisa, teste pe PC, verificata pe placa |
+| 5 | configurare seriala, Wi-Fi, SNTP, MQTT (scan, commands, acks, events, status) | scrisa, teste pe PC pentru logica pura, rulata pe placa; fluxurile pana la etapa 8 verificate pe placa; SNTP ca rezerva de ceas neverificat pe placa |
+| 6 | RFID (RC522) | scrisa, teste pe PC pentru logica pura, verificata pe placa |
+| 7a | mod degradat: SYNC_CODES salvat in NVS, verificare PBKDF2 locala a codurilor offline | scrisa, teste pe PC, verificata pe placa |
+| 7a+ | viteza PBKDF2: bucla SHA-256 proprie, task la prioritate 1, 240 MHz, limita de timp, benchmark de dezvoltare | scrisa, teste pe PC, verificata pe placa (28.7 s masurat inainte, aprox. 3,96 s dupa) |
+| 7b | OFFLINE_CODE_USED, jurnal offline in NVS | scrisa, teste pe PC, verificata pe placa |
 | 8 | alimentare (POWER_LOST, POWER_RESTORED, BATTERY_LOW) | scrisa, teste pe PC, oprita (`POWER_MAINS_ENABLED`, `POWER_BATTERY_ENABLED` false) pana la montaj, neverificata pe placa |
 | 9.9 | alimentare pregatita pentru baterie: calibrare (gain, offset, divizor) per canal in `app_config.h`, senzori deconectati fara evenimente, log de calibrare `POWER_DEBUG_LOG`, ghid `POWER_CALIBRATION.md` | scrisa, teste pe PC, neverificata pe placa |
 | 9.7 | ora de la backend (`TIME`), jurnal NVS de 32 de evenimente cu conversia celui vechi, `droppedEvents` | scrisa, teste pe PC, neverificata pe placa |
@@ -96,6 +97,6 @@ in mod DEGRADED cutia verifica local codul tastat (6 sau 8 cifre) fata de lista 
 
 - buzzer-ul este tratat ca activ (pornit/oprit); un buzzer pasiv ar avea nevoie de PWM.
 - senzorii nelegati apar ca usa deschisa si cheie absenta (pull-up intern).
-- mqtt fara tls deocamdata (codul este pregatit, dar oprit, neverificat pe placa); coada de evenimente este in RAM (64), un reboot o pierde.
-- backend-ul nu afla inca ca un cod a fost folosit offline (`OFFLINE_CODE_USED` vine in etapa 7b).
+- mqtt fara tls deocamdata (codul este pregatit, dar oprit, neverificat pe placa).
+- backend-ul afla ca un cod a fost folosit offline abia la reconectare, cand cutia trimite `OFFLINE_CODE_USED` din jurnal; pana atunci codul ramane activ in portal.
 - NVS nu este criptat: verificatorii codurilor se pot citi cu acces fizic la placa.
