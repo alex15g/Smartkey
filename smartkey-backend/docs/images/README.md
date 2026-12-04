@@ -77,7 +77,10 @@ Remove-Item "$env:LOCALAPPDATA\smartkey-hil\capture-state.json"
 ```
 
 - `all` seeds and captures with one simulator session, so the key box stays online and keeps its real compartment state. `seed` and `capture` run the two halves separately; `capture` alone shows the box offline.
-- The seed runs for about five minutes: it waits two minutes after the last unlock (`smartkey.device.unlock-grace`) so that the forced door opening raises its alert.
+- A second argument saves only the listed screenshots, for example `node scripts\capture-screenshots.mjs all 12,13,15`; the other files stay as they are.
+- The seed runs for about seven minutes: it waits two minutes after the last unlock (`smartkey.device.unlock-grace`) so that the forced door opening raises its alert, then leaves that door open until the backend watchdog raises `DOOR_LEFT_OPEN` (limit 60 s on the test stack, checked every 30 s).
+- `13-owner-devices.png` shows the box state only. The event history is a full-width card under the two columns of the Devices page (about 4000 px lower with the demo data, under the guest message log and the templates), so the state and the history do not fit in one 1440 x 900 frame without changing the page layout.
+- `15-staff-portal.png` uses the cleaning account of the seed, with its task started, two checklist items done and one photo. An invitation gives one permission, so that account has no reservation list; the script refuses the screenshot if that empty list is still in the frame.
 - `capture-state.json` holds the guest link path and the password of the demo staff account made by the seed; it stays outside the repository and is deleted in step 5.
 - `next build` rewrites `frontend/next-env.d.ts`; do not commit that change.
 - Some text stays in Romanian whatever the language: the owner notification messages (written by the backend), the staff portal headings and buttons, and the demo property and cabin descriptions.

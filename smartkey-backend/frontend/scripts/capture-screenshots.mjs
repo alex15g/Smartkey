@@ -3,6 +3,7 @@
 //  node scripts/capture-screenshots.mjs all       seed and capture with one simulator session (recommended)
 //  node scripts/capture-screenshots.mjs seed      adds demo data through the api (fresh test stack only)
 //  node scripts/capture-screenshots.mjs capture   takes the screenshots with playwright
+//  a second argument saves only some screenshots, for example: all 12,13,15
 //settings come from environment variables, nothing secret is printed:
 //  SMARTKEY_CAPTURE_API       backend url, default http://127.0.0.1:8090 (test stack)
 //  SMARTKEY_CAPTURE_SITE      frontend url, default http://127.0.0.1:3000
@@ -35,6 +36,8 @@ const ZONE = "Europe/Bucharest";
 const DEVICE_ID = "demo-box-1";
 const STAFF_EMAIL = "staff.demo@example.test";
 const VIEWPORT = { width: 1440, height: 900 };
+//optional list of screenshot numbers to save, for example 12,13,15; the others are skipped
+const only = process.argv[3]?.split(",").map((value) => value.trim());
 
 function fail(message) {
   console.error(message);
@@ -186,6 +189,9 @@ async function seed() {
   await call("PUT", `/api/cabins/${studio.id}/pricing`, token, pricing(260, 300, 2));
   for (const name of ["cabin-terrace.jpg", "cabin-living-room.jpg", "cabin-kitchen.jpg"]) await uploadPhoto(token, pine.id, name);
   for (const name of ["cabin-bedroom.jpg", "cabin-mountain-view.jpg", "cabin-bathroom.jpg"]) await uploadPhoto(token, studio.id, name);
+  //the cleaning task made at check-out copies this list, the staff portal shows it
+  await call("PUT", `/api/cabins/${pine.id}/checklist`, token, { required: true, items: ["Change the bed linen",
+    "Clean the bathroom", "Empty the stove ash", "Sweep the porch", "Leave the key in the box"] });
   console.log("cabins added");
 
   //a key box with one compartment for each of the first two cabins
@@ -262,7 +268,28 @@ async function seedStays(token, slug, premium, pine, studio, box, simulator) {
   await waitFor("the check-out", async () => (await statusOf(token, checkedOut.id)) === "CHECKED_OUT");
   console.log("check-in and check-out done through the simulator");
 
+  //the staff member starts the cleaning made by the check-out: two items done and one photo
+  const staffToken = await login(STAFF_EMAIL, staffPassword);
+  const range = `from=${encodeURIComponent(localInstant(-1, 0))}&to=${encodeURIComponent(localInstant(30, 0))}`;
+  let tasks = [];
+  await waitFor("the cleaning task", async () => {
+    tasks = await call("GET", `/api/staff/cleaning/tasks?${range}`, staffToken);
+    return tasks.length > 0;
+  });
+  const task = tasks[0];
+  await call("PATCH", `/api/staff/cleaning/tasks/${task.id}`, staffToken, { status: "IN_PROGRESS" });
+  const items = await call("GET", `/api/staff/cleaning/tasks/${task.id}/checklist`, staffToken);
+  for (const item of items.slice(0, 2)) {
+    await call("PATCH", `/api/staff/cleaning/tasks/${task.id}/checklist/${item.id}`, staffToken, { done: true });
+  }
+  const photo = new FormData();
+  photo.append("file", new Blob([readFileSync(path.join(demoImages, "cabin-bedroom.jpg"))], { type: "image/jpeg" }),
+    "cabin-bedroom.jpg");
+  await call("POST", `/api/staff/cleaning/tasks/${task.id}/photos`, staffToken, photo);
+  console.log("cleaning started by the staff member");
+
   //device alerts, newest last: the box loses its link for a while, then a door is opened without unlock
+  //and stays open past smartkey.door-alert.open-limit (60s on the test stack), so the backend watchdog alerts
   simulator.send("crash");
   await waitFor("the key box to be marked offline", async () =>
     (await call("GET", "/api/key-boxes", token)).some((item) => item.id === box.id && !item.online), 180_000);
@@ -274,6 +301,8 @@ async function seedStays(token, slug, premium, pine, studio, box, simulator) {
   simulator.send("door-open 2");
   const alertTypes = async () => (await call("GET", `/api/key-boxes/${box.id}/alerts`, token)).map((item) => item.type);
   await waitFor("the forced door alert", async () => (await alertTypes()).includes("UNAUTHORIZED_DOOR_OPEN"));
+  //the watchdog runs every 30 seconds, the door stays open until its alert exists
+  await waitFor("the door left open alert", async () => (await alertTypes()).includes("DOOR_LEFT_OPEN"), 240_000);
   simulator.send("door-close 2");
   await sleep(2000);
   console.log("device alerts added");
@@ -320,6 +349,10 @@ async function settle(page) {
 }
 
 async function shoot(page, name) {
+  if (only && !only.includes(name.slice(0, 2))) {
+    console.log(`skipped ${name}`);
+    return;
+  }
   await settle(page);
   //no hover effect from the last click
   await page.mouse.move(VIEWPORT.width - 2, VIEWPORT.height - 2);
@@ -416,6 +449,12 @@ async function capture() {
 
     const staff = await newPage(browser);
     await signIn(staff, state.staffEmail, state.staffPassword, /\/staff/);
+    //the cleaning account of the seed has no reservation grant (one grant per invitation), its empty list must stay out of the frame
+    await staff.locator("summary").filter({ hasText: "Listă de verificare" }).first().click();
+    await staff.locator("main figure img").first().waitFor({ state: "visible", timeout: 30_000 });
+    await staff.evaluate(() => window.scrollTo(0, 0));
+    const emptyListTop = await staff.getByText("Rezervări alocate pentru citire").evaluate((element) => element.getBoundingClientRect().top);
+    if (emptyListTop < VIEWPORT.height) throw new Error("15-staff-portal.png: the empty reservation list is still in the frame");
     await shoot(staff, "15-staff-portal.png");
 
     const visitor = await newPage(browser);
