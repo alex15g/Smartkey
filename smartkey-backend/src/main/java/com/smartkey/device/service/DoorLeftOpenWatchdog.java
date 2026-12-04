@@ -40,6 +40,8 @@ public class DoorLeftOpenWatchdog {
         this.clock = clock;
     }
 
+    //the scheduler entry point, the inner call does not pass the proxy so the transaction starts here
+    @Transactional
     public int alertDoorsLeftOpen() {
         return alertDoorsLeftOpen(clock.instant());
     }

@@ -273,11 +273,11 @@ The model, its limits and how to report a problem privately: [smartkey-backend/d
 
 ## Testing
 
-Numbers counted in the code and with the test tools' list commands on 3 December 2026.
+Numbers counted in the code and with the test tools' list commands on 3 December 2026; backend recounted on 4 December 2026.
 
 | Level | Tools | Tests | Last result |
 |---|---|---|---|
-| Backend unit and integration | JUnit 5, Spring Boot Test, Testcontainers with real PostgreSQL 16 and Mosquitto brokers (including a TLS broker with the production configuration) | 871 in 126 test classes | full run on 3 Dec 2026: 871 passed, 0 failures, 0 skipped (`target/surefire-reports`) |
+| Backend unit and integration | JUnit 5, Spring Boot Test, Testcontainers with real PostgreSQL 16 and Mosquitto brokers (including a TLS broker with the production configuration) | 872 in 126 test classes | full run on 4 Dec 2026: 872 passed, 0 failures, 0 skipped (`target/surefire-reports`) |
 | Frontend unit and component | Vitest, React Testing Library | 566 in 53 files | listed, not run for this README |
 | Frontend end to end | Playwright with Chromium against a mock API | 85 in 12 files | listed, not run for this README |
 | Firmware logic on the PC | Unity, `pio test -e native`: state machine, protocol, command guard, offline codes, journal, power monitor, screens | 363 in 23 suites | run on 3 Dec 2026: 363 passed |
@@ -386,7 +386,7 @@ The real-board suite and its separate test stack: [tests/hil/README.md](tests/hi
 
 | Area | State | Evidence |
 |---|---|---|
-| Backend | implemented, automated tests pass | 871 tests, last full run 3 Dec 2026 |
+| Backend | implemented, automated tests pass | 872 tests, last full run 4 Dec 2026 |
 | Frontend | implemented, automated tests | 566 Vitest and 85 Playwright tests (Playwright uses a mock API) |
 | Firmware logic | implemented, tested on the PC | 363 tests passed on 3 Dec 2026 |
 | Board: components and flows up to offline mode | checked by hand on the real board | see [Hardware](#hardware) |

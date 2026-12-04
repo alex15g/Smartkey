@@ -86,6 +86,19 @@ class DoorLeftOpenIntegrationTest extends DeviceTestSupport {
         assertThat(notificationsOf(setup)).isEqualTo(2);
     }
 
+    //the scheduler calls the method without a moment on the spring bean, it must run in a transaction
+    @Test
+    void schedulerEntryPointAlertsThroughTheSpringBean() throws Exception {
+        Setup setup = onlineBox();
+        sendEvent(setup, EventType.DOOR_OPENED, 1, hourAgo());
+
+        watchdog.alertDoorsLeftOpen();
+        watchdog.alertDoorsLeftOpen();
+
+        assertThat(alertsOf(setup)).isEqualTo(1);
+        assertThat(notificationsOf(setup)).isEqualTo(1);
+    }
+
     @Test
     void doorClosedBeforeTheLimitNeverAlerts() throws Exception {
         Setup setup = onlineBox();
