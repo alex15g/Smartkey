@@ -94,8 +94,6 @@ AGENTS.md
 /mosquitto/passwd*
 /mosquitto/dynamic-security.json
 
-#hardware docs, published after the final assembly
-/docs/hardware/
 
 #hil stack state (normally outside the repository)
 stack-state.json
