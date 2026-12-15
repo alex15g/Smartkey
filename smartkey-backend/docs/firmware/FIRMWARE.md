@@ -224,7 +224,7 @@ Status: IMPLEMENTED, TESTED LOCALLY (host tests and build). Mains channel on GPI
 | mains | GPIO34 (ADC1 channel 6) | node `xl+` (XL4015 output), on the adapter side: before diode D1 that joins it to the battery rail | `POWER_MAINS_ENABLED` |
 | battery | GPIO35 (ADC1 channel 7) | node `sina+` (rail after D1, battery side, battery connected directly with its fuse and no diode in series) | `POWER_BATTERY_ENABLED false` until it is enabled for calibration |
 
-Each line has its own divider of 220 kΩ (top) and 10 kΩ (bottom): ratio 23, so 14.05 V on `xl+` gives 0.60 V on GPIO34 and 13.47 V on `sina+` gives 0.58 V on GPIO35 (measured). The 100 nF capacitor from the pin to GND is not mounted for now (optional). Losing the adapter drops the mains line to 0 V (D1 keeps the battery away from it), while the battery line keeps showing the battery level. With the adapter connected, the battery line shows the charging voltage on `sina+`, not the real battery voltage. Wiring: `docs/hardware/WIRING.md`.
+Each line has its own divider of 220 kΩ (top) and 10 kΩ (bottom), ratio 23. Losing the adapter drops the mains line to 0 V (D1 keeps the battery away from it), while the battery line keeps showing the battery level; with the adapter connected, the battery line shows the charging voltage on `sina+`, not the real battery voltage. Divider values, measured voltages and wiring: [WIRING.md](../hardware/WIRING.md).
 
 **Parts:**
 

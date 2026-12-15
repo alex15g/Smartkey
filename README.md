@@ -112,7 +112,7 @@ stateDiagram-v2
 
 ## Hardware
 
-One prototype box on a bench (ESP32 DevKit with 30 pins), wired by the author. The detailed hardware documentation is added after the final assembly.
+One prototype box on a bench (ESP32 DevKit with 30 pins), wired by the author. Wiring, wago nodes and measured voltages: [WIRING.md](smartkey-backend/docs/hardware/WIRING.md). Status of each part: [HARDWARE.md](smartkey-backend/docs/hardware/HARDWARE.md).
 
 | Part | What is used | Role |
 |---|---|---|

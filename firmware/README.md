@@ -19,7 +19,7 @@ firmware pentru cutia de chei (ESP32 DevKit 30 de pini), scris in C pe ESP-IDF 5
 | `test` | teste Unity care ruleaza pe PC (mediul native) |
 | `sdkconfig.defaults` | watchdog, brownout, partitie mare, optiuni mqtt |
 
-`smartkey_core`, `smartkey_proto`, `ui_core` si `rfid_core` nu includ headere ESP-IDF, de aceea se testeaza pe PC. detalii: [FIRMWARE.md](../smartkey-backend/docs/firmware/FIRMWARE.md) (in engleza), ce s-a verificat pe placa: [BOARD_VERIFICATION.md](../smartkey-backend/docs/firmware/BOARD_VERIFICATION.md). documentatia de hardware se adauga dupa montajul final.
+`smartkey_core`, `smartkey_proto`, `ui_core` si `rfid_core` nu includ headere ESP-IDF, de aceea se testeaza pe PC. detalii: [FIRMWARE.md](../smartkey-backend/docs/firmware/FIRMWARE.md) (in engleza), ce s-a verificat pe placa: [BOARD_VERIFICATION.md](../smartkey-backend/docs/firmware/BOARD_VERIFICATION.md). cablajul si statusul pieselor: [WIRING.md](../smartkey-backend/docs/hardware/WIRING.md), [HARDWARE.md](../smartkey-backend/docs/hardware/HARDWARE.md).
 
 ## comenzi
 
