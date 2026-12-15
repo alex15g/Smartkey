@@ -215,16 +215,16 @@ The default is the only combination expected under about 5 s. The word loop and 
 
 ## Power monitoring
 
-Status: IMPLEMENTED, TESTED LOCALLY (host tests and build). Mains channel on GPIO34: NOT VERIFIED on the board (divider not mounted yet). Battery channel: IMPLEMENTED, disabled, NOT VERIFIED (parts missing). NOT VERIFIED END-TO-END.
+Status: IMPLEMENTED, TESTED LOCALLY (host tests and build). Mains channel on GPIO34: NOT VERIFIED on the board (divider mounted and measured with a multimeter, firmware flag still `false`). Battery channel: IMPLEMENTED, disabled, NOT VERIFIED on the board (battery and divider mounted, flag still `false`). NOT VERIFIED END-TO-END.
 
 **Two lines, two pins (ADC1 only, input-only pins, no conflict in `board_pins.h`; ADC2 belongs to Wi-Fi):**
 
 | Line | Pin | What is measured | Config |
 |---|---|---|---|
-| mains | GPIO34 (ADC1 channel 6) | XL4015 output, on the adapter side: before the diode that will join it to the battery rail | always on |
-| battery | GPIO35 (ADC1 channel 7) | battery +, after its fuse, before its blocking diode | `POWER_BATTERY_ENABLED false` until the battery is mounted |
+| mains | GPIO34 (ADC1 channel 6) | node `xl+` (XL4015 output), on the adapter side: before diode D1 that joins it to the battery rail | `POWER_MAINS_ENABLED` |
+| battery | GPIO35 (ADC1 channel 7) | node `sina+` (rail after D1, battery side, battery connected directly with its fuse and no diode in series) | `POWER_BATTERY_ENABLED false` until it is enabled for calibration |
 
-Each line has its own divider of 220 kΩ (top) and 10 kΩ (bottom) and 100 nF from the pin to GND: ratio 23, so 12 V gives about 0.52 V on the pin. With the battery mounted, losing the adapter drops the mains line to 0 V (the diode keeps the battery away from it), while the battery line keeps showing the real battery level. The hardware documentation is added after the final assembly.
+Each line has its own divider of 220 kΩ (top) and 10 kΩ (bottom): ratio 23, so 14.05 V on `xl+` gives 0.60 V on GPIO34 and 13.47 V on `sina+` gives 0.58 V on GPIO35 (measured). The 100 nF capacitor from the pin to GND is not mounted for now (optional). Losing the adapter drops the mains line to 0 V (D1 keeps the battery away from it), while the battery line keeps showing the battery level. With the adapter connected, the battery line shows the charging voltage on `sina+`, not the real battery voltage. Wiring: `docs/hardware/WIRING.md`.
 
 **Parts:**
 
@@ -236,15 +236,15 @@ Each line has its own divider of 220 kΩ (top) and 10 kΩ (bottom) and 100 nF fr
 
 | Constant | Value | Why |
 |---|---|---|
-| `POWER_MAINS_LOST_MV` / `POWER_MAINS_RESTORED_MV` | 9000 / 10500 | the XL4015 gives 12.0 V and about 11.8 V during a lock pulse (measured), so 9 V happens only when the adapter is gone; the 1.5 V gap stops flapping around a threshold |
+| `POWER_MAINS_LOST_MV` / `POWER_MAINS_RESTORED_MV` | 9000 / 10500 | the XL4015 output is set to about 14.05 V and `sina+` stays at about 13.3–13.5 V with the adapter, so 9 V happens only when the adapter is gone; the 1.5 V gap stops flapping around a threshold |
 | `POWER_MAINS_LOST_MS` / `POWER_MAINS_RESTORED_MS` | 3000 / 5000 | a loose plug or a dip during the lock pulse does not count; the restore waits longer so a plug that is still moving gives one event, not many |
 | `POWER_BATTERY_LOW_MV` / `POWER_BATTERY_OK_MV` | 11000 / 11800 | 12 V lead acid battery: about 11 V under a light load is nearly empty; resting after a discharge it climbs back toward 11.5 V, so only a charge (above 11.8 V) clears the state |
 | `POWER_BATTERY_LOW_MS` / `POWER_BATTERY_OK_MS` | 30000 / 30000 | a battery sags for a moment during every lock pulse (about 2 A) |
 | `POWER_SAMPLE_MS`, `POWER_SAMPLES` | 1000, 16 | 16 reads take well under 1 ms; the middle-half average rejects spikes from the lock coil and the radio |
-| `POWER_DIVIDER_TOP_OHM`, `POWER_DIVIDER_BOTTOM_OHM` | 220000, 10000 | the mounted resistors |
+| `POWER_DIVIDER_TOP_OHM`, `POWER_DIVIDER_BOTTOM_OHM` | 220000, 10000 | the mounted resistors (both dividers) |
 | `POWER_MAINS_TRIM_PERMILLE`, `POWER_BATTERY_TRIM_PERMILLE` | 1000 | correction after comparing the log with a multimeter (resistor tolerance, ADC error): volts on the multimeter / volts in the log × 1000 |
 | `POWER_ERROR_LIMIT` | 5 | consecutive read errors after which the log says the measurement is failing |
-| `POWER_MAINS_ENABLED` | `false` | default off until the 220k/10k divider is mounted on GPIO34: a floating pin would report a false `POWER_LOST`. Set `true` after mounting. `false` means no `power` task, no power events, no `FARA CURENT` / battery line, and one log line at start (`power monitoring is off`) |
+| `POWER_MAINS_ENABLED` | `false` | default off until it is switched on after the board test: a floating pin would report a false `POWER_LOST`. The 220k/10k divider on GPIO34 is mounted. Set `true` to enable. `false` means no `power` task, no power events, no `FARA CURENT` / battery line, and one log line at start (`power monitoring is off`) |
 
 **Events:** `POWER_LOST` and `POWER_RESTORED` on every change of the mains line, `BATTERY_LOW` when the battery becomes low. Each change gives exactly one event, never one per reading. They are new `device_event_type_t` values at the end of the enum, so the NVS journal layout is unchanged (old journals stay valid) and they go through `net_service_report` → `journal_store_add` → the existing drain, exactly like door events: saved in NVS, real time of the change (or the monotonic time, converted at the first sync), `late` when the box is not `ONLINE`, sent in order after a broker outage and deleted only after the PUBACK. JSON (box-wide, no slot, no voltage, contract unchanged): `{"messageId":"…","type":"POWER_LOST","occurredAt":"…","detail":null,"late":false}`. A full journal may drop a power event like a door event; it never pushes out an `OFFLINE_CODE_USED` report. The battery coming back above 11.8 V changes the screen and the log only: the contract has no event for it.
 
@@ -282,8 +282,8 @@ CI: `.github/workflows/firmware.yml` runs the host tests and the build on every 
 | 7a | 5 offline derivations measured on the board: about 3.96 s each, lockout and lock opening work | VERIFIED on the board (by hand, 2 Dec 2026) |
 | 7b | lockout countdown, startup screen `SE PORNESTE...` / `FARA ORA` | IMPLEMENTED; TESTED LOCALLY; VERIFIED on the board (by hand) |
 | 7b | offline journal in NVS (`OFFLINE_CODE_USED`, door/key/mode events, used marks), send in order after reconnect, `late` and `previousMode`, status mode held until the mode change is sent | IMPLEMENTED; TESTED LOCALLY; VERIFIED on the board (by hand) |
-| 8 | power monitoring, mains line on GPIO34: `POWER_LOST` / `POWER_RESTORED` through the journal, `FARA CURENT` on the idle screen | IMPLEMENTED; TESTED LOCALLY; NOT VERIFIED on the board (divider not mounted); NOT VERIFIED END-TO-END |
-| 8 | battery line on GPIO35: `BATTERY_LOW`, `BATERIE SLABA` | IMPLEMENTED, disabled by `POWER_BATTERY_ENABLED false`; logic TESTED LOCALLY; NOT VERIFIED (battery, diode and fuse not arrived) |
+| 8 | power monitoring, mains line on GPIO34: `POWER_LOST` / `POWER_RESTORED` through the journal, `FARA CURENT` on the idle screen | IMPLEMENTED; TESTED LOCALLY; NOT VERIFIED on the board (divider mounted, flag still `false`); NOT VERIFIED END-TO-END |
+| 8 | battery line on GPIO35: `BATTERY_LOW`, `BATERIE SLABA` | IMPLEMENTED, disabled by `POWER_BATTERY_ENABLED false`; logic TESTED LOCALLY; NOT VERIFIED on the board (battery and divider mounted, flag still `false`) |
 | 8 | dynamic frequency scaling for battery operation | PLANNED (described, not implemented) |
 | 9.7 | clock from the backend (`TIME`) when SNTP has not answered, kept on the monotonic clock, build date / 2100 / jump back checks; journal of 32 events with conversion of the layout 1 blob; `droppedEvents` on the first event after a loss; NVS space log at boot | IMPLEMENTED; TESTED LOCALLY; NOT VERIFIED on the board; NOT VERIFIED END-TO-END |
 | 8 | tamper | PLANNED, sensor not identified |

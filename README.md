@@ -124,11 +124,12 @@ One prototype box on a bench (ESP32 DevKit with 30 pins), wired by the author. T
 | Relay | 5 V relay module, active high, driven from 3.3 V, pull-down on the input | switches the lock; no click at power-up or reset |
 | Lock | 12 V electromagnetic lock, fail-secure (locked without power) | opened by a 1 s pulse; about 2.1 A measured |
 | Sensors | door contact sensor and key micro-switch, internal pull-ups | door closed, key in the compartment |
-| Power | 19.5 V adapter, XL4015 buck set to 12 V, 5 A fuse, flyback diode on the lock | lock circuit |
-| Power (planned) | LM2596 buck at 5 V for the ESP32 and the relay; 12 V 5 Ah battery with its own fuse and diode | the board runs from USB for now; the battery is not mounted |
-| Measurement | 220 kΩ / 10 kΩ dividers with 100 nF on GPIO34 (mains) and GPIO35 (battery) | power lost and low battery alerts (firmware ready, wiring not tested) |
+| Power | 19.5 V adapter, XL4015 buck (CV about 14.05 V, CC 1.16 A), diode D1 into a shared rail of about 13.3–13.5 V, 5 A fuse to the relay, flyback diode on the lock | lock circuit and battery charging |
+| Battery | 12 V 5 Ah lead acid with a 5 A car fuse, directly on the rail (no diode in series) | the lock needs it: the adapter alone cannot give the pulse current |
+| Power for the board | LM2596 buck at 5.0 V from the rail, common ground with the ESP32 | on VIN through a separate wire, removed while USB is connected |
+| Measurement | 220 kΩ / 10 kΩ dividers on GPIO34 (mains, before D1) and GPIO35 (battery, on the rail), no 100 nF for now | power lost and low battery alerts (dividers mounted and measured with a multimeter; firmware reading not tested) |
 
-The reader, keypad, OLED, buzzer, sensors, relay and lock, the online and offline code flows and the offline journal were checked by hand on the real board. The backend clock, the 32-event journal, power monitoring and TLS exist only in tests or with the simulator, and the battery supply, the enclosure and a tamper sensor are not built. The full table, with what each check covered, is in [smartkey-backend/docs/firmware/BOARD_VERIFICATION.md](smartkey-backend/docs/firmware/BOARD_VERIFICATION.md).
+The reader, keypad, OLED, buzzer, sensors, relay and lock, the online and offline code flows and the offline journal were checked by hand on the real board. The backend clock, the 32-event journal, power monitoring and TLS exist only in tests or with the simulator, and the enclosure and a tamper sensor are not built. The full table, with what each check covered, is in [smartkey-backend/docs/firmware/BOARD_VERIFICATION.md](smartkey-backend/docs/firmware/BOARD_VERIFICATION.md).
 
 ## Software
 

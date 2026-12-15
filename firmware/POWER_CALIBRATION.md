@@ -9,8 +9,8 @@ toate valorile de schimbat sunt intr-un singur fisier: `src/app_config.h`.
 montajul final:
 
 ```text
-adaptor 19.5 V -> XL4015 (aprox 14 V) -> dioda D1 -> sina (aprox 13.4 V cu adaptor)
-                       |                               |-- baterie 12 V 5 Ah (direct pe sina)
+adaptor 19.5 V -> XL4015 (CV 14.05 V, CC 1.16 A) -> dioda D1 (1N5402) -> sina+ (aprox 13.3 - 13.47 V cu adaptor, aprox 12.8 V doar pe baterie)
+                       |                               |-- baterie 12 V 5 Ah (siguranta 5 A, direct pe sina+)
                        |                               |-- LM2596 -> 5 V -> ESP32 (VIN)
                        |                               |-- divizor baterie: 220k -> GPIO35, 10k -> GND
                        |-- divizor retea: 220k -> GPIO34, 10k -> GND (inainte de D1)
@@ -18,7 +18,9 @@ adaptor 19.5 V -> XL4015 (aprox 14 V) -> dioda D1 -> sina (aprox 13.4 V cu adapt
 
 - divizorul de retea ia tensiunea de la iesirea XL4015, **inainte** de D1. cand adaptorul e scos, D1 nu lasa bateria sa ajunga acolo, asa ca tensiunea masurata scade spre 0 V.
 - divizorul de baterie ia tensiunea de pe sina (partea bateriei a lui D1).
-- raportul fiecarui divizor este (220k + 10k) / 10k = 23. 14 V pe sina dau aprox 0.61 V pe pin.
+- raportul fiecarui divizor este (220k + 10k) / 10k = 23 (raport 10/230 pe pin). valori masurate pe montaj: 14.05 V pe iesirea XL4015 (`xl+`) dau 0.60 V pe GPIO34; 13.47 V pe `sina+` dau 0.58 V pe GPIO35.
+- cu adaptorul conectat, divizorul de baterie arata tensiunea de incarcare de pe sina+, nu tensiunea reala a bateriei. nivelul real se vede doar pe baterie.
+- condensatoarele de 100 nF de la punctele de mijloc la GND nu sunt montate deocamdata (optionale).
 - GND-ul divizoarelor, al LM2596 si al ESP32 este comun.
 - **niciodata** 12 V direct pe GPIO34 sau GPIO35. pinul suporta cel mult 3.3 V; masurarea citeste corect intre aprox 0.1 V si 1.25 V pe pin (2.3 V - 28 V pe sina).
 
@@ -32,7 +34,7 @@ ai nevoie de: multimetru, cablu USB, PC cu PlatformIO. pentru testul de baterie 
 ### verificari cu alimentarea pornita, inainte de a lega pinii
 
 1. porneste adaptorul fara ESP32 legat la divizoare.
-2. masoara tensiunea pe punctul de mijloc al fiecarui divizor (unde va intra pinul), fata de GND. trebuie sa fie aprox 0.58 - 0.61 V. **daca vezi peste 1.3 V, nu lega pinul**: divizorul e gresit.
+2. masoara tensiunea pe punctul de mijloc al fiecarui divizor (unde va intra pinul), fata de GND. trebuie sa fie aprox 0.58 - 0.60 V (masurat: 0.60 V retea, 0.58 V baterie). **daca vezi peste 1.3 V, nu lega pinul**: divizorul e gresit.
 
 ## 2. flagurile pentru calibrare
 
