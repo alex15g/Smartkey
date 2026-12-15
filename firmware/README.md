@@ -87,7 +87,7 @@ reboot
 | 7a | mod degradat: SYNC_CODES salvat in NVS, verificare PBKDF2 locala a codurilor offline | scrisa, teste pe PC, verificata pe placa |
 | 7a+ | viteza PBKDF2: bucla SHA-256 proprie, task la prioritate 1, 240 MHz, limita de timp, benchmark de dezvoltare | scrisa, teste pe PC, verificata pe placa (28.7 s masurat inainte, aprox. 3,96 s dupa) |
 | 7b | OFFLINE_CODE_USED, jurnal offline in NVS | scrisa, teste pe PC, verificata pe placa |
-| 8 | alimentare (POWER_LOST, POWER_RESTORED, BATTERY_LOW) | scrisa, teste pe PC, oprita (`POWER_MAINS_ENABLED`, `POWER_BATTERY_ENABLED` false) pana la montaj, neverificata pe placa |
+| 8 | alimentare (POWER_LOST, POWER_RESTORED, BATTERY_LOW) | implementata, pornita (`POWER_MAINS_ENABLED`, `POWER_BATTERY_ENABLED` true, `POWER_DEBUG_LOG` true pentru calibrare), teste pe PC, netestata pe placa |
 | 9.9 | alimentare pregatita pentru baterie: calibrare (gain, offset, divizor) per canal in `app_config.h`, senzori deconectati fara evenimente, log de calibrare `POWER_DEBUG_LOG`, ghid `POWER_CALIBRATION.md` | scrisa, teste pe PC, neverificata pe placa |
 | 9.7 | ora de la backend (`TIME`), jurnal NVS de 32 de evenimente cu conversia celui vechi, `droppedEvents` | scrisa, teste pe PC, neverificata pe placa |
 

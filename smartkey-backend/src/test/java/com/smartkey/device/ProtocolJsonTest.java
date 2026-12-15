@@ -258,6 +258,38 @@ class ProtocolJsonTest {
         assertThat(event.previousMode()).isEqualTo("ONLINE");
     }
 
+    //the exact text of the firmware: no slot, no voltage, detail null and the late flag
+    private EventMessage readsPowerEvent(String type, boolean late) throws Exception {
+        UUID id = UUID.randomUUID();
+        EventMessage event = mapper.readValue("{\"messageId\":\"" + id + "\",\"type\":\"" + type
+                + "\",\"occurredAt\":\"2026-12-15T10:00:00Z\",\"detail\":null,\"late\":" + late + "}",
+                EventMessage.class);
+        assertThat(event.messageId()).isEqualTo(id);
+        assertThat(event.slot()).isNull();
+        assertThat(event.detail()).isNull();
+        assertThat(event.occurredAt()).isEqualTo(Instant.parse("2026-12-15T10:00:00Z"));
+        assertThat(event.deliveredLate()).isEqualTo(late);
+        return event;
+    }
+
+    @Test
+    void readsThePowerLostEventOfTheFirmware() throws Exception {
+        assertThat(readsPowerEvent("POWER_LOST", false).type()).isEqualTo(EventType.POWER_LOST);
+        assertThat(readsPowerEvent("POWER_LOST", true).type()).isEqualTo(EventType.POWER_LOST);
+    }
+
+    @Test
+    void readsThePowerRestoredEventOfTheFirmware() throws Exception {
+        assertThat(readsPowerEvent("POWER_RESTORED", false).type()).isEqualTo(EventType.POWER_RESTORED);
+        assertThat(readsPowerEvent("POWER_RESTORED", true).type()).isEqualTo(EventType.POWER_RESTORED);
+    }
+
+    @Test
+    void readsTheBatteryLowEventOfTheFirmware() throws Exception {
+        assertThat(readsPowerEvent("BATTERY_LOW", false).type()).isEqualTo(EventType.BATTERY_LOW);
+        assertThat(readsPowerEvent("BATTERY_LOW", true).type()).isEqualTo(EventType.BATTERY_LOW);
+    }
+
     @Test
     void denyCommandHasReasonAndNoPhase() throws Exception {
         Instant now = Instant.parse("2026-11-12T10:00:00Z");

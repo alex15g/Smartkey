@@ -1,8 +1,8 @@
 """mains and battery supervision with a person at the box (power_task.c)
 
-skipped while POWER_MAINS_ENABLED / POWER_BATTERY_ENABLED are false in firmware/src/app_config.h: the
-dividers on gpio34 and the battery input are not built yet, a floating pin would report a false POWER_LOST.
-after the circuit is built, the flags are set and the firmware is uploaded, these tests run with -m hil_power
+skipped only while POWER_MAINS_ENABLED / POWER_BATTERY_ENABLED are false in firmware/src/app_config.h: a
+floating pin would report a false POWER_LOST. both flags are true now (dividers and battery mounted), so these
+tests run with -m hil_power and need a person at the board; they are not tested on the board yet
 """
 
 import time
@@ -70,13 +70,13 @@ def test_low_battery_gives_one_battery_low(manual_box, api, board, operator):
     operator.steps((
         "in locul bateriei foloseste o sursa reglabila, pornita la 12,5 V",
         "scoate cablul adaptorului de 19,5 V, cutia merge de pe sursa reglabila",
-        "coboara tensiunea sursei la 10,8 V si las-o asa cel putin 30 s",
+        "coboara tensiunea sursei la 11,5 V (sub pragul de 11,8 V) si las-o asa cel putin 30 s",
     ))
     known = known_event_ids(api, box_id)
-    operator.wait_enter("dupa ce ai coborat tensiunea la 10,8 V")
+    operator.wait_enter("dupa ce ai coborat tensiunea la 11,5 V")
     wait_new_event(api, box_id, known, "BATTERY_LOW", BATTERY_LOW_S)
     #the adapter is out, so the mains is lost too and the screen shows both notes
     operator.check("ecranul arata FARA CURENT BAT SLABA?", "the idle screen does not show the lost mains with the low battery")
     time.sleep(SETTLE_S)
     _single(api, box_id, known, "BATTERY_LOW")
-    operator.wait_enter("ridica tensiunea la 12,5 V si pune la loc cablul adaptorului de 19,5 V")
+    operator.wait_enter("ridica tensiunea la 13,3 V (ca sina cu adaptor) si pune la loc cablul adaptorului de 19,5 V")

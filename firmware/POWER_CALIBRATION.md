@@ -9,16 +9,18 @@ toate valorile de schimbat sunt intr-un singur fisier: `src/app_config.h`.
 montajul final:
 
 ```text
-adaptor 19.5 V -> XL4015 (CV 14.05 V, CC 1.16 A) -> dioda D1 (1N5402) -> sina+ (aprox 13.3 - 13.47 V cu adaptor, aprox 12.8 V doar pe baterie)
-                       |                               |-- baterie 12 V 5 Ah (siguranta 5 A, direct pe sina+)
-                       |                               |-- LM2596 -> 5 V -> ESP32 (VIN)
-                       |                               |-- divizor baterie: 220k -> GPIO35, 10k -> GND
-                       |-- divizor retea: 220k -> GPIO34, 10k -> GND (inainte de D1)
+adaptor -> XL4015 -> dioda D1 -> sina+
+                |                  |-- baterie 12 V (siguranta, direct pe sina+)
+                |                  |-- LM2596 -> 5 V -> ESP32 (VIN)
+                |                  |-- divizor baterie -> GPIO35
+                |-- divizor retea -> GPIO34 (inainte de D1)
 ```
+
+rezistentele, tensiunile masurate pe montaj (cu adaptor si doar pe baterie) si cablajul complet sunt in [WIRING.md](../smartkey-backend/docs/hardware/WIRING.md).
 
 - divizorul de retea ia tensiunea de la iesirea XL4015, **inainte** de D1. cand adaptorul e scos, D1 nu lasa bateria sa ajunga acolo, asa ca tensiunea masurata scade spre 0 V.
 - divizorul de baterie ia tensiunea de pe sina (partea bateriei a lui D1).
-- raportul fiecarui divizor este (220k + 10k) / 10k = 23. valorile masurate pe montaj (0.60 V pe GPIO34, 0.58 V pe GPIO35), lipsa condensatoarelor de 100 nF si cablajul complet sunt in [WIRING.md](../smartkey-backend/docs/hardware/WIRING.md).
+- raportul fiecarui divizor este (rezistenta de sus + rezistenta de jos) / rezistenta de jos; valorile, tensiunile de pe pin masurate cu multimetrul si starea condensatoarelor de 100 nF sunt in [WIRING.md](../smartkey-backend/docs/hardware/WIRING.md).
 - cu adaptorul conectat, divizorul de baterie arata tensiunea de incarcare de pe sina+, nu tensiunea reala a bateriei. nivelul real se vede doar pe baterie.
 - GND-ul divizoarelor, al LM2596 si al ESP32 este comun.
 - **niciodata** 12 V direct pe GPIO34 sau GPIO35. pinul suporta cel mult 3.3 V; masurarea citeste corect intre aprox 0.1 V si 1.25 V pe pin (2.3 V - 28 V pe sina).
@@ -28,12 +30,12 @@ ai nevoie de: multimetru, cablu USB, PC cu PlatformIO. pentru testul de baterie 
 ### verificari fara placa (cu alimentarea oprita)
 
 1. masoara fiecare rezistenta cu multimetrul pe ohmi. noteaza valorile reale (de ex. 218.6 kohm si 10.02 kohm).
-2. daca difera cu mai mult de 1% de 220k/10k, scrie valorile reale in `POWER_MAINS_DIVIDER_TOP_OHM`, `POWER_MAINS_DIVIDER_BOTTOM_OHM`, `POWER_BATTERY_DIVIDER_TOP_OHM`, `POWER_BATTERY_DIVIDER_BOTTOM_OHM` (in ohmi, de ex. `218600`).
+2. daca difera cu mai mult de 1% de valorile din WIRING.md, scrie valorile reale in `POWER_MAINS_DIVIDER_TOP_OHM`, `POWER_MAINS_DIVIDER_BOTTOM_OHM`, `POWER_BATTERY_DIVIDER_TOP_OHM`, `POWER_BATTERY_DIVIDER_BOTTOM_OHM` (in ohmi, de ex. `218600`).
 
 ### verificari cu alimentarea pornita, inainte de a lega pinii
 
 1. porneste adaptorul fara ESP32 legat la divizoare.
-2. masoara tensiunea pe punctul de mijloc al fiecarui divizor (unde va intra pinul), fata de GND. trebuie sa fie aprox 0.58 - 0.60 V (masurat: 0.60 V retea, 0.58 V baterie). **daca vezi peste 1.3 V, nu lega pinul**: divizorul e gresit.
+2. masoara tensiunea pe punctul de mijloc al fiecarui divizor (unde va intra pinul), fata de GND. trebuie sa fie valoarea de pe pin din WIRING.md. **daca vezi peste 1.3 V, nu lega pinul**: divizorul e gresit.
 
 ## 2. flagurile pentru calibrare
 
@@ -58,7 +60,7 @@ pio device monitor
 
 ## 3. ce scrie in log
 
-la fiecare 10 s apare o linie de forma:
+la fiecare 10 s apare o linie de forma (valorile sunt un **exemplu**, nu cele masurate pe montaj):
 
 ```text
 I (12345) power: calibration: mains 13.95 V (divider 13.95 V, pin 607 mV, adc 1712); battery 13.38 V (divider 13.38 V, pin 582 mV, adc 1640)
@@ -99,7 +101,7 @@ gain = 13.45 / 13.20 = 1.0189
 
 in `app_config.h`: `#define POWER_MAINS_GAIN 1.0189f` (cu `f` la final). dupa incarcare, logul arata 13.45 V.
 
-verificare in al doilea punct: scoate adaptorul. bateria singura are aprox 12.4 - 12.8 V. compara din nou linia `battery`. daca si aici diferenta este sub 0.10 V, ai terminat.
+verificare in al doilea punct: scoate adaptorul. compara cu tensiunea de pe sina doar pe baterie din WIRING.md. compara din nou linia `battery`. daca si aici diferenta este sub 0.10 V, ai terminat.
 
 ### varianta cu doua puncte (gain si offset)
 
@@ -136,7 +138,7 @@ pentru fiecare test, in monitorul serial apare linia `event <NUME>`; in portal e
 
 ### POWER_LOST
 
-1. cutia merge cu adaptorul si bateria, linia de log arata retea aprox 14 V.
+1. cutia merge cu adaptorul si bateria, linia de log arata tensiunea de retea de cand adaptorul e pus (vezi WIRING.md).
 2. scoate cablul adaptorului din priza.
 3. asteptat: dupa aprox 3 s de la momentul in care tensiunea de retea scade sub 9 V: `mains lost, ...`, `event POWER_LOST`, ecranul arata `FARA CURENT`. cutia merge mai departe pe baterie.
 
@@ -162,18 +164,18 @@ o baterie plumb-acid de 12 V se strica daca e descarcata sub 10.5 V. **nu o desc
 
 1. deconecteaza bateria. leaga sursa reglabila pe sina, in locul ei, pornita la 12.5 V, limitata la 2 A.
 2. scoate adaptorul. cutia merge de pe sursa.
-3. coboara sursa la 10.8 V si las-o asa cel putin 35 s.
-4. asteptat: dupa 30 s sub 11.0 V: `battery low, ...`, `event BATTERY_LOW`, ecranul arata `FARA CURENT BAT SLABA` (retea lipsa si baterie slaba).
-5. ridica sursa la 12.5 V, pune adaptorul la loc. dupa 30 s peste 11.8 V apare `battery good again` (fara eveniment, contractul nu are unul).
+3. coboara sursa la 11.5 V si las-o asa cel putin 35 s.
+4. asteptat: dupa 30 s sub 11.8 V: `battery low, ...`, `event BATTERY_LOW`, ecranul arata `FARA CURENT BAT SLABA` (retea lipsa si baterie slaba).
+5. ridica sursa la 13.3 V (ca adaptorul), pune adaptorul la loc. dupa 30 s peste 12.6 V apare `battery good again` (fara eveniment, contractul nu are unul). sub 12.6 V starea ramane slaba.
 6. nu cobori sub 10 V: LM2596 are nevoie de cativa volti peste 5 V.
 
 **b) prag ridicat temporar, cu bateria reala**
 
-bateria plina are aprox 12.6 V in repaus. ridici temporar pragul ca bateria buna sa para slaba:
+bateria plina are aprox 12.6-12.8 V in repaus. ridici temporar pragul ca bateria buna sa para slaba:
 
 ```c
-#define POWER_BATTERY_LOW_MV 13000   //temporar, valoarea finala 11000
-#define POWER_BATTERY_OK_MV 13600    //temporar, valoarea finala 11800
+#define POWER_BATTERY_LOW_MV 13000   //temporar, valoarea finala 11800
+#define POWER_BATTERY_OK_MV 13600    //temporar, valoarea finala 12600
 ```
 
 `POWER_BATTERY_LOW_MV` trebuie sa ramana mai mic decat `POWER_BATTERY_OK_MV`. incarci firmware-ul, scoti adaptorul, astepti 30 s: apare `BATTERY_LOW`. pui adaptorul la loc (sina urca la aprox 13.4 V, sub 13.6 V, deci starea ramane slaba pana pui valorile finale). **pune imediat valorile finale inapoi** si incarca din nou firmware-ul.
@@ -190,7 +192,7 @@ dupa ce totul merge:
 | `POWER_MAINS_GAIN`, `POWER_MAINS_OFFSET_MV`, `POWER_BATTERY_GAIN`, `POWER_BATTERY_OFFSET_MV` | valorile gasite la pasul 4 |
 | `POWER_*_DIVIDER_*_OHM` | valorile masurate ale rezistentelor |
 | `POWER_MAINS_LOST_MV` 9000, `POWER_MAINS_RESTORED_MV` 10500, `POWER_MAINS_LOST_MS` 3000, `POWER_MAINS_RESTORED_MS` 5000 | neschimbate |
-| `POWER_BATTERY_LOW_MV` 11000, `POWER_BATTERY_OK_MV` 11800, `POWER_BATTERY_LOW_MS` 30000, `POWER_BATTERY_OK_MS` 30000 | inapoi la acestea daca le-ai schimbat la 5b |
+| `POWER_BATTERY_LOW_MV` 11800, `POWER_BATTERY_OK_MV` 12600, `POWER_BATTERY_LOW_MS` 30000, `POWER_BATTERY_OK_MS` 30000 | inapoi la acestea daca le-ai schimbat la 5b |
 
 incarci firmware-ul final si rulezi testele pe placa: `tests/hil`, cu `-m hil_power`.
 

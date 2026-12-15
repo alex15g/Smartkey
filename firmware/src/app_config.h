@@ -43,10 +43,11 @@
 #define OFFLINE_BENCH_ITERATIONS 0
 
 //power monitoring, steps after building the circuit in POWER_CALIBRATION.md
-//set true after mounting the 220k/10k divider on gpio34, a floating pin would report a false POWER_LOST
-#define POWER_MAINS_ENABLED false
+//true because the 220k/10k divider on gpio34 is mounted, a floating pin would report a false POWER_LOST
+#define POWER_MAINS_ENABLED true
 //dev only: true writes the measured voltages every POWER_DEBUG_LOG_MS, to compare them with a multimeter
-#define POWER_DEBUG_LOG false
+//true during the board calibration, set it back to false afterwards
+#define POWER_DEBUG_LOG true
 #define POWER_DEBUG_LOG_MS 10000
 
 //calibration, the only place to change after the multimeter check
@@ -74,11 +75,13 @@
 //every reading must stay low this long, a loose plug or a short dip does not count
 #define POWER_MAINS_LOST_MS 3000
 #define POWER_MAINS_RESTORED_MS 5000
-//false until the battery and its divider on PIN_POWER_BATTERY are mounted, needs POWER_MAINS_ENABLED
-#define POWER_BATTERY_ENABLED false
-//12 v lead acid: about 11 v is nearly empty, it must climb back above 11.8 v (charging) to count as good
-#define POWER_BATTERY_LOW_MV 11000
-#define POWER_BATTERY_OK_MV 11800
+//true because the battery and its divider on PIN_POWER_BATTERY are mounted, needs POWER_MAINS_ENABLED
+//with the adapter connected gpio35 shows the charging voltage of the rail (13.3 to 13.5 v), the real battery
+//voltage is only read when the adapter is missing
+#define POWER_BATTERY_ENABLED true
+//12 v lead acid: below 11.8 v only a quarter is left, it must climb back above 12.6 v (adapter charging) to count as good
+#define POWER_BATTERY_LOW_MV 11800
+#define POWER_BATTERY_OK_MV 12600
 //long waits, the battery sags for a moment during every lock pulse
 #define POWER_BATTERY_LOW_MS 30000
 #define POWER_BATTERY_OK_MS 30000

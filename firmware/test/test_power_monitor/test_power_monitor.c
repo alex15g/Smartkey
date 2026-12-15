@@ -3,7 +3,8 @@
 
 #include "power_monitor.h"
 
-//same values as app_config.h
+//same values as app_config.h, except the battery limits (the older battery tests keep 11.0 and 11.8 v, the
+//limits of app_config.h are REAL_LOW_MV and REAL_OK_MV below)
 #define TOP 220000
 #define BOTTOM 10000
 #define LOST_MV 9000
@@ -556,6 +557,224 @@ static void test_boot_on_a_low_battery_reports_both(void) {
     TEST_ASSERT_EQUAL_INT(1, battery_low);
 }
 
+//values of the mounted board: pin 600 mv at 14.05 v on the mains node, pin 580 mv at 13.47 v on the rail
+
+#define REAL_LOW_MV 11800
+#define REAL_OK_MV 12600
+//rail of the real board: adapter charging the battery, and the battery alone
+#define CHARGING_MV 13300
+#define BATTERY_ONLY_MV 12800
+
+static void start_real_limits(void) {
+    start(true);
+    cfg.battery.low_mv = REAL_LOW_MV;
+    cfg.battery.high_mv = REAL_OK_MV;
+    power_monitor_init(&pm, &cfg, 0);
+}
+
+static void test_measured_pins_convert_to_the_measured_rails(void) {
+    //the multimeter pin values give the rail within the 2 percent of resistor and meter tolerance
+    TEST_ASSERT_EQUAL_UINT32(13800, power_calibrated_mv(600, &NEUTRAL));
+    TEST_ASSERT_UINT32_WITHIN(300, 14050, power_calibrated_mv(600, &NEUTRAL));
+    TEST_ASSERT_EQUAL_UINT32(13340, power_calibrated_mv(580, &NEUTRAL));
+    TEST_ASSERT_UINT32_WITHIN(150, 13470, power_calibrated_mv(580, &NEUTRAL));
+}
+
+static void test_real_rail_range_stays_inside_the_adc_range(void) {
+    //the adc reads 100 to 1250 mv on the pin: every threshold and the adapter voltage must be inside
+    const uint32_t rails[] = {LOST_MV, RESTORED_MV, REAL_LOW_MV, REAL_OK_MV, BATTERY_ONLY_MV, CHARGING_MV, 14050,
+                              19500};
+    for (size_t i = 0; i < sizeof(rails) / sizeof(rails[0]); i++) {
+        uint32_t pin = pin_for(rails[i]);
+        TEST_ASSERT_TRUE(pin >= 100);
+        TEST_ASSERT_TRUE(pin <= 1250);
+    }
+}
+
+static void test_mains_with_real_values_lost_and_restored_once(void) {
+    start_real_limits();
+    hold_both(14050, CHARGING_MV, 0, 600000);
+    TEST_ASSERT_EQUAL_INT(0, lost + restored);
+    //adapter unplugged: the mains node falls to 0 v, the rail stays on the battery
+    hold_both(0, BATTERY_ONLY_MV, 601000, 603000);
+    TEST_ASSERT_EQUAL_INT(0, lost);
+    hold_both(0, BATTERY_ONLY_MV, 604000, 604000);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    //adapter back: the restore needs 5 s above 10.5 v
+    hold_both(14050, CHARGING_MV, 605000, 609000);
+    TEST_ASSERT_EQUAL_INT(0, restored);
+    hold_both(14050, CHARGING_MV, 610000, 610000);
+    TEST_ASSERT_EQUAL_INT(1, restored);
+    TEST_ASSERT_EQUAL_INT(0, battery_low);
+}
+
+static void test_mains_hysteresis_band_with_real_values(void) {
+    start_real_limits();
+    //a slowly falling mains node between 10.5 and 9 v does not count as lost
+    hold_both(14050, CHARGING_MV, 0, 10000);
+    hold_both(10000, BATTERY_ONLY_MV, 11000, 100000);
+    TEST_ASSERT_EQUAL_INT(0, lost);
+    hold_both(8900, BATTERY_ONLY_MV, 101000, 104000);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    //after the loss the band keeps it lost until 10.5 v
+    hold_both(10000, BATTERY_ONLY_MV, 105000, 200000);
+    TEST_ASSERT_EQUAL_INT(0, restored);
+    hold_both(10600, BATTERY_ONLY_MV, 201000, 206000);
+    TEST_ASSERT_EQUAL_INT(1, restored);
+}
+
+static void test_battery_only_at_12_8_v_is_good(void) {
+    start_real_limits();
+    //a full battery with the adapter gone, mains reports lost but the battery stays good
+    hold_both(0, BATTERY_ONLY_MV, 0, 3600000);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    TEST_ASSERT_EQUAL_INT(0, battery_low);
+    TEST_ASSERT_FALSE(power_monitor_battery_low(&pm));
+}
+
+static void test_charging_rail_never_reports_a_low_battery(void) {
+    start_real_limits();
+    hold_both(14050, CHARGING_MV, 0, 3600000);
+    TEST_ASSERT_EQUAL_INT(0, battery_low + battery_ok);
+}
+
+static void test_battery_low_at_the_new_limit(void) {
+    start_real_limits();
+    //11.79 v is below the limit but not for 30 s yet
+    hold_both(0, 11790, 0, 29000);
+    TEST_ASSERT_EQUAL_INT(0, battery_low);
+    hold_both(0, 11790, 30000, 30000);
+    TEST_ASSERT_EQUAL_INT(1, battery_low);
+    TEST_ASSERT_TRUE(power_monitor_battery_low(&pm));
+    //still one event while it stays low
+    hold_both(0, 11790, 31000, 600000);
+    TEST_ASSERT_EQUAL_INT(1, battery_low);
+}
+
+static void test_battery_exactly_at_the_low_limit_is_good(void) {
+    start_real_limits();
+    hold_both(0, REAL_LOW_MV, 0, 600000);
+    TEST_ASSERT_EQUAL_INT(0, battery_low);
+}
+
+static void test_battery_sag_under_the_lock_pulse_is_not_low(void) {
+    start_real_limits();
+    //the 2 a coil pulse pulls the rail under 11.8 v for a few seconds, a whole pulse is far below 30 s
+    hold_both(0, BATTERY_ONLY_MV, 0, 60000);
+    hold_both(0, 11200, 61000, 66000);
+    hold_both(0, BATTERY_ONLY_MV, 67000, 200000);
+    TEST_ASSERT_EQUAL_INT(0, battery_low);
+}
+
+static void test_battery_recovery_needs_12_6_v(void) {
+    start_real_limits();
+    hold_both(0, 11500, 0, 30000);
+    TEST_ASSERT_EQUAL_INT(1, battery_low);
+    //resting voltage between 11.8 and 12.6 v is still low
+    hold_both(0, 12000, 31000, 100000);
+    hold_both(0, 12599, 101000, 200000);
+    TEST_ASSERT_EQUAL_INT(0, battery_ok);
+    TEST_ASSERT_TRUE(power_monitor_battery_low(&pm));
+    //12.6 v for 30 s is good again
+    hold_both(0, REAL_OK_MV, 201000, 231000);
+    TEST_ASSERT_EQUAL_INT(1, battery_ok);
+    TEST_ASSERT_FALSE(power_monitor_battery_low(&pm));
+}
+
+static void test_battery_recovers_when_the_adapter_charges_it(void) {
+    start_real_limits();
+    hold_both(0, 11500, 0, 30000);
+    TEST_ASSERT_EQUAL_INT(1, battery_low);
+    //adapter back: the charging rail of 13.3 v is above the recovery limit
+    hold_both(14050, CHARGING_MV, 31000, 66000);
+    TEST_ASSERT_EQUAL_INT(1, restored);
+    TEST_ASSERT_EQUAL_INT(1, battery_ok);
+    TEST_ASSERT_FALSE(power_monitor_battery_low(&pm));
+}
+
+//audit additions: same update, sensor limit, counter wrap, sensors off during a loss
+
+static void test_lost_and_battery_low_in_the_same_update(void) {
+    start_real_limits();
+    //the battery has been low for 27 s, the adapter goes away 3 s before the battery wait ends
+    hold_both(14050, 11500, 0, 26000);
+    hold_both(0, 11500, 27000, 29000);
+    TEST_ASSERT_EQUAL_INT(0, lost + battery_low);
+    power_changes_t c = power_monitor_update(&pm, at(0), at(11500), 30000);
+    count(c);
+    TEST_ASSERT_TRUE(c.lost);
+    TEST_ASSERT_TRUE(c.battery_low);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    TEST_ASSERT_EQUAL_INT(1, battery_low);
+    //nothing more while both stay as they are
+    hold_both(0, 11500, 31000, 600000);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    TEST_ASSERT_EQUAL_INT(1, battery_low);
+}
+
+static void test_sensors_off_limit_is_exactly_3_v(void) {
+    //2999 mv on both lines: the dividers are not wired
+    start_with_sensor_check();
+    hold_both(SENSORS_OFF_MV - 1, SENSORS_OFF_MV - 1, 0, 10000);
+    TEST_ASSERT_EQUAL_INT(1, sensors_off);
+    TEST_ASSERT_EQUAL_INT(0, lost);
+    //3000 mv is a real reading: the mains is lost after the wait
+    start_with_sensor_check();
+    hold_both(SENSORS_OFF_MV, SENSORS_OFF_MV, 0, 10000);
+    TEST_ASSERT_EQUAL_INT(0, sensors_off);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    //one line at the limit is enough to count as wired
+    start_with_sensor_check();
+    hold_both(SENSORS_OFF_MV - 1, SENSORS_OFF_MV, 0, 10000);
+    TEST_ASSERT_EQUAL_INT(0, sensors_off);
+}
+
+static void test_events_across_the_ms_wrap(void) {
+    start_real_limits();
+    power_monitor_init(&pm, &cfg, UINT32_MAX - 5000);
+    reset_counts();
+    uint32_t t = UINT32_MAX - 4000;
+    //low battery fires 30 s after its first reading, the counter wraps on the way
+    for (int i = 0; i <= 30; i++, t += STEP_MS) {
+        count(power_monitor_update(&pm, at(ADAPTER_MV), at(11500), t));
+    }
+    TEST_ASSERT_EQUAL_INT(1, battery_low);
+    TEST_ASSERT_TRUE(t < 40000);
+    //lost after 3 s
+    for (int i = 0; i <= 3; i++, t += STEP_MS) {
+        count(power_monitor_update(&pm, at(0), at(11500), t));
+    }
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    //restored after 5 s and the battery good again after 30 s, both counted once
+    for (int i = 0; i <= 30; i++, t += STEP_MS) {
+        count(power_monitor_update(&pm, at(ADAPTER_MV), at(CHARGING_MV), t));
+    }
+    TEST_ASSERT_EQUAL_INT(1, restored);
+    TEST_ASSERT_EQUAL_INT(1, battery_ok);
+    TEST_ASSERT_EQUAL_INT(1, battery_low);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+}
+
+static void test_sensors_off_during_a_loss_keeps_the_lost_state(void) {
+    start_with_sensor_check();
+    hold_both(0, BATTERY_MV, 0, 3000);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    //both lines near 0 v for a while: no new event and the state is kept
+    hold_both(0, 0, 4000, 10000);
+    TEST_ASSERT_EQUAL_INT(1, sensors_off);
+    TEST_ASSERT_TRUE(power_monitor_mains_lost(&pm));
+    TEST_ASSERT_EQUAL_INT(0, restored);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    //the lines read again with the adapter back: one restore after the wait
+    hold_both(ADAPTER_MV, 13400, 11000, 15000);
+    TEST_ASSERT_EQUAL_INT(1, sensors_back);
+    TEST_ASSERT_EQUAL_INT(0, restored);
+    hold_both(ADAPTER_MV, 13400, 16000, 16000);
+    TEST_ASSERT_EQUAL_INT(1, restored);
+    TEST_ASSERT_EQUAL_INT(1, lost);
+    TEST_ASSERT_FALSE(power_monitor_mains_lost(&pm));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_conversion_with_the_divider_ratio);
@@ -592,5 +811,20 @@ int main(void) {
     RUN_TEST(test_boot_on_battery_reports_power_lost_after_the_wait);
     RUN_TEST(test_boot_with_the_adapter_reports_nothing);
     RUN_TEST(test_boot_on_a_low_battery_reports_both);
+    RUN_TEST(test_measured_pins_convert_to_the_measured_rails);
+    RUN_TEST(test_real_rail_range_stays_inside_the_adc_range);
+    RUN_TEST(test_mains_with_real_values_lost_and_restored_once);
+    RUN_TEST(test_mains_hysteresis_band_with_real_values);
+    RUN_TEST(test_battery_only_at_12_8_v_is_good);
+    RUN_TEST(test_charging_rail_never_reports_a_low_battery);
+    RUN_TEST(test_battery_low_at_the_new_limit);
+    RUN_TEST(test_battery_exactly_at_the_low_limit_is_good);
+    RUN_TEST(test_battery_sag_under_the_lock_pulse_is_not_low);
+    RUN_TEST(test_battery_recovery_needs_12_6_v);
+    RUN_TEST(test_battery_recovers_when_the_adapter_charges_it);
+    RUN_TEST(test_lost_and_battery_low_in_the_same_update);
+    RUN_TEST(test_sensors_off_limit_is_exactly_3_v);
+    RUN_TEST(test_events_across_the_ms_wrap);
+    RUN_TEST(test_sensors_off_during_a_loss_keeps_the_lost_state);
     return UNITY_END();
 }
