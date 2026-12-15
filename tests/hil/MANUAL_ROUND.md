@@ -37,7 +37,7 @@ trecut daca: o singura notificare de check-out, iar ora afisata este ora la care
 
 ### 1c. curent revenit
 
-`POWER_MAINS_ENABLED` este pornit si divizoarele sunt montate (implementat si activat, netestat pe placa); vezi testul `hil_power`.
+`POWER_MAINS_ENABLED` este pornit si divizoarele sunt montate (implementat, activat si verificat pe placa de owner, 15 dec 2026); vezi testul `hil_power`.
 
 1. scoate cablul adaptorului de 19,5 V (placa ramane pe USB; bateria trebuie sa fie montata pe sina), asteapta pana apare alerta (pana la 90 s, condensatoarele XL4015 se descarca lent), pune-l la loc
 2. reincarca portalul

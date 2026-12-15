@@ -76,7 +76,7 @@ the lock coil measures 6.1 ohm in circuit (about 2.1 a during a pulse). with cc 
 
 ### lock
 
-the lock is fail-secure: without power it stays locked. a pulse of at most 1-2 s releases it. the lock now sees the sina+ voltage (about 13.3-13.5 v with adapter, about 12.8 v on battery), more than the 11.8 v of the old measurement. the heating test with the new voltage is not done yet. if the coil gets warm, a 1n5402 in series from the relay to the lock stays an option.
+the lock is fail-secure: without power it stays locked. a pulse of at most 1-2 s releases it. the lock now sees the sina+ voltage (about 13.3-13.5 v with adapter, about 12.8 v on battery), more than the 11.8 v of the old measurement. heating test with the new voltage (15 dec 2026): 10 openings in a row, coil only slightly warm. if the coil ever gets hot, a 1n5402 in series from the relay to the lock stays an option.
 
 ## relay module (kit relay, pins s / + / -)
 
@@ -100,7 +100,9 @@ usb and vin are never connected at the same time. the "5v lm" wire is removed wh
 
 ## voltage dividers
 
-each divider: 220 kohm from the line to the middle point, 10 kohm from the middle point to gnd. ratio (220 + 10) / 10 = 23. no 100 nf capacitor mounted for now (optional).
+each divider: 220 kohm from the line to the middle point, 10 kohm from the middle point to gnd. ratio (220 + 10) / 10 = 23. no 100 nf capacitor mounted: not needed after the board test of 15 dec 2026 (gain 1.0 kept on both lines); optional later, only if the battery reading must be steadier.
+
+no discharge resistor on the xl4015 output: not needed after the board test of 15 dec 2026, xl+ falls under 9 v in about 4 s after the adapter is unplugged (`POWER_LOST` about 7 s after).
 
 | divider | top wire from | middle point to | measured |
 |:--|:--|:--|:--|
@@ -182,5 +184,5 @@ sensors need no external resistor: the pins use the internal pull-up.
 | part | how it connects |
 |:--|:--|
 | enclosure | wooden prototype: lock body on the fixed part, striker plate on the lid |
-| 100 nf capacitors | optional, from each divider middle point to gnd, close to the esp32 pin |
+| 100 nf capacitors | optional, not needed after the board test of 15 dec 2026; if ever added: from each divider middle point to gnd, close to the esp32 pin |
 | tamper sensor | undecided |

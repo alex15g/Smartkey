@@ -47,7 +47,7 @@
 #define POWER_MAINS_ENABLED true
 //dev only: true writes the measured voltages every POWER_DEBUG_LOG_MS, to compare them with a multimeter
 //true during the board calibration, set it back to false afterwards
-#define POWER_DEBUG_LOG true
+#define POWER_DEBUG_LOG false
 #define POWER_DEBUG_LOG_MS 10000
 
 //calibration, the only place to change after the multimeter check

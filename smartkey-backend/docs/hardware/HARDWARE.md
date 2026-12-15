@@ -1,6 +1,6 @@
 # SmartKey – hardware
 
-Description of the prototype key box hardware (H-4). Status words: VERIFIED (checked on the board), NOT VERIFIED (built or written, not checked on the board), PLANNED (not built). Values below come from the project owner's bench work. Verified on the board by the owner: the RC522 reader, keypad, OLED, buzzer, door sensor, key sensor, relay and lock. The power assembly (XL4015, D1, battery, LM2596, dividers) is mounted and measured with a multimeter by the owner. Not verified: the firmware reading of GPIO34 and GPIO35 (`POWER_*_ENABLED` are still `false`), see "Status".
+Description of the prototype key box hardware (H-4). Status words: VERIFIED (checked on the board), NOT VERIFIED (built or written, not checked on the board), PLANNED (not built). Values below come from the project owner's bench work. Verified on the board by the owner: the RC522 reader, keypad, OLED, buzzer, door sensor, key sensor, relay and lock. The power assembly (XL4015, D1, battery, LM2596, dividers) is mounted and measured with a multimeter by the owner. The firmware reading of GPIO34 and GPIO35 was verified on the board by the owner on 15 Dec 2026, except the low battery alert, see "Status".
 
 [WIRING.md](WIRING.md) is the single source for every connection, pin, wago node and measured voltage. This page keeps the status of each part, the behaviour of the lock and the relay, the rules for the voltage measurement and the tests still to do.
 
@@ -24,8 +24,8 @@ Connections, wago nodes and measured voltages: [WIRING.md](WIRING.md). Summary:
 - COMRESI 12 V electromagnetic lock, fail-secure (locked without current); a pulse of 1–2 s at most releases it.
 - Coil no polarity. Resistance 5.7–5.8 ohm measured directly on the coil, 6.1 ohm measured in the circuit (between `inc+` and `minus`, wires and wago nodes included).
 - Measured at the old 12 V supply: 11.8 V on the coil during a pulse, about 2.1 A, no heating after 10 pulses of 1 s, stays locked after power is removed and restored.
-- New supply: the coil now sees the `sina+` voltage (values in [WIRING.md](WIRING.md)), more than the old 11.8 V. The heating test (10 pulses of 1 s) at the new voltage is NOT done yet. If the coil gets warm, a 1N5402 in series between the relay and the lock stays an option.
-- Status: verified manually by the user at 12 V; to check again at the new voltage.
+- New supply: the coil now sees the `sina+` voltage (values in [WIRING.md](WIRING.md)), more than the old 11.8 V. Heating at the new voltage: 10 openings in a row on 15 Dec 2026, the coil only slightly warm (owner). A 1N5402 in series between the relay and the lock stays an option if that changes.
+- Status: verified manually by the user at 12 V and at the new voltage (15 Dec 2026).
 
 ## Relay
 
@@ -35,7 +35,7 @@ Connections, wago nodes and measured voltages: [WIRING.md](WIRING.md). Summary:
 
 ## Voltage measurement (stage 8)
 
-Firmware side: [FIRMWARE.md](../firmware/FIRMWARE.md), "Power monitoring". Status: both dividers are mounted and measured with a multimeter by the owner. The firmware reading is implemented and enabled (`POWER_MAINS_ENABLED` and `POWER_BATTERY_ENABLED` are `true`, `POWER_DEBUG_LOG` is `true` for the calibration, battery limits 11.8 / 12.6 V), NOT TESTED on the board. GPIO35 shows the real battery voltage only without the adapter.
+Firmware side: [FIRMWARE.md](../firmware/FIRMWARE.md), "Power monitoring". Status: both dividers are mounted and measured with a multimeter by the owner. The firmware reading is implemented and enabled (`POWER_MAINS_ENABLED` and `POWER_BATTERY_ENABLED` are `true`, `POWER_DEBUG_LOG` is `false`, battery limits 11.8 / 12.6 V) and VERIFIED on the board (owner, 15 Dec 2026; results in [BOARD_VERIFICATION.md](../firmware/BOARD_VERIFICATION.md)). The low battery alert with an adjustable supply is NOT TESTED on the board, covered by the automated tests. GPIO35 shows the real battery voltage only without the adapter.
 
 ### Rules
 
@@ -58,18 +58,16 @@ rail - (G) --------------+---------------------> ESP32 GND
 
 - Current through a divider: 14 V / 230 kohm ≈ 61 µA.
 - Resistors of 1 % if available; with 5 % parts use the firmware trim after comparing with the multimeter.
-- With the adapter unplugged the XL4015 output capacitors discharge only through the mains divider (230 kohm), so the mains value falls slowly. If that takes more than about 5 s, see the discharge resistor note in [POWER_CALIBRATION.md](../../../firmware/POWER_CALIBRATION.md).
+- With the adapter unplugged the XL4015 output capacitors discharge only through the mains divider (230 kohm), so the mains value falls slowly. Measured on the board: about 4 s, so no discharge resistor is needed (see [WIRING.md](WIRING.md)).
 
-### Tests still to do on the board (NOT VERIFIED)
+### Board tests (owner, 15 Dec 2026)
 
-1. Multimeter: M to G must show the values from [WIRING.md](WIRING.md) (already done by the owner), then connect M to GPIO34 / GPIO35 with the adapter unplugged.
-2. `POWER_MAINS_ENABLED`, `POWER_BATTERY_ENABLED` and `POWER_DEBUG_LOG` are already `true` in `app_config.h` (set `POWER_DEBUG_LOG` back to `false` after the calibration). Rebuild, upload (USB and VIN never together), follow [POWER_CALIBRATION.md](../../../firmware/POWER_CALIBRATION.md).
-3. Compare the log with the multimeter and set the trim if they differ by more than about 2 %.
-4. Unplug the adapter: `POWER_LOST` within a few seconds after the mains value falls under 9 V, `FARA CURENT` on the OLED, the box stays locked, the battery value stays at the battery-only level from [WIRING.md](WIRING.md). If the mains value stays near the battery level, the measuring point is wrong (it must be before D1).
-5. Plug the adapter back: `POWER_RESTORED` after about 5 s. A dip shorter than about 1 s gives no event.
-6. Low battery without discharging a real battery: replace the battery with an adjustable bench supply, lower it to 10.8 V: after 30 s `BATTERY_LOW` and `BATERIE SLABA` on the OLED. Raise it to 12.0 V: the line disappears, no event.
-7. Lock pulses on battery: no `BATTERY_LOW` from the short sag.
-8. Measure the current of the whole box from the battery (idle, during an offline check) to estimate the hours on battery.
+Done and passed, results in [BOARD_VERIFICATION.md](../firmware/BOARD_VERIFICATION.md): multimeter check of the dividers, calibration (gain stays 1.0), adapter unplugged and plugged back (`POWER_LOST`, `FARA CURENT`, `POWER_RESTORED`, alerts in the portal), card opening and boot on the battery alone without a battery low, 10 openings in a row.
+
+Still to do:
+
+1. Low battery without discharging a real battery (NOT TESTED on the board, covered by the automated tests): replace the battery with an adjustable bench supply, lower it to 10.8 V: after 30 s `BATTERY_LOW` and `BATERIE SLABA` on the OLED. Raise it to 12.0 V: the line disappears, no event.
+2. Measure the current of the whole box from the battery (idle, during an offline check) to estimate the hours on battery.
 
 ## Later
 
@@ -89,9 +87,9 @@ rail - (G) --------------+---------------------> ESP32 GND
 | XL4015, D1, `sina+` rail (settings in [WIRING.md](WIRING.md)) | mounted and measured with a multimeter (owner) |
 | Battery 12 V 5 Ah with its 5 A fuse | mounted and measured with a multimeter (owner) |
 | LM2596 at 5.0 V, common ground | mounted and measured with a multimeter (owner) |
-| Mains voltage divider on GPIO34 | mounted and measured with a multimeter (owner); firmware reading implemented and enabled, NOT TESTED on the board |
-| Battery voltage divider on GPIO35 | mounted and measured with a multimeter (owner); firmware reading implemented and enabled, NOT TESTED on the board (real battery level only without the adapter) |
-| Lock heating at the new voltage (see [WIRING.md](WIRING.md)) | NOT VERIFIED, test of 10 pulses of 1 s not done yet |
+| Mains voltage divider on GPIO34 | mounted and measured with a multimeter (owner); firmware reading VERIFIED on the board (owner, 15 Dec 2026) |
+| Battery voltage divider on GPIO35 | mounted and measured with a multimeter (owner); firmware reading VERIFIED on the board (owner, 15 Dec 2026; real battery level only without the adapter); low battery alert NOT TESTED on the board, covered by the automated tests |
+| Lock heating at the new voltage (see [WIRING.md](WIRING.md)) | VERIFIED on the board (owner, 15 Dec 2026): 10 openings in a row, coil, lugs, D1 and XL4015 only slightly warm |
 | XL4015 adjustment to about 13.45–13.5 V on `sina+` after one hour of charging | NOT done yet |
 | OLED | VERIFIED on the board (owner) |
 | Tamper sensor | PLANNED, sensor not identified |

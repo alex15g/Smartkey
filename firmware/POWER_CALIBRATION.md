@@ -4,6 +4,8 @@ ghid pas cu pas pentru cine face prima data asa ceva. la final cutia trimite cor
 
 toate valorile de schimbat sunt intr-un singur fisier: `src/app_config.h`.
 
+stare: verificat pe placa (owner), 15 dec 2026. gain ramane 1.0 pe ambele linii, `POWER_DEBUG_LOG` este din nou `false`. netestat pe placa, acoperit de teste automate: baterie slaba simulata cu sursa reglabila (sectiunea 5a). rezultatele sunt in [BOARD_VERIFICATION.md](../smartkey-backend/docs/firmware/BOARD_VERIFICATION.md).
+
 ## 1. ce trebuie sa fie gata inainte
 
 montajul final:
@@ -142,7 +144,7 @@ pentru fiecare test, in monitorul serial apare linia `event <NUME>`; in portal e
 2. scoate cablul adaptorului din priza.
 3. asteptat: dupa aprox 3 s de la momentul in care tensiunea de retea scade sub 9 V: `mains lost, ...`, `event POWER_LOST`, ecranul arata `FARA CURENT`. cutia merge mai departe pe baterie.
 
-atentie: dupa scoaterea adaptorului, condensatorii XL4015 se descarca doar prin divizor (230 kohm), deci tensiunea poate scadea lent. cu `POWER_DEBUG_LOG` pornit vezi cat dureaza pana scade sub 9 V. daca dureaza mai mult de 5 s, discuta montarea unui rezistor de descarcare (de ex. 4.7 kohm, 0.25 W) intre iesirea XL4015 (inainte de D1) si GND.
+atentie: dupa scoaterea adaptorului, condensatorii XL4015 se descarca doar prin divizor (230 kohm), deci tensiunea poate scadea lent. cu `POWER_DEBUG_LOG` pornit vezi cat dureaza pana scade sub 9 V. daca dureaza mai mult de 5 s, discuta montarea unui rezistor de descarcare intre iesirea XL4015 (inainte de D1) si GND. pe montajul actual nu este necesar (vezi [WIRING.md](../smartkey-backend/docs/hardware/WIRING.md)).
 
 ### POWER_RESTORED
 
