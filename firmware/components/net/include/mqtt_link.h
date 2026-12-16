@@ -26,6 +26,9 @@ typedef struct {
 //connects and reconnects on its own with a persistent session
 esp_err_t mqtt_link_start(const mqtt_link_config_t *cfg);
 
+//points the started client to another broker host, same port, tls and session
+esp_err_t mqtt_link_set_host(const char *host);
+
 bool mqtt_link_up(void);
 
 //grows at every connection, so a fast reconnect is noticed too

@@ -21,11 +21,14 @@
 
 //what is saved now, it takes effect after a reboot
 static device_config_t config;
+static serial_net_port_t net_port;
 
 static void print_help(void) {
     printf("commands:\n"
            "  wifi <ssid> <password>\n"
            "  mqtt <host> <port> [user] [password]\n"
+           "  wifi2 <ssid> <password> <host> | wifi2 clear   (optional backup network, host as seen from it)\n"
+           "  net [primary | backup | auto]   (test only, not saved, a reboot is back to auto)\n"
            "  device <deviceId> <slot>\n"
            "  show | clear | reboot\n"
            "use double quotes for a value with spaces, \"\" for an open wifi network\n");
@@ -48,6 +51,9 @@ static void print_config(void) {
     printf("mqtt password: %s\n", set_or_not(config.mqtt_pass));
     printf("device id: %s\n", or_dash(config.device_id));
     printf("slot: %ld\n", (long)config.slot);
+    printf("backup wifi ssid: %s\n", or_dash(config.backup_ssid));
+    printf("backup wifi password: %s\n", set_or_not(config.backup_pass));
+    printf("backup mqtt host: %s\n", or_dash(config.backup_host));
     printf("configuration: %s\n", device_config_complete(&config) ? "complete" : "incomplete, network off");
 }
 
@@ -65,6 +71,44 @@ static void save(bool valid, const device_config_t *next) {
     config = *next;
     printf("saved, run reboot to apply%s\n",
            device_config_complete(&config) ? "" : " (configuration still incomplete)");
+}
+
+static const char *mode_name(wifi_select_mode_t mode) {
+    static const char *names[] = {"auto", "primary", "backup"};
+    return names[mode];
+}
+
+static void print_network(void) {
+    wifi_select_mode_t mode;
+    wifi_net_t net;
+    if (net_port.status == NULL || !net_port.status(&mode, &net)) {
+        printf("network off\n");
+        return;
+    }
+    bool wifi = net_port.wifi_up();
+    printf("network mode: %s\n", mode_name(mode));
+    printf("wifi: %s\n", !wifi ? "down" : net == WIFI_NET_BACKUP ? "backup network" : "primary network");
+    printf("mqtt: %s\n", net_port.mqtt_up() ? "connected" : "not connected");
+}
+
+static void force_network(const char *name) {
+    wifi_select_mode_t mode;
+    if (strcmp(name, "auto") == 0) {
+        mode = WIFI_MODE_AUTO;
+    } else if (strcmp(name, "primary") == 0) {
+        mode = WIFI_MODE_PRIMARY;
+    } else if (strcmp(name, "backup") == 0) {
+        mode = WIFI_MODE_BACKUP;
+    } else {
+        print_help();
+        return;
+    }
+    if (net_port.force == NULL || !net_port.force(mode)) {
+        printf(mode == WIFI_MODE_BACKUP ? "refused: network off or no backup network configured\n"
+                                        : "refused: network off\n");
+        return;
+    }
+    printf("network mode %s, not saved, a reboot is back to auto\n", mode_name(mode));
 }
 
 static void clear_config(void) {
@@ -85,6 +129,15 @@ static void run(int argc, char **argv) {
     } else if (strcmp(name, "mqtt") == 0 && argc >= 3 && argc <= 5) {
         save(device_config_set_mqtt(&next, argv[1], argv[2], argc > 3 ? argv[3] : NULL,
                                     argc > 4 ? argv[4] : NULL), &next);
+    } else if (strcmp(name, "wifi2") == 0 && argc == 4) {
+        save(device_config_set_backup(&next, argv[1], argv[2], argv[3]), &next);
+    } else if (strcmp(name, "wifi2") == 0 && argc == 2 && strcmp(argv[1], "clear") == 0) {
+        device_config_clear_backup(&next);
+        save(true, &next);
+    } else if (strcmp(name, "net") == 0 && argc == 1) {
+        print_network();
+    } else if (strcmp(name, "net") == 0 && argc == 2) {
+        force_network(argv[1]);
     } else if (strcmp(name, "device") == 0 && argc == 3) {
         save(device_config_set_device(&next, argv[1], argv[2]), &next);
     } else if (strcmp(name, "show") == 0 && argc == 1) {
@@ -150,8 +203,11 @@ static void console_task(void *arg) {
     }
 }
 
-esp_err_t serial_console_start(const device_config_t *current) {
+esp_err_t serial_console_start(const device_config_t *current, const serial_net_port_t *net) {
     config = *current;
+    if (net != NULL) {
+        net_port = *net;
+    }
     esp_err_t err = uart_driver_install(CONSOLE_UART, RX_BUFFER_SIZE, 0, 0, NULL, 0);
     if (err != ESP_OK) {
         return err;

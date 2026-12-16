@@ -101,6 +101,67 @@ static void test_shorter_password_leaves_no_tail(void) {
     }
 }
 
+static void test_backup_is_optional(void) {
+    TEST_ASSERT_FALSE(device_config_has_backup(&cfg));
+    device_config_set_wifi(&cfg, "home", "test-pass");
+    device_config_set_mqtt(&cfg, "192.168.1.10", "1883", NULL, NULL);
+    device_config_set_device(&cfg, "box-1", "1");
+    TEST_ASSERT_TRUE(device_config_complete(&cfg));
+    TEST_ASSERT_FALSE(device_config_has_backup(&cfg));
+}
+
+static void test_backup_takes_an_ip_or_a_local_name(void) {
+    TEST_ASSERT_TRUE(device_config_set_backup(&cfg, "phone", "test-pass", "172.20.10.2"));
+    TEST_ASSERT_TRUE(device_config_has_backup(&cfg));
+    TEST_ASSERT_EQUAL_STRING("172.20.10.2", cfg.backup_host);
+    TEST_ASSERT_TRUE(device_config_set_backup(&cfg, "phone", "test-pass", "my-laptop.local"));
+    TEST_ASSERT_EQUAL_STRING("my-laptop.local", cfg.backup_host);
+    TEST_ASSERT_TRUE(device_config_set_backup(&cfg, "open phone", "", "my-laptop.local"));
+}
+
+static void test_backup_limits_leave_it_unchanged(void) {
+    char text[80];
+    device_config_set_backup(&cfg, "phone", "test-pass", "my-laptop.local");
+    TEST_ASSERT_FALSE(device_config_set_backup(&cfg, "", "test-pass", "host"));
+    TEST_ASSERT_FALSE(device_config_set_backup(&cfg, NULL, "test-pass", "host"));
+    TEST_ASSERT_FALSE(device_config_set_backup(&cfg, "other", "short", "host"));
+    TEST_ASSERT_FALSE(device_config_set_backup(&cfg, "other", NULL, "host"));
+    TEST_ASSERT_FALSE(device_config_set_backup(&cfg, "other", "test-pass", ""));
+    TEST_ASSERT_FALSE(device_config_set_backup(&cfg, "other", "test-pass", NULL));
+    TEST_ASSERT_FALSE(device_config_set_backup(&cfg, "other", "test-pass", "mqtt://host"));
+    TEST_ASSERT_FALSE(device_config_set_backup(&cfg, "other", "test-pass", "host:1883"));
+    fill(text, 'a', CONFIG_SSID_MAX + 1);
+    TEST_ASSERT_FALSE(device_config_set_backup(&cfg, text, "test-pass", "host"));
+    fill(text, 'a', CONFIG_HOST_MAX + 1);
+    TEST_ASSERT_FALSE(device_config_set_backup(&cfg, "other", "test-pass", text));
+    TEST_ASSERT_EQUAL_STRING("phone", cfg.backup_ssid);
+    TEST_ASSERT_EQUAL_STRING("test-pass", cfg.backup_pass);
+    TEST_ASSERT_EQUAL_STRING("my-laptop.local", cfg.backup_host);
+}
+
+static void test_backup_does_not_touch_the_primary(void) {
+    device_config_set_wifi(&cfg, "home", "home-pass");
+    device_config_set_mqtt(&cfg, "192.168.1.10", "1883", NULL, NULL);
+    device_config_set_backup(&cfg, "phone", "test-pass", "my-laptop.local");
+    TEST_ASSERT_EQUAL_STRING("home", cfg.wifi_ssid);
+    TEST_ASSERT_EQUAL_STRING("home-pass", cfg.wifi_pass);
+    TEST_ASSERT_EQUAL_STRING("192.168.1.10", cfg.mqtt_host);
+    device_config_clear_backup(&cfg);
+    TEST_ASSERT_FALSE(device_config_has_backup(&cfg));
+    TEST_ASSERT_EQUAL_STRING("home", cfg.wifi_ssid);
+    TEST_ASSERT_EQUAL_STRING("192.168.1.10", cfg.mqtt_host);
+}
+
+static void test_clear_backup_wipes_the_password(void) {
+    device_config_set_backup(&cfg, "phone", "long-test-password", "host");
+    device_config_clear_backup(&cfg);
+    for (size_t i = 0; i < sizeof(cfg.backup_pass); i++) {
+        TEST_ASSERT_EQUAL_INT8(0, cfg.backup_pass[i]);
+    }
+    TEST_ASSERT_EQUAL_STRING("", cfg.backup_ssid);
+    TEST_ASSERT_EQUAL_STRING("", cfg.backup_host);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_starts_empty_and_incomplete);
@@ -111,5 +172,10 @@ int main(void) {
     RUN_TEST(test_device_id_characters);
     RUN_TEST(test_slot_is_a_positive_integer);
     RUN_TEST(test_shorter_password_leaves_no_tail);
+    RUN_TEST(test_backup_is_optional);
+    RUN_TEST(test_backup_takes_an_ip_or_a_local_name);
+    RUN_TEST(test_backup_limits_leave_it_unchanged);
+    RUN_TEST(test_backup_does_not_touch_the_primary);
+    RUN_TEST(test_clear_backup_wipes_the_password);
     return UNITY_END();
 }

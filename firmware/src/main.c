@@ -501,7 +501,14 @@ static void start_services(void) {
         ESP_LOGE(TAG, "configuration not read: %s", esp_err_to_name(err));
     }
     start_commands(&device);
-    if (serial_console_start(&device) != ESP_OK) {
+    //the net functions answer "network off" until start_network has run
+    const serial_net_port_t console_net = {
+        .force = net_service_force_network,
+        .status = net_service_network,
+        .wifi_up = net_service_wifi_up,
+        .mqtt_up = net_service_mqtt_up,
+    };
+    if (serial_console_start(&device, &console_net) != ESP_OK) {
         ESP_LOGW(TAG, "serial console not started");
     }
     start_network(&device);

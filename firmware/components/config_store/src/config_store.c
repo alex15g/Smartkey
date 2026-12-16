@@ -32,6 +32,8 @@ static void apply(device_config_t *cfg, const device_config_t *raw, uint32_t por
     device_config_set_mqtt(cfg, raw->mqtt_host, number, raw->mqtt_user, raw->mqtt_pass);
     snprintf(number, sizeof(number), "%ld", (long)slot);
     device_config_set_device(cfg, raw->device_id, number);
+    //a board configured before the backup existed has none of its keys
+    device_config_set_backup(cfg, raw->backup_ssid, raw->backup_pass, raw->backup_host);
 }
 
 esp_err_t config_store_load(device_config_t *cfg) {
@@ -51,6 +53,9 @@ esp_err_t config_store_load(device_config_t *cfg) {
     read_text(nvs, "mqtt_user", raw.mqtt_user, sizeof(raw.mqtt_user));
     read_text(nvs, "mqtt_pass", raw.mqtt_pass, sizeof(raw.mqtt_pass));
     read_text(nvs, "device_id", raw.device_id, sizeof(raw.device_id));
+    read_text(nvs, "wifi2_ssid", raw.backup_ssid, sizeof(raw.backup_ssid));
+    read_text(nvs, "wifi2_pass", raw.backup_pass, sizeof(raw.backup_pass));
+    read_text(nvs, "mqtt2_host", raw.backup_host, sizeof(raw.backup_host));
     if (nvs_get_u16(nvs, "mqtt_port", &port) != ESP_OK) {
         port = 0;
     }
@@ -75,6 +80,7 @@ esp_err_t config_store_save(const device_config_t *cfg) {
     } texts[] = {
         {"wifi_ssid", cfg->wifi_ssid}, {"wifi_pass", cfg->wifi_pass}, {"mqtt_host", cfg->mqtt_host},
         {"mqtt_user", cfg->mqtt_user}, {"mqtt_pass", cfg->mqtt_pass}, {"device_id", cfg->device_id},
+        {"wifi2_ssid", cfg->backup_ssid}, {"wifi2_pass", cfg->backup_pass}, {"mqtt2_host", cfg->backup_host},
     };
     for (size_t i = 0; err == ESP_OK && i < sizeof(texts) / sizeof(texts[0]); i++) {
         err = nvs_set_str(nvs, texts[i].key, texts[i].value);

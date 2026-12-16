@@ -67,7 +67,7 @@ ca protectie, testele refuza sa porneasca daca `HIL_BACKEND_URL` foloseste portu
 ## montaj
 
 - placa conectata prin USB la PC; portul se vede in Device Manager (de exemplu `COM5`). monitorul serial trebuie inchis, portul este folosit de teste
-- placa provizionata cu `firmware\tools\provision.ps1`: Wi-Fi, `deviceId` = `HIL_DEVICE_ID`, slot = `HIL_SLOT`, broker = IP-ul PC-ului si portul **proxy-ului** (`HIL_PROXY_PORT`, implicit 1885), nu portul broker-ului. placa ajunge la broker doar prin proxy, pe care pytest il porneste la inceputul rularii; in afara testelor cutia ramane DEGRADED
+- placa provizionata cu `firmware\tools\provision.ps1`: Wi-Fi, `deviceId` = `HIL_DEVICE_ID`, slot = `HIL_SLOT`, broker = IP-ul PC-ului si portul **proxy-ului** (`HIL_PROXY_PORT`, implicit 1885), nu portul broker-ului. placa ajunge la broker doar prin proxy, pe care pytest il porneste la inceputul rularii; in afara testelor cutia ramane DEGRADED. la intrebarea scriptului despre reteaua de rezerva raspunzi `n`; daca placa are o retea de rezerva (`wifi2`), o stergi cu `wifi2 clear` inainte de rulare, ca placa sa nu schimbe reteaua in timpul testelor
 - regula de firewall pentru intrare pe portul proxy-ului, creata o data de utilizator, ca administrator:
   `New-NetFirewallRule -DisplayName "SmartKey HIL proxy" -Direction Inbound -Protocol TCP -LocalPort 1885 -Action Allow -Profile Private`
 - stiva de test pornita (`hil-stack.ps1 up`) si variabilele setate (`hil-stack.ps1 env`)

@@ -83,6 +83,10 @@ bool cli_types_secret(const char *typed) {
     if (starts_with_word(typed, "wifi")) {
         return current_arg(typed) >= 2;
     }
+    if (starts_with_word(typed, "wifi2")) {
+        //the host after the password is shown again
+        return current_arg(typed) == 2;
+    }
     if (starts_with_word(typed, "mqtt")) {
         return current_arg(typed) >= 4;
     }

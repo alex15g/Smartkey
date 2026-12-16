@@ -54,12 +54,20 @@ void device_config_init(device_config_t *cfg) {
     secure_wipe(cfg, sizeof(*cfg));
 }
 
-bool device_config_set_wifi(device_config_t *cfg, const char *ssid, const char *pass) {
+static bool valid_wifi(const char *ssid, const char *pass) {
     if (!fits(ssid, 1, CONFIG_SSID_MAX) || !fits(pass, 0, CONFIG_WIFI_PASS_MAX)) {
         return false;
     }
     //an empty password means an open network, wpa needs at least 8 characters
-    if (pass[0] != '\0' && strlen(pass) < 8) {
+    return pass[0] == '\0' || strlen(pass) >= 8;
+}
+
+static bool valid_host(const char *host) {
+    return fits(host, 1, CONFIG_HOST_MAX) && only_chars(host, ".-");
+}
+
+bool device_config_set_wifi(device_config_t *cfg, const char *ssid, const char *pass) {
+    if (!valid_wifi(ssid, pass)) {
         return false;
     }
     store(cfg->wifi_ssid, sizeof(cfg->wifi_ssid), ssid);
@@ -72,8 +80,7 @@ bool device_config_set_mqtt(device_config_t *cfg, const char *host, const char *
     const char *u = user == NULL ? "" : user;
     const char *p = pass == NULL ? "" : pass;
     int32_t port_number;
-    if (!fits(host, 1, CONFIG_HOST_MAX) || !only_chars(host, ".-") ||
-        !parse_number(port, 1, UINT16_MAX, &port_number) ||
+    if (!valid_host(host) || !parse_number(port, 1, UINT16_MAX, &port_number) ||
         !fits(u, 0, CONFIG_MQTT_USER_MAX) || !fits(p, 0, CONFIG_MQTT_PASS_MAX)) {
         return false;
     }
@@ -97,6 +104,26 @@ bool device_config_set_device(device_config_t *cfg, const char *device_id, const
     store(cfg->device_id, sizeof(cfg->device_id), device_id);
     cfg->slot = slot_number;
     return true;
+}
+
+bool device_config_set_backup(device_config_t *cfg, const char *ssid, const char *pass, const char *host) {
+    if (!valid_wifi(ssid, pass) || !valid_host(host)) {
+        return false;
+    }
+    store(cfg->backup_ssid, sizeof(cfg->backup_ssid), ssid);
+    store(cfg->backup_pass, sizeof(cfg->backup_pass), pass);
+    store(cfg->backup_host, sizeof(cfg->backup_host), host);
+    return true;
+}
+
+void device_config_clear_backup(device_config_t *cfg) {
+    secure_wipe(cfg->backup_ssid, sizeof(cfg->backup_ssid));
+    secure_wipe(cfg->backup_pass, sizeof(cfg->backup_pass));
+    secure_wipe(cfg->backup_host, sizeof(cfg->backup_host));
+}
+
+bool device_config_has_backup(const device_config_t *cfg) {
+    return cfg->backup_ssid[0] != '\0' && cfg->backup_host[0] != '\0';
 }
 
 bool device_config_complete(const device_config_t *cfg) {

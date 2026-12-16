@@ -6,7 +6,7 @@ firmware pentru cutia de chei (ESP32 DevKit 30 de pini), scris in C pe ESP-IDF 5
 
 | director | continut |
 |:--|:--|
-| `components/smartkey_core` | logica fara hardware: masina de stari, garda comenzilor, debounce, timp iso 8601, uuid, backoff, validarea configuratiei, linia de comanda seriala |
+| `components/smartkey_core` | logica fara hardware: masina de stari, garda comenzilor, debounce, timp iso 8601, uuid, backoff, validarea configuratiei, linia de comanda seriala, alegerea retelei Wi-Fi (principala sau rezerva) |
 | `components/smartkey_proto` | protocolul mqtt fara ESP-IDF: topicuri, mesaje json, parsarea si decizia pentru comenzi, coada de evenimente |
 | `components/ui_core` | font 5x7, desen in memorie, textul fiecarui ecran |
 | `components/rfid_core` | protocolul cardurilor iso 14443a, registrele rc522, filtrul pentru acelasi card si limita de scanari, fara hardware |
@@ -17,7 +17,8 @@ firmware pentru cutia de chei (ESP32 DevKit 30 de pini), scris in C pe ESP-IDF 5
 | `components/net` | wifi, sntp, mqtt si task-ul de retea |
 | `src` | aplicatia: task-uri FreeRTOS si legatura dintre module |
 | `test` | teste Unity care ruleaza pe PC (mediul native) |
-| `sdkconfig.defaults` | watchdog, brownout, partitie mare, optiuni mqtt |
+| `sdkconfig.defaults` | watchdog, brownout, partitie mare, optiuni mqtt, rezolvarea numelor `.local` |
+| `tools/provision.ps1` | configurarea placii prin consola seriala, cu pas optional pentru reteaua de rezerva |
 
 `smartkey_core`, `smartkey_proto`, `ui_core` si `rfid_core` nu includ headere ESP-IDF, de aceea se testeaza pe PC. detalii: [FIRMWARE.md](../smartkey-backend/docs/firmware/FIRMWARE.md) (in engleza), ce s-a verificat pe placa: [BOARD_VERIFICATION.md](../smartkey-backend/docs/firmware/BOARD_VERIFICATION.md). cablajul si statusul pieselor: [WIRING.md](../smartkey-backend/docs/hardware/WIRING.md), [HARDWARE.md](../smartkey-backend/docs/hardware/HARDWARE.md).
 
@@ -46,9 +47,15 @@ in monitorul serial (115200). fara configuratie completa reteaua nu porneste.
 wifi <ssid> <parola>
 mqtt <host> <port> [user] [parola]
 device <deviceId> <slot>
+wifi2 <ssid> <parola> <host>    (optional, reteaua de rezerva)
+wifi2 clear
+net [primary | backup | auto]    (doar test, nu se salveaza)
 show
 reboot
 ```
+
+- `wifi2` adauga o retea de rezerva (de exemplu hotspot-ul telefonului) cu hostul brokerului vazut din ea: IP sau `<nume-laptop>.local`. placa urmeaza apoi brokerul (laptopul): trece pe cealalta retea dupa 3 esecuri Wi-Fi sau dupa 60 s fara broker, fara sa opresti routerul. este o facilitate de test si dezvoltare, nu o cerinta din Master Plan. fara `wifi2` cutia se poarta exact ca inainte. ghidul pentru laptop si telefon: [HOTSPOT_SETUP.md](HOTSPOT_SETUP.md).
+- `net` forteaza o retea pentru test sau revine la `auto`; dupa `reboot` este mereu `auto`.
 
 - `show` afiseaza setarile fara parole, `clear` le sterge. schimbarile se aplica dupa `reboot`.
 - valorile cu spatii se pun intre ghilimele. la tastare parolele apar ca `*`.
@@ -90,6 +97,7 @@ reboot
 | 8 | alimentare (POWER_LOST, POWER_RESTORED, BATTERY_LOW) | implementata, pornita (`POWER_MAINS_ENABLED`, `POWER_BATTERY_ENABLED` true, `POWER_DEBUG_LOG` false), teste pe PC, verificata pe placa (owner, 15 dec 2026); baterie slaba simulata cu sursa reglabila: netestata pe placa, acoperita de teste automate |
 | 9.9 | alimentare pregatita pentru baterie: calibrare (gain, offset, divizor) per canal in `app_config.h`, senzori deconectati fara evenimente, log de calibrare `POWER_DEBUG_LOG`, ghid `POWER_CALIBRATION.md` | scrisa, teste pe PC, calibrarea verificata pe placa (owner, 15 dec 2026, gain 1.0) |
 | 9.7 | ora de la backend (`TIME`), jurnal NVS de 32 de evenimente cu conversia celui vechi, `droppedEvents` | scrisa, teste pe PC, neverificata pe placa |
+| dev | retea Wi-Fi de rezerva (`wifi2`): placa urmeaza brokerul, schimbare dupa 3 esecuri Wi-Fi sau 60 s fara broker, fara scanare periodica, host de broker pentru fiecare retea, `.local` prin lwIP cu cache-ul DNS golit la schimbare, `net primary \| backup \| auto` doar in RAM | implementata, teste pe PC, verificata pe placa cu IP-uri (16 dec 2026: laptop pe hotspot si inapoi acasa, routerul pornit); hotspot oprit, `net` si `.local` netestate pe placa |
 
 in mod DEGRADED cutia verifica local codul tastat (6 sau 8 cifre) fata de lista primita prin SYNC_CODES. verificarea ruleaza in task-ul `offline` si poate dura cateva secunde; timpul apare in log. o verificare care nu incape in 55 s este refuzata (cutia ramane incuiata). benchmark-ul de dezvoltare se porneste cu `OFFLINE_BENCH_ITERATIONS` din `src/app_config.h` (0 = oprit). fara ora primita prin SNTP sau de la backend (`TIME`) de la ultima pornire orice cod offline este refuzat. dupa 5 coduri refuzate cutia intra in LOCKOUT 5 minute.
 
@@ -100,3 +108,4 @@ in mod DEGRADED cutia verifica local codul tastat (6 sau 8 cifre) fata de lista 
 - mqtt fara tls deocamdata (codul este pregatit, dar oprit, neverificat pe placa).
 - backend-ul afla ca un cod a fost folosit offline abia la reconectare, cand cutia trimite `OFFLINE_CODE_USED` din jurnal; pana atunci codul ramane activ in portal.
 - NVS nu este criptat: verificatorii codurilor se pot citi cu acces fizic la placa.
+- cu reteaua de rezerva configurata, ambele parole Wi-Fi raman in RAM cat timp ruleaza cutia, ca sa poata schimba reteaua fara reboot. fiecare schimbare de retea apare ca `MODE_CHANGED` (DEGRADED, apoi ONLINE). o trecere dupa laptop dureaza aproximativ 1,5-2 minute (estimat). cu laptopul oprit placa trece intruna de pe o retea pe alta, ramanand DEGRADED.

@@ -22,9 +22,10 @@ PANIC_MARKERS = (
 )
 
 #lines of the console command show; a password is printed only as set / not set
-_SHOW_FIELD = re.compile(r"^(wifi|mqtt) (ssid|password|host|port|user):")
-#the echo of a typed wifi or mqtt command, its values are access details
-_TYPED_COMMAND = re.compile(r"^(wifi|mqtt)\s+\S")
+#the backup network lines start with "backup "
+_SHOW_FIELD = re.compile(r"^((?:backup )?(?:wifi|mqtt)) (ssid|password|host|port|user):")
+#the echo of a typed wifi, wifi2 or mqtt command, its values are access details
+_TYPED_COMMAND = re.compile(r"^(wifi2?|mqtt)\s+\S")
 
 
 @dataclass(frozen=True)

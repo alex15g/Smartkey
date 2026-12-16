@@ -56,6 +56,12 @@ def test_invalid_utf8_does_not_break_the_reader():
     ("device id: hil-box-01", "device id: hil-box-01"),
     ("wifi password: set", "wifi password: set"),
     ("I (2950) wifi: connected", "I (2950) wifi: connected"),
+    ("backup wifi ssid: example-hotspot", "backup wifi ssid: <hidden>"),
+    ("backup mqtt host: example-laptop.local", "backup mqtt host: <hidden>"),
+    ("backup wifi password: set", "backup wifi password: set"),
+    ('wifi2 "example hotspot" ******** example-laptop.local', "wifi2 <hidden>"),
+    ("wifi2 clear", "wifi2 <hidden>"),
+    ("I (3100) wifi: connected to the backup network", "I (3100) wifi: connected to the backup network"),
 ])
 def test_access_details_of_the_console_are_hidden(raw, shown):
     assert clean(raw) == shown

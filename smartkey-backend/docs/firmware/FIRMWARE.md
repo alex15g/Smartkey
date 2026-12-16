@@ -13,7 +13,7 @@ Description of the ESP32 key box firmware, located in `firmware/` next to the ba
 
 | Component | Depends on ESP-IDF | Content |
 |---|---|---|
-| `smartkey_core` | no | `box_fsm`, `cmd_guard`, `iso8601` (parse and format), `debounce`, `secure_wipe`, `uuid`, `backoff`, `device_config` (validation), `cli_line` (serial command line), `offline_codes` (offline list, replace rule, validity window, constant-time compare, local check with an injected PBKDF2), `power_monitor` (divider conversion, sample filter, supply state with hysteresis and wait times) |
+| `smartkey_core` | no | `box_fsm`, `cmd_guard`, `iso8601` (parse and format), `debounce`, `secure_wipe`, `uuid`, `backoff`, `device_config` (validation), `cli_line` (serial command line), `offline_codes` (offline list, replace rule, validity window, constant-time compare, local check with an injected PBKDF2), `power_monitor` (divider conversion, sample filter, supply state with hysteresis and wait times), `wifi_select` (choice between the primary and the optional backup Wi-Fi network) |
 | `smartkey_proto` | no (cJSON and mbedtls only) | `topics`, `messages` (JSON builders), `command_parser` (also the `SYNC_CODES` list), `command_handler` (decides what a command may do), `event_outbox` (bounded event queue, code reports never dropped), `event_drain` (when the next event may be published), `offline_journal` (event queue plus used marks of offline codes, one blob), `offline_crypto` (PBKDF2-HMAC-SHA256 in three variants that give the same bytes, base64 from mbedtls) |
 | `ui_core` | no | `font5x7`, `canvas` (128x64 frame buffer), `screen_view` (text and layout of each screen) |
 | `rfid_core` | no | `iso14443a` (CRC_A, frames, BCC, uid of 4, 7 and 10 bytes), `rc522` (registers of the chip over a read/write interface), `card_filter` (same card while it stays in the field), `scan_limiter` |
@@ -21,7 +21,7 @@ Description of the ESP32 key box firmware, located in `firmware/` next to the ba
 | `board` | yes | `lock`, `buzzer`, `digital_input`, `keypad`, `power_adc` (ADC1 oneshot reads with line fitting calibration), pin map |
 | `display` | yes | SSD1306 over I2C with the esp_lcd driver |
 | `config_store` | yes | `config_store` (settings in NVS), `guard_store` (handled command ids in NVS), `codes_store` (offline code list in NVS), `journal_store` (the offline journal in NVS, behind a mutex for the `app` and `net` tasks), `serial_console` |
-| `net` | yes | `wifi_link`, `clock_sync` (SNTP), `mqtt_link` (esp-mqtt), `net_service` (the network task) |
+| `net` | yes | `wifi_link` (primary and backup network, change for a missing broker), `clock_sync` (SNTP), `mqtt_link` (esp-mqtt), `net_service` (the network task) |
 | `src/main.c`, `src/offline_check.c`, `src/offline_bench.c`, `src/power_task.c` | yes | tasks and the links between the parts; the offline check task; the dev-only PBKDF2 benchmark; the power monitor task |
 
 `smartkey_core`, `smartkey_proto`, `ui_core` and `rfid_core` include no ESP-IDF header, so they are tested on the PC.
@@ -76,6 +76,9 @@ USB serial, 115200 baud (`pio device monitor`). Nothing is compiled in and there
 |---|---|
 | `wifi <ssid> <password>` | Wi-Fi network (WPA2 or newer); `""` as password means an open network |
 | `mqtt <host> <port> [user] [password]` | broker, host name or IPv4 address without `mqtt://` |
+| `wifi2 <ssid> <password> <host>` | optional backup network and the broker host as seen from it (IPv4 or a name such as `<laptop>.local`); port, user and password come from `mqtt`. See "Backup Wi-Fi network" |
+| `wifi2 clear` | removes the backup network, the box then behaves exactly as before the backup existed |
+| `net [primary \| backup \| auto]` | test only, not saved: forces a network or goes back to the automatic choice; `net` alone shows the mode, the network and MQTT |
 | `device <deviceId> <slot>` | `deviceId` only `[A-Za-z0-9_-]`, at most 64; slot an integer of at least 1 |
 | `show` | the settings; passwords only as `set` / `not set` |
 | `clear` | removes the settings (the handled command ids stay) |
@@ -83,7 +86,7 @@ USB serial, 115200 baud (`pio device monitor`). Nothing is compiled in and there
 
 A value with spaces goes in double quotes, a backslash escapes the next character. Passwords are echoed as `*`, there is no command history, and the line is wiped from memory after use.
 
-Settings are in the NVS namespace `smartkey`, handled command ids in `smartkey_cmd`. **NVS is not encrypted** (no flash encryption yet), so a person with physical access to the board can read the passwords. The partition is never erased automatically; only `clear` may erase one that cannot be opened.
+Settings are in the NVS namespace `smartkey` (the backup network in the keys `wifi2_ssid`, `wifi2_pass`, `mqtt2_host`; a board configured before them simply has no backup), handled command ids in `smartkey_cmd`. **NVS is not encrypted** (no flash encryption yet), so a person with physical access to the board can read the passwords. The partition is never erased automatically; only `clear` may erase one that cannot be opened.
 
 ### Provisioning script
 
@@ -97,10 +100,36 @@ powershell -ExecutionPolicy Bypass -File firmware\tools\provision.ps1
 - It asks for the SSID, the Wi-Fi password (hidden, never printed, logged or saved), the `deviceId` (default `box-esp-01`) and the slot (default `1`).
 - An SSID or password with spaces, `"` or `\` is sent with the console quoting described above. Only printable ASCII fits the console; anything else is refused with a message.
 - It stops before `reboot` if a command is not saved or `show` does not report `configuration: complete`. Echoed `wifi`/`mqtt` lines and any password value are hidden in its output.
+- The detected IPv4 is the one of the network the laptop is on now, so run the script on the primary network.
+- The broker of the primary network may be the detected IPv4 or a host name such as `<computername>.local`.
+- Optional step: the backup network (SSID, password read hidden, broker host with the laptop's `<computername>.local` as default). Answering `n` leaves the backup stored on the board unchanged.
 - It checks for an inbound Windows Firewall rule for the broker TCP port. If there is none it prints the command to run as administrator; it never runs it.
 - At the end it prints the `docker exec smartkey-mosquitto mosquitto_sub` command for `smartkey/devices/<deviceId>/#`.
 
 Opening the port can restart the board on some USB adapters; the script waits for that. Not run against a board yet: NOT VERIFIED on the board.
+
+### Backup Wi-Fi network (test and development aid)
+
+Status: IMPLEMENTED, TESTED LOCALLY (`test_wifi_select`, `test_device_config`, `test_cli_line`), VERIFIED on the board for the main flow with IPv4 hosts (16 Dec 2026, see [BOARD_VERIFICATION.md](BOARD_VERIFICATION.md)); hotspot turned off, `net` and `.local` NOT TESTED on the board.
+
+This is a facility for testing the prototype away from the primary network (the laptop with the backend, the portal and the broker on a phone hotspot). It is **not** a requirement of the Master Plan or of the feature list v4; the only network alternative those list is a cellular (4G) link, which is not built.
+
+- **Configuration:** `wifi2 <ssid> <password> <host>`, kept only in NVS. Nothing is compiled in and no local file is used. The host is the broker as seen from the backup network: on a hotspot the laptop has another address than at home, so each network has its own host. Port, user, password, TLS and the MQTT session are shared.
+- **Without a backup** (`wifi2` never set, or `wifi2 clear`) the behaviour is the one from before: only the primary network, retried forever with the 1 s to 60 s backoff, no change for a missing broker, no host change, `net backup` refused. Covered by `test_without_backup_*`.
+- **The box follows the broker** (the laptop with the backend and the broker): the network is chosen by where the broker answers, not only by which Wi-Fi works. The primary is always tried first after a boot.
+- **Wi-Fi failures** (`wifi_select`, pure logic): after 3 failed attempts in a row (`WIFI_SELECT_ATTEMPTS`) the next attempt goes to the other network 1 s later; 3 failures there and it goes back, and so on. The loss of a working link is not counted, so a router that restarts gets 3 attempts before the box changes network. The backoff between attempts is the existing one (1 s doubled up to 60 s, reset at every connection).
+- **Missing broker:** with Wi-Fi connected but no MQTT session for 60 s (`WIFI_SELECT_BROKER_WAIT_MS`), the box leaves that network for the other one. The wait starts when the Wi-Fi connects or the session is lost and restarts with every session. 60 s are about 3 failed esp-mqtt cycles (up to 10 s per attempt plus the 10 s reconnect wait) and longer than a restart of the Mosquitto container. Leaving on purpose is not a failed Wi-Fi attempt.
+- **No periodic return:** the box stays on the backup network as long as the broker answers there; there is no scan for the primary. It goes back when the broker disappears from the backup (60 s) or the backup Wi-Fi is lost (3 failures). With a broker reachable from both networks (not the case with the laptop) the box would stay on the backup while it works.
+- **Laptop off:** with the broker nowhere, the box keeps changing network (about 60 s on a working Wi-Fi, about 10 s for 3 failures on a missing one). The mode stays `DEGRADED` the whole time, so no `MODE_CHANGED` is written and the journal does not fill; codes, keypad and lock work as usual.
+- **Times** (estimated from the esp-mqtt and Wi-Fi timeouts, NOT measured): the box notices a broker that left in 30 to 45 s (keepalive 30 s: ping after 15 s of silence, the link dropped 30 s after it). Then 60 s, 3 to 5 s for the other Wi-Fi and 0 to 20 s for MQTT. Laptop home to hotspot, or hotspot to home with the hotspot left on: about 1.5 to 2 minutes. Hotspot turned off after the laptop went home: about 20 to 40 s. Boot with the laptop on the hotspot: about 1.1 to 1.5 minutes. If the box reaches the other network before the laptop, each extra round adds about 65 to 80 s.
+- **Forcing for tests:** `net primary`, `net backup`, `net auto`, `net` alone shows the mode, the network and the MQTT state. Kept in RAM only, a reboot is back to `auto`. A forced network ignores the Wi-Fi failures and the missing broker; `auto` continues from the current network with a full 60 s wait. `net backup` is refused without a backup network. The console only posts the request, the `net` task applies it.
+- **Broker host:** the MQTT client starts with the host of the network it first connects to. When the network changes, the `net` task calls `esp_mqtt_client_set_uri` with the other host and drops a session to the old one; the automatic reconnect (10 s) then uses the new host. A name ending in `.local` is resolved by lwIP with an mDNS query (`CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=y`, fixed in `sdkconfig.defaults`, part of ESP-IDF, no extra component), at every connect attempt. The same `<laptop>.local` can be used for both networks (`mqtt` and `wifi2`), so the addresses given by the router or the phone do not matter.
+- **DNS cache:** the lwIP cache is shared by both networks and would keep the address of the laptop on the other network, so it is cleared (`dns_clear_cache` in the lwIP task) at every change of network.
+- **Nothing else waits for the search:** the Wi-Fi calls (`esp_wifi_connect`, `esp_wifi_disconnect`) do not block, and everything runs in the `net` task. `esp_mqtt_client_set_uri` can wait up to about 10 s while esp-mqtt holds its lock during a connect attempt; only the `net` task waits then. The lock, the keypad, the reader, the display and the offline check run in other tasks and never touch the network. During a change the box is `DEGRADED` with all its rules (offline codes with a valid clock, cards refused).
+- **Journal:** every change of network shows up as `MODE_CHANGED` to `DEGRADED` and back to `ONLINE`, kept in the journal and sent afterwards, like any loss of the broker.
+- **Passwords in RAM:** to change network without a reboot, `wifi_link` keeps both Wi-Fi passwords in RAM (its two `wifi_config_t`) for as long as the box runs. Before, the password was wiped right after the Wi-Fi start. The copy in the `net` task is still wiped. NVS is not encrypted anyway, so physical access already reveals them; the extra exposure is a RAM dump through the debug port.
+- **Logs:** the firmware's own lines name only `primary` or `backup`, never an SSID or a password; esp-mqtt may print the broker host on a DNS error (a host is not a secret). `show` prints the backup SSID and host and the password only as `set` / `not set`.
+- The step-by-step guide for the laptop and the phone (IP and `.local` name, `.local` for both networks, Private network profile, firewall rule for 1883, mDNS check, test with a phone MQTT client, board checklist with the router always on) is in [firmware/HOTSPOT_SETUP.md](../../../firmware/HOTSPOT_SETUP.md).
 
 ## MQTT flow
 
@@ -290,6 +319,7 @@ CI: `.github/workflows/firmware.yml` runs the host tests and the build on every 
 | 8 | dynamic frequency scaling for battery operation | PLANNED (described, not implemented) |
 | 9.7 | clock from the backend (`TIME`) when SNTP has not answered, kept on the monotonic clock, build date / 2100 / jump back checks; journal of 32 events with conversion of the layout 1 blob; `droppedEvents` on the first event after a loss; NVS space log at boot | IMPLEMENTED; TESTED LOCALLY; NOT VERIFIED on the board; NOT VERIFIED END-TO-END |
 | 8 | tamper | PLANNED, sensor not identified |
+| dev | backup Wi-Fi network (`wifi2`), the box follows the broker: change after 3 Wi-Fi failures or 60 s without a broker, no periodic return, broker host per network, `.local` through lwIP with the DNS cache cleared at a change, `net primary \| backup \| auto` in RAM; test and development aid | IMPLEMENTED; TESTED LOCALLY; VERIFIED on the board (16 Dec 2026, by hand, IPv4 hosts): boot with the laptop on the hotspot (`ONLINE` at 68 s), openings on the hotspot, laptop back home with the hotspot on (`ONLINE` 63 s after the session was lost). NOT TESTED on the board: hotspot turned off, `net`, `.local` |
 
 ## Known limits
 
@@ -316,6 +346,7 @@ CI: `.github/workflows/firmware.yml` runs the host tests and the build on every 
 - A code typed offline is checked against the list as it was at `#`; a list that arrives during the check is respected when the result comes back (a dropped code does not open).
 - The early refusal uses the PBKDF2 cost measured once at boot. A boot measurement slowed down by Wi-Fi start makes it pessimistic (more refusals), never optimistic; the stop at the time limit holds in any case.
 - The worst case is a code that matches nothing: every usable code is derived. With the backend default of 3 live backup codes per slot that is about 14 s at the expected speed.
+- **Backup Wi-Fi network:** a test and development aid; the main flow was checked on the board with IPv4 hosts. A laptop name with `_` cannot be used as a `.local` host (refused by the validation, not valid in DNS). Both Wi-Fi passwords stay in RAM while the box runs. A change of network takes about 1.5 to 2 minutes when only the broker moved (estimated). Without any broker the box keeps changing network while staying `DEGRADED`. A `.local` host works only if the laptop answers mDNS on that network (Windows firewall, a hotspot that passes multicast); otherwise use the laptop's IPv4 on that network, which some phones change every time the hotspot is turned on. On a hotspot the development broker (anonymous) is open to every device on that hotspot.
 - The SHA-256 block of the word variant is project code (about 60 lines, FIPS 180-4), not mbedtls; it is checked only by the host tests against mbedtls and the RFC 7914 vectors.
 - 240 MHz raises the current draw; see "PBKDF2 speed" before the battery stage.
 - **Power monitoring limits:** without a battery, a box powered from the 12 V chain dies with the adapter and cannot report anything; the backend then raises `DEVICE_OFFLINE` after 90 s, not `POWER_LOST`. The time to `POWER_LOST` is the 3 s wait plus the time the XL4015 output capacitors need to fall under 9 V (not measured). A blown 5 A fuse is not seen (the mains line is measured before it). If the XL4015 output is ever joined to the battery rail without its own diode, the battery holds the mains line up and `POWER_LOST` never comes. The ESP32 ADC is accurate to a few percent only; use the trim after comparing with a multimeter. No voltage is sent to the backend. No event when the battery recovers. A downgrade to an older firmware with a power event still in the journal makes that firmware treat the whole journal as damaged (it does not know the new types) and start empty, losing the used marks: do not downgrade while events wait.

@@ -70,6 +70,24 @@ static void test_mqtt_password_is_secret(void) {
     TEST_ASSERT_TRUE(cli_types_secret("mqtt host 1883 user p"));
 }
 
+static void test_backup_password_is_secret_and_host_is_not(void) {
+    TEST_ASSERT_FALSE(cli_types_secret("wifi2"));
+    TEST_ASSERT_FALSE(cli_types_secret("wifi2 phone"));
+    TEST_ASSERT_TRUE(cli_types_secret("wifi2 phone "));
+    TEST_ASSERT_TRUE(cli_types_secret("wifi2 phone abc"));
+    TEST_ASSERT_TRUE(cli_types_secret("wifi2 \"my phone\" \"a b"));
+    TEST_ASSERT_FALSE(cli_types_secret("wifi2 phone test-pass "));
+    TEST_ASSERT_FALSE(cli_types_secret("wifi2 phone test-pass my-laptop.local"));
+    TEST_ASSERT_FALSE(cli_types_secret("wifi2 clear"));
+}
+
+static void test_net_command_is_not_secret(void) {
+    TEST_ASSERT_FALSE(cli_types_secret("net "));
+    TEST_ASSERT_FALSE(cli_types_secret("net backup"));
+    TEST_ASSERT_FALSE(cli_types_secret("net primary "));
+    TEST_ASSERT_FALSE(cli_types_secret("network a b c"));
+}
+
 static void test_other_commands_are_not_secret(void) {
     TEST_ASSERT_FALSE(cli_types_secret("device box-1 1 x "));
     TEST_ASSERT_FALSE(cli_types_secret("show "));
@@ -86,6 +104,8 @@ int main(void) {
     RUN_TEST(test_open_quote_and_too_many);
     RUN_TEST(test_wifi_password_is_secret);
     RUN_TEST(test_mqtt_password_is_secret);
+    RUN_TEST(test_backup_password_is_secret_and_host_is_not);
+    RUN_TEST(test_net_command_is_not_secret);
     RUN_TEST(test_other_commands_are_not_secret);
     return UNITY_END();
 }

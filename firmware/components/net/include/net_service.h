@@ -7,6 +7,7 @@
 #include "device_config.h"
 #include "esp_err.h"
 #include "messages.h"
+#include "wifi_select.h"
 
 typedef struct {
     const device_config_t *device;
@@ -32,5 +33,10 @@ bool net_service_report(device_event_type_t type);
 
 bool net_service_wifi_up(void);
 bool net_service_mqtt_up(void);
+
+//for tests from the console, ram only; false when the network is off or there is no backup for WIFI_MODE_BACKUP
+bool net_service_force_network(wifi_select_mode_t mode);
+//false when the network is off; net is meaningful only while wifi is up
+bool net_service_network(wifi_select_mode_t *mode, wifi_net_t *net);
 
 #endif

@@ -60,6 +60,8 @@ static net_service_config_t service;
 static device_config_t device;
 //read by the app task to mark its events late
 static atomic_bool online_now;
+//a network mode asked for by the console, 0 for none, otherwise the mode plus 1
+static atomic_int force_request;
 
 //everything below is used only in the net task
 static event_drain_t drain;
@@ -67,6 +69,8 @@ static bool door_open;
 static bool key_present;
 static bool clock_started;
 static bool mqtt_started;
+//the network whose broker host the mqtt client uses
+static wifi_net_t mqtt_net;
 static bool session_up;
 static uint32_t session_seen;
 static bool online_reported;
@@ -266,9 +270,14 @@ static void start_clock(void) {
     clock_started = true;
 }
 
+static const char *broker_host(wifi_net_t net) {
+    return net == WIFI_NET_BACKUP ? device.backup_host : device.mqtt_host;
+}
+
 static void start_mqtt(void) {
+    mqtt_net = wifi_link_network();
     const mqtt_link_config_t cfg = {
-        .host = device.mqtt_host,
+        .host = broker_host(mqtt_net),
         .port = device.mqtt_port,
         .user = device.mqtt_user,
         .pass = device.mqtt_pass,
@@ -284,6 +293,22 @@ static void start_mqtt(void) {
     }
     secure_wipe(device.mqtt_pass, sizeof(device.mqtt_pass));
     mqtt_started = true;
+}
+
+//each wifi network sees the broker under its own host
+static void follow_network(void) {
+    wifi_net_t net = wifi_link_network();
+    if (net == mqtt_net) {
+        return;
+    }
+    //tried once per change of network, a failure is not repeated every loop
+    mqtt_net = net;
+    esp_err_t err = mqtt_link_set_host(broker_host(net));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "broker host not changed: %s, the box stays in DEGRADED on this network", esp_err_to_name(err));
+        return;
+    }
+    ESP_LOGI(TAG, "broker host of the %s network", net == WIFI_NET_BACKUP ? "backup" : "primary");
 }
 
 static void begin_session(uint32_t session) {
@@ -345,8 +370,16 @@ static void service_link(void) {
 
 static void net_task(void *arg) {
     (void)arg;
-    esp_err_t err = wifi_link_start(device.wifi_ssid, device.wifi_pass);
+    const wifi_link_config_t wifi = {
+        .ssid = device.wifi_ssid,
+        .pass = device.wifi_pass,
+        .backup_ssid = device_config_has_backup(&device) ? device.backup_ssid : NULL,
+        .backup_pass = device.backup_pass,
+    };
+    esp_err_t err = wifi_link_start(&wifi);
+    //wifi_link keeps its own copy for the change of network
     secure_wipe(device.wifi_pass, sizeof(device.wifi_pass));
+    secure_wipe(device.backup_pass, sizeof(device.backup_pass));
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "network not started: %s, the box stays in DEGRADED", esp_err_to_name(err));
     }
@@ -355,12 +388,19 @@ static void net_task(void *arg) {
         if (xQueueReceive(queue, &msg, pdMS_TO_TICKS(LOOP_MS)) == pdTRUE) {
             handle(&msg);
         }
+        int request = atomic_exchange(&force_request, 0);
+        if (request != 0) {
+            wifi_link_force((wifi_select_mode_t)(request - 1));
+        }
         wifi_link_service();
+        wifi_link_broker(mqtt_link_up());
         if (!clock_started && wifi_link_up()) {
             start_clock();
         }
         if (!mqtt_started && wifi_link_up()) {
             start_mqtt();
+        } else if (mqtt_started && wifi_link_up()) {
+            follow_network();
         }
         service_link();
     }
@@ -452,4 +492,22 @@ bool net_service_wifi_up(void) {
 
 bool net_service_mqtt_up(void) {
     return mqtt_link_up();
+}
+
+bool net_service_force_network(wifi_select_mode_t mode) {
+    if (queue == NULL || (mode == WIFI_MODE_BACKUP && !device_config_has_backup(&device))) {
+        return false;
+    }
+    //applied by the net task, the console never touches the wifi driver
+    atomic_store(&force_request, (int)mode + 1);
+    return true;
+}
+
+bool net_service_network(wifi_select_mode_t *mode, wifi_net_t *net) {
+    if (queue == NULL) {
+        return false;
+    }
+    *mode = wifi_link_mode();
+    *net = wifi_link_network();
+    return true;
 }

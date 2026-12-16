@@ -127,7 +127,7 @@ function Format-Reply([string]$text) {
     foreach ($line in ($text -split "[\r\n]+")) {
         $clean = ($line -replace '[^\x20-\x7E]', '').Trim()
         if ($clean -eq '') { continue }
-        if ($clean -match '^(wifi|mqtt)\s+(?!\w+:)') {
+        if ($clean -match '^(wifi2?|mqtt)\s+(?!\w+:)') {
             $clean = "$($Matches[1]) ... (echo hidden)"
         } elseif ($clean -match '^(.*password\s*:\s*)(.*)$') {
             $prefix = $Matches[1]
@@ -161,14 +161,15 @@ function Quote-Arg([string]$value) {
     return '"' + ($value -replace '([\\"])', '\$1') + '"'
 }
 
-function Send-WifiCommand($port, [string]$ssid, [System.Security.SecureString]$password) {
+#wifi <ssid> <password>, or wifi2 <ssid> <password> <host> when a host is given
+function Send-WifiCommand($port, [string]$ssid, [System.Security.SecureString]$password, [string]$command = 'wifi', [string]$hostName = '') {
     #the plain text exists only in these char and byte buffers, cleared right after sending
     $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($password)
     $chars = New-Object 'System.Collections.Generic.List[char]'
     $bytes = $null
     try {
         $plain = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
-        foreach ($c in ('wifi ' + (Quote-Arg $ssid) + ' ').ToCharArray()) { $chars.Add($c) }
+        foreach ($c in ("$command " + (Quote-Arg $ssid) + ' ').ToCharArray()) { $chars.Add($c) }
         $chars.Add([char]'"')
         foreach ($c in $plain.ToCharArray()) {
             if ([int]$c -lt 0x20 -or [int]$c -gt 0x7E) { Stop-Script 'the wifi password has a character the console cannot take (only printable ascii).' }
@@ -176,7 +177,10 @@ function Send-WifiCommand($port, [string]$ssid, [System.Security.SecureString]$p
             $chars.Add($c)
         }
         $chars.Add([char]'"')
-        if ($chars.Count -gt $LineMax) { Stop-Script "the wifi command is longer than the console limit of $LineMax characters." }
+        if ($hostName -ne '') {
+            foreach ($c in (' ' + $hostName).ToCharArray()) { $chars.Add($c) }
+        }
+        if ($chars.Count -gt $LineMax) { Stop-Script "the $command command is longer than the console limit of $LineMax characters." }
         $chars.Add([char]"`r")
         $bytes = New-Object byte[] $chars.Count
         for ($i = 0; $i -lt $chars.Count; $i++) { $bytes[$i] = [byte]$chars[$i] }
@@ -206,12 +210,16 @@ $portName = Select-SerialPort
 
 $wifiIp = Get-WifiIPv4
 if ($wifiIp) {
-    $brokerHost = Read-Default 'broker ip (this laptop, wifi address)' $wifiIp
+    #the detected address is the one of the network the laptop is on now, run the script on the primary network
+    Write-Host "the laptop's .local name also works and does not depend on the address the router gives: $($env:COMPUTERNAME.ToLower()).local"
+    $brokerHost = Read-Default 'broker on the primary network (this laptop: wifi ipv4 or .local name)' $wifiIp
 } else {
     Write-Host 'no wifi ipv4 address detected.'
-    $brokerHost = (Read-Host 'broker ip (this laptop)').Trim()
+    $brokerHost = (Read-Host 'broker (this laptop: ipv4 or .local name)').Trim()
 }
-if (-not (Test-IPv4 $brokerHost)) { Stop-Script "'$brokerHost' is not a valid ipv4 address." }
+if (-not (Test-IPv4 $brokerHost) -and ($brokerHost -match '^[\d.]+$' -or $brokerHost -notmatch '^[A-Za-z0-9.-]{1,63}$')) {
+    Stop-Script "'$brokerHost' is not a valid ipv4 address or host name."
+}
 $brokerPortText = Read-Default 'broker port' '1883'
 if ($brokerPortText -notmatch '^\d+$' -or [int]$brokerPortText -lt 1 -or [int]$brokerPortText -gt 65535) { Stop-Script "'$brokerPortText' is not a valid port." }
 $brokerPort = [int]$brokerPortText
@@ -227,11 +235,30 @@ if ($deviceId -notmatch '^[A-Za-z0-9_-]{1,64}$') { Stop-Script 'the device id ma
 $slotText = Read-Default 'slot' '1'
 if ($slotText -notmatch '^\d+$' -or [int]$slotText -lt 1) { Stop-Script 'the slot must be an integer of at least 1.' }
 
+#optional backup network (for example the phone hotspot), a test and development aid
+$backupSsid = ''
+$backupPassword = $null
+$backupHost = ''
+Write-Host ''
+Write-Host 'backup network: optional, for tests away from the primary network (for example a phone hotspot).'
+Write-Host 'answering n leaves the backup network stored on the board as it is (wifi2 clear in the console removes it).'
+if ((Read-Host 'configure the backup network now? (y/n)') -match '^[yY]') {
+    $backupSsid = Read-Host 'backup wifi ssid'
+    if ([string]::IsNullOrEmpty($backupSsid)) { Stop-Script 'the backup ssid cannot be empty.' }
+    if ($backupSsid -match '[^\x20-\x7E]') { Stop-Script 'the backup ssid has a character the console cannot take (only printable ascii).' }
+    $backupPassword = Read-Host 'backup wifi password (empty for an open network)' -AsSecureString
+    $localName = "$($env:COMPUTERNAME.ToLower()).local"
+    Write-Host "broker host on the backup network: this laptop's .local name, or its ipv4 address on that network if .local does not work"
+    $backupHost = Read-Default 'backup broker host' $localName
+    if ($backupHost -notmatch '^[A-Za-z0-9.-]{1,63}$') { Stop-Script "'$backupHost' is not a valid host (letters, digits, . and -, at most 63)." }
+}
+
 Write-Host ''
 Write-Host "board port : $portName"
 Write-Host "wifi ssid  : $ssid"
 Write-Host "broker     : ${brokerHost}:$brokerPort"
 Write-Host "device id  : $deviceId, slot $slotText"
+if ($backupSsid -ne '') { Write-Host "backup     : $backupSsid, broker ${backupHost}:$brokerPort" } else { Write-Host 'backup     : unchanged' }
 if ((Read-Host 'send to the board? (y/n)') -notmatch '^[yY]') { Stop-Script 'cancelled, nothing was sent.' }
 
 $port = Open-SerialPort $portName
@@ -257,6 +284,13 @@ try {
     $reply | ForEach-Object { Write-Host "  $_" }
     Assert-Saved $reply 'device'
 
+    if ($backupSsid -ne '') {
+        Write-Host "> wifi2 (ssid and password hidden) $backupHost"
+        $reply = Send-WifiCommand $port $backupSsid $backupPassword 'wifi2' $backupHost
+        $reply | ForEach-Object { Write-Host "  $_" }
+        Assert-Saved $reply 'backup wifi'
+    }
+
     Write-Host '> show'
     $reply = Send-Command $port 'show'
     $reply | ForEach-Object { Write-Host "  $_" }
@@ -273,6 +307,7 @@ try {
     }
 } finally {
     $wifiPassword.Dispose()
+    if ($backupPassword) { $backupPassword.Dispose() }
     if ($port.IsOpen) { $port.Close() }
     $port.Dispose()
 }

@@ -25,6 +25,9 @@ static void (*command_cb)(const char *payload, size_t len);
 static void (*published_cb)(int msg_id);
 static atomic_bool up;
 static atomic_uint session;
+//kept to build the uri again when the wifi network and with it the broker host changes
+static bool use_tls;
+static uint16_t broker_port;
 
 //a long message arrives in several parts, used only in the mqtt task
 static char *pending;
@@ -146,6 +149,8 @@ esp_err_t mqtt_link_start(const mqtt_link_config_t *cfg) {
     }
     command_cb = cfg->on_command;
     published_cb = cfg->on_published;
+    use_tls = cfg->tls;
+    broker_port = cfg->port;
 
     esp_err_t err = client_create(cfg, uri);
     if (err == ESP_OK) {
@@ -155,6 +160,25 @@ esp_err_t mqtt_link_start(const mqtt_link_config_t *cfg) {
         err = esp_mqtt_client_start(client);
     }
     return err;
+}
+
+esp_err_t mqtt_link_set_host(const char *host) {
+    char uri[MQTT_URI_MAX];
+    if (client == NULL || !mqtt_uri_build(uri, sizeof(uri), use_tls, host, broker_port)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    //waits while esp-mqtt holds its lock during a connect attempt
+    esp_err_t err = esp_mqtt_client_set_uri(client, uri);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (mqtt_link_up()) {
+        //a session to the old host is dropped, the automatic reconnect uses the new uri
+        return esp_mqtt_client_disconnect(client);
+    }
+    //only acts when the client waits for its next attempt, otherwise that attempt already uses the new uri
+    esp_mqtt_client_reconnect(client);
+    return ESP_OK;
 }
 
 bool mqtt_link_up(void) {
