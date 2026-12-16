@@ -298,6 +298,7 @@ export const ownerRo = {
   "owner.pf.location": "Localitate",
   "owner.pf.timezone": "Fus orar",
   "owner.pf.existing": "(valoare existentă)",
+  "owner.dh.hourOf": "Ora – {field}",
   "owner.pf.publicEmail": "Email public",
   "owner.pf.publicPhone": "Telefon public",
   "owner.pf.currency": "Monedă ISO",

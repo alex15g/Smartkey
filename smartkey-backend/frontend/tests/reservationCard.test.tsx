@@ -30,8 +30,10 @@ describe("ReservationCard stay times", () => {
     const { request } = setup(reservation());
     fireEvent.click(screen.getByRole("button", { name: "Editează rezervarea" }));
     //12:00 and 08:00 utc are 15:00 and 11:00 in Bucharest in july
-    expect(screen.getByLabelText("Check-in")).toHaveValue("2027-07-10T15:00");
-    expect(screen.getByLabelText("Check-out")).toHaveValue("2027-07-12T11:00");
+    expect(screen.getByLabelText("Check-in")).toHaveValue("2027-07-10");
+    expect(screen.getByLabelText("Ora – Check-in")).toHaveValue("15:00");
+    expect(screen.getByLabelText("Check-out")).toHaveValue("2027-07-12");
+    expect(screen.getByLabelText("Ora – Check-out")).toHaveValue("11:00");
 
     fireEvent.click(screen.getByRole("button", { name: "Salvează modificările" }));
     await waitFor(() => expect(request).toHaveBeenCalledWith("reservations/res-1", expect.objectContaining({ method: "PUT" })));
@@ -39,6 +41,35 @@ describe("ReservationCard stay times", () => {
     const body = JSON.parse(String(save?.[1].body));
     expect(body.checkIn).toBe("2027-07-10T12:00:00.000Z");
     expect(body.checkOut).toBe("2027-07-12T08:00:00.000Z");
+  });
+
+  it("offers only whole hours and saves the picked hour on the hour", async () => {
+    const { request } = setup(reservation());
+    fireEvent.click(screen.getByRole("button", { name: "Editează rezervarea" }));
+    const hours = Array.from((screen.getByLabelText("Ora – Check-in") as HTMLSelectElement).options).map((option) => option.value);
+    expect(hours).toHaveLength(24);
+    expect(hours.every((hour) => hour.endsWith(":00"))).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Ora – Check-in"), { target: { value: "17:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvează modificările" }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith("reservations/res-1", expect.objectContaining({ method: "PUT" })));
+    const body = JSON.parse(String(request.mock.calls.find(([path]) => path === "reservations/res-1")?.[1].body));
+    expect(body.checkIn).toBe("2027-07-10T14:00:00.000Z");
+  });
+
+  it("keeps a saved time with minutes as it is until the owner picks another hour", async () => {
+    //11:30 utc is 14:30 in Bucharest in july, a stay saved before the whole-hour rule
+    const { request } = setup(reservation({ checkIn: "2027-07-10T11:30:00Z" }));
+    fireEvent.click(screen.getByRole("button", { name: "Editează rezervarea" }));
+    const select = screen.getByLabelText("Ora – Check-in") as HTMLSelectElement;
+    expect(select).toHaveValue("14:30");
+    expect(select.selectedOptions[0].text).toBe("14:30 (valoare existentă)");
+    expect(select.options).toHaveLength(25);
+
+    fireEvent.click(screen.getByRole("button", { name: "Salvează modificările" }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith("reservations/res-1", expect.objectContaining({ method: "PUT" })));
+    const body = JSON.parse(String(request.mock.calls.find(([path]) => path === "reservations/res-1")?.[1].body));
+    expect(body.checkIn).toBe("2027-07-10T11:30:00.000Z");
   });
 });
 

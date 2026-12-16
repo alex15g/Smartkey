@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TIMEZONE, hourOptions, shortTime, TIMEZONES, WHOLE_HOURS, withCurrent } from "@/lib/time-options";
+import { DEFAULT_TIMEZONE, hourOptions, shortTime, TIMEZONES, WHOLE_HOURS, wholeHourOr, withCurrent } from "@/lib/time-options";
 
 describe("time options", () => {
   it("offers 24 whole hours from 00:00 to 23:00 and no half hours", () => {
@@ -32,5 +32,12 @@ describe("time options", () => {
     expect(hourOptions("14:30:00")).toHaveLength(25);
     expect(hourOptions("15:00:00")).toEqual([...WHOLE_HOURS]);
     expect(hourOptions("")).toEqual([...WHOLE_HOURS]);
+  });
+
+  it("starts a new date and hour field at the property hour only when it is a whole hour", () => {
+    expect(wholeHourOr("14:00:00", "15:00")).toBe("14:00");
+    expect(wholeHourOr("14:30:00", "15:00")).toBe("15:00");
+    expect(wholeHourOr(null, "11:00")).toBe("11:00");
+    expect(wholeHourOr(undefined, "11:00")).toBe("11:00");
   });
 });

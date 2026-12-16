@@ -27,3 +27,9 @@ export function hourOptions(current?: string | null) {
   const value = shortTime(current);
   return withCurrent(WHOLE_HOURS, value);
 }
+
+//a saved property time is the starting hour only when it is a whole hour, otherwise the fallback is used
+export function wholeHourOr(value: string | null | undefined, fallback: string) {
+  const hour = shortTime(value);
+  return WHOLE_HOURS.includes(hour) ? hour : fallback;
+}

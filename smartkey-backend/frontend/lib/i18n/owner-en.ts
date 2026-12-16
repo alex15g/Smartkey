@@ -300,6 +300,7 @@ export const ownerEn: Record<keyof typeof ownerRo, string> = {
   "owner.pf.location": "Location",
   "owner.pf.timezone": "Time zone",
   "owner.pf.existing": "(existing value)",
+  "owner.dh.hourOf": "Hour – {field}",
   "owner.pf.publicEmail": "Public email",
   "owner.pf.publicPhone": "Public phone",
   "owner.pf.currency": "ISO currency",

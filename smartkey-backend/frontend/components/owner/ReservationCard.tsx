@@ -16,7 +16,7 @@ import { ReservationHistoryPanel } from "./ReservationHistoryPanel";
 import { ReservationPricePanel } from "./ReservationPricePanel";
 import { StayTimeRequest, StayTimeRequestsPanel } from "./StayTimeRequestsPanel";
 import { messageLogRows } from "./message-log";
-import { Field, Rows } from "./OwnerFormParts";
+import { DateHourField, Field, Rows } from "./OwnerFormParts";
 import type { Box, Reservation, Row } from "./owner-shared";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -134,8 +134,8 @@ export function ReservationCard({ row, boxes, messages, stayRequests, request, o
             <Field name={`guest-${row.id}`} label={t("owner.cf.name")} value={guestName} onChange={setGuestName} />
             <Field name={`email-${row.id}`} label={t("owner.tc.email")} type="email" value={guestEmail} onChange={setGuestEmail} />
             <Field name={`count-${row.id}`} label={t("owner.rc.guests")} type="number" min="1" value={guestCount} onChange={setGuestCount} />
-            <Field name={`in-${row.id}`} label="Check-in" type="datetime-local" value={checkIn} onChange={setCheckIn} />
-            <Field name={`out-${row.id}`} label="Check-out" type="datetime-local" value={checkOut} onChange={setCheckOut} />
+            <DateHourField id={`in-${row.id}`} label="Check-in" initial={checkIn} defaultHour="15:00" onChange={setCheckIn} />
+            <DateHourField id={`out-${row.id}`} label="Check-out" initial={checkOut} defaultHour="11:00" onChange={setCheckOut} />
             <button className="button sm:col-span-2">{t("owner.rc.saveChanges")}</button>
           </form>}
         </>}

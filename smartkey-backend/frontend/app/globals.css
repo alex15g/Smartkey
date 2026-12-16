@@ -132,6 +132,10 @@ table, dd, .tabular { font-variant-numeric: tabular-nums; }
 .field input, .field select, .field textarea { width: 100%; min-height: 44px; padding: 10px 13px; border: 1px solid var(--field-line); border-radius: 10px; background: white; color: var(--ink); }
 .field input:focus, .field select:focus, .field textarea:focus { outline: 3px solid var(--field-focus-ring); border-color: var(--field-focus-line); }
 .field input:disabled, .field select:disabled, .field textarea:disabled { background: var(--sand); color: var(--muted); }
+/*a date with a whole-hour list next to it, the date takes the free width*/
+.field-date-hour { display: flex; gap: 8px; }
+.field-date-hour input { flex: 1 1 auto; min-width: 0; }
+.field-date-hour select { flex: none; width: 6.5rem; }
 
 /*password fields keep room for the reveal control inside the input*/
 .field-with-action { position: relative; display: flex; }

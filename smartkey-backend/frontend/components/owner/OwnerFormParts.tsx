@@ -1,5 +1,7 @@
+import { useEffect, useRef, useState } from "react";
 import { DEFAULT_LOCALE, hasMessage, translate, type Locale } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/booking";
+import { hourOptions, WHOLE_HOURS } from "../../lib/time-options";
 import { useLocale, useT } from "../../lib/i18n/context";
 import { StatusBadge } from "../ui/StatusBadge";
 import type { StatusKind } from "../../lib/status";
@@ -7,6 +9,40 @@ import type { Row } from "./owner-shared";
 
 export function Field({ name, label, type = "text", min, max, step, defaultValue, value, onChange, placeholder }: { name: string; label: string; type?: string; min?: string; max?: string; step?: string; defaultValue?: string; value?: string; onChange?: (value: string) => void; placeholder?: string }) {
   return <div className="field"><label htmlFor={name}>{label}</label><input id={name} name={name} type={type} min={min} max={max} step={step} defaultValue={defaultValue} value={value} onChange={onChange ? (e) => onChange(e.target.value) : undefined} placeholder={placeholder} required={type !== "time" && type !== "number"} /></div>;
+}
+
+//a date and a whole hour: minutes cannot be picked or typed, the hidden input carries YYYY-MM-DDTHH:00 under name
+//initial is a saved YYYY-MM-DDTHH:mm, a saved time with minutes stays selectable and is kept until the owner changes it
+export function DateHourField({ id, name, label, initial = "", defaultHour, onChange }: { id: string; name?: string; label: string; initial?: string; defaultHour: string; onChange?: (value: string) => void }) {
+  const t = useT();
+  const [initialDate, initialHour] = initial.split("T");
+  const [date, setDate] = useState(initialDate ?? "");
+  const [hour, setHour] = useState(initialHour || defaultHour);
+  const hidden = useRef<HTMLInputElement>(null);
+  const value = date ? `${date}T${hour}` : "";
+
+  //a form reset clears the date and goes back to the starting hour, like the plain inputs do
+  useEffect(() => {
+    const form = hidden.current?.form;
+    if (!form) return;
+    const reset = () => { setDate(initialDate ?? ""); setHour(initialHour || defaultHour); };
+    form.addEventListener("reset", reset);
+    return () => form.removeEventListener("reset", reset);
+  }, [initialDate, initialHour, defaultHour]);
+
+  function change(nextDate: string, nextHour: string) {
+    setDate(nextDate); setHour(nextHour);
+    onChange?.(nextDate ? `${nextDate}T${nextHour}` : "");
+  }
+
+  return <div className="field"><label htmlFor={id}>{label}</label>
+    <div className="field-date-hour">
+      <input id={id} type="date" value={date} onChange={(e) => change(e.target.value, hour)} required />
+      <select id={`${id}-hour`} aria-label={t("owner.dh.hourOf", { field: label })} value={hour} onChange={(e) => change(date, e.target.value)}>
+        {hourOptions(initialHour).map((option) => <option key={option} value={option}>{WHOLE_HOURS.includes(option) ? option : `${option} ${t("owner.pf.existing")}`}</option>)}
+      </select>
+    </div>
+    <input ref={hidden} type="hidden" name={name ?? id} value={value} /></div>;
 }
 
 export function TextField({ name, label, defaultValue = "" }: { name: string; label: string; defaultValue?: string }) {
