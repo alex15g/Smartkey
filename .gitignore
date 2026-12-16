@@ -13,3 +13,6 @@ secrets/
 stack-state.json
 *.log
 
+
+#photos kept locally for the documentation
+/poze-documentatie/
