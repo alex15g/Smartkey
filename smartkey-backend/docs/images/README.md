@@ -1,8 +1,29 @@
 # Images
 
-The [root README](../../../README.md) shows six screenshots; the others are in the gallery below. All screenshots use demo data only (1440 x 900, English interface, `.png`). The `.gitkeep` files only keep the empty folders in git.
+The [root README](../../../README.md) shows six screenshots and the five hardware photos; the other screenshots are in the gallery below. All screenshots use demo data only (1440 x 900, English interface, `.png`). The `.gitkeep` files only keep the folders in git.
 
 ## Gallery
+
+### Hardware photos
+
+Photos of the bench prototype, taken on 16 Dec 2026, also shown in the root README. They are `.jpg` with all metadata (EXIF, including the location) removed: the labelled photo is 2400 px wide so the labels stay readable, the others are 1600 px wide and under 400 KB each.
+
+![SmartKey prototype with labelled parts](hardware/00_prototip_adnotat.jpg)
+*The SmartKey prototype on the bench, with the main parts labelled.*
+
+![Bench prototype](hardware/01_prototip.jpg)
+*The bench prototype: ESP32 and breadboard, RC522 reader, OLED, keypad, relay and lock, door and key sensors, the two buck converters and the 12 V battery. The OLED shows the power-lost screen (`FARA CURENT`).*
+
+![Code entry on the keypad](hardware/02_cod_pe_tastatura.jpg)
+*A code being typed on the keypad; the OLED shows only asterisks for the digits.*
+
+![Registered card accepted](hardware/03_card_acceptat.jpg)
+*A registered card on the reader; the OLED shows `OK` and `DESCHIDE USA` (open the door).*
+
+![Unregistered fob refused](hardware/04_card_refuzat.jpg)
+*An unregistered fob on the reader; the OLED shows `REFUZAT` and `CARD NEINREGISTRAT` (refused, card not registered).*
+
+### Screenshots
 
 Screenshots that are not in the root README.
 
@@ -12,19 +33,9 @@ Screenshots that are not in the root README.
 ![Message templates](screenshots/16-message-templates.png)
 *Owner portal, Devices & messages: the key boxes of the property (the main one with its compartments, remote unlock and backup codes) next to the guest message templates, with the preview of the arrival instructions template made with sample values.*
 
-## Hardware photos to add after assembly
+## Hardware photos to add later
 
-The hardware photos are not in the repository yet. They go in `hardware/`, as `.jpg` of about 1600 px on the long side, under 500 KB each (remove the EXIF location from phone photos), with exactly these names:
-
-- `01-keybox-closed.jpg`
-- `02-keybox-inside.jpg`
-- `03-wiring-diagram.png`
-- `04-bench-prototype.jpg`
-- `05-keypad-and-oled.jpg`
-- `06-oled-screens.jpg`
-- `07-lock-and-relay.jpg`
-- `08-power-chain.jpg`
-- `09-sensors.jpg`
+Photos of the box in its enclosure come after the enclosure is built. They go in `hardware/`, numbered after the existing ones, as `.jpg` of at most 1600 px wide, under 400 KB each, with all metadata removed (including the EXIF location of phone photos). Before adding a photo, check that it shows no code, card number, name, Wi-Fi name or password, or laptop screen.
 
 ## Regenerating the screenshots
 

@@ -8,6 +8,9 @@ SmartKey is meant for owners of a few holiday cabins who want to hand over keys 
 [![firmware](https://github.com/alex15g/Smartkey/actions/workflows/firmware.yml/badge.svg)](https://github.com/alex15g/Smartkey/actions/workflows/firmware.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+![SmartKey prototype with labelled parts](smartkey-backend/docs/images/hardware/00_prototip_adnotat.jpg)
+*The SmartKey prototype on the bench, with the main parts labelled.*
+
 ## What SmartKey is
 
 SmartKey replaces the hand-over of keys at a holiday cabin. The owner publishes the cabins on a small booking site; a guest books, receives two one-time PIN codes (arrival and departure) and a private guest link. At the cabin, the guest types the arrival code on the box keypad, the backend checks it over MQTT and the box opens one key compartment. The reservation becomes `CHECKED_IN` only when the box reports that the key left the compartment and the door closed again; it becomes `CHECKED_OUT` when the key is back and the door is closed. If the internet or the backend is down, the box switches to a degraded mode and accepts backup codes that it checks locally, and it reports everything it did when the link comes back.
@@ -37,11 +40,12 @@ It is a personal university project (Software Engineering, UTCN), built as a wor
 - the arrival PIN is used up by the check-in itself (key removed and door closed in the same opening), so a guest who opens and closes without taking the key can try again; the departure PIN works only after check-in;
 - staff RFID cards registered by the owner per cabin, and remote unlock from the portal with a mandatory reason;
 - lockout after 5 wrong codes for 5 minutes, on the backend and on the box;
-- the box keeps working without the backend: backup codes (8 digits, valid 30 days, created by the owner) are checked on the box and reported later.
+- the box keeps working without the backend: backup codes (8 digits, valid 30 days, created by the owner) are checked on the box and reported later;
+- for testing away from home, an optional backup Wi-Fi network (for example a phone hotspot): the box follows the laptop with the broker between the home network and the hotspot. It is a test aid, not a product feature.
 
 **Reservations and the booking site**
 - public property site with search, availability calendar, prices and a booking form; bookings wait for the owner unless the cabin allows instant booking;
-- manual bookings by the owner, iCal import from external calendars with conflict alerts, and a secret iCal export link;
+- manual bookings by the owner (the manual booking, hold and reservation edit forms offer whole hours only, starting from the property's check-in and check-out hours), iCal import from external calendars with conflict alerts, and a secret iCal export link;
 - overlapping reservations of the same cabin are impossible (PostgreSQL exclusion constraint);
 - statuses `PENDING`, `CONFIRMED`, `CHECKED_IN`, `CHECKED_OUT`, `OVERDUE`, `NO_SHOW`, `CANCELLED`, `REJECTED`;
 - pricing with seasons, weekend prices, cleaning and extra-guest fees, long-stay discount, extras and coupons;
@@ -114,6 +118,9 @@ stateDiagram-v2
 
 One prototype box on a bench (ESP32 DevKit with 30 pins), wired by the author. Wiring, wago nodes and measured voltages: [WIRING.md](smartkey-backend/docs/hardware/WIRING.md). Status of each part: [HARDWARE.md](smartkey-backend/docs/hardware/HARDWARE.md).
 
+![Bench prototype](smartkey-backend/docs/images/hardware/01_prototip.jpg)
+*The bench prototype: ESP32 and breadboard, RC522 reader, OLED, keypad, relay and lock, door and key sensors, the two buck converters and the 12 V battery. The OLED shows the power-lost screen (`FARA CURENT`).*
+
 | Part | What is used | Role |
 |---|---|---|
 | Controller | ESP32 DevKit, 30 pins | firmware, Wi-Fi, MQTT |
@@ -129,7 +136,16 @@ One prototype box on a bench (ESP32 DevKit with 30 pins), wired by the author. W
 | Power for the board | LM2596 buck at 5.0 V from the rail, common ground with the ESP32 | on VIN through a separate wire, removed while USB is connected |
 | Measurement | resistor dividers on GPIO34 (mains, before D1) and GPIO35 (battery, on the rail), values in [WIRING.md](smartkey-backend/docs/hardware/WIRING.md) | power lost and low battery alerts (firmware reading verified on the board by the owner, 15 Dec 2026; the low battery alert is covered by automated tests only) |
 
-The reader, keypad, OLED, buzzer, sensors, relay and lock, the online and offline code flows, the offline journal and power monitoring (power lost and restored, running on the battery alone, 15 Dec 2026) were checked by hand on the real board. The backend clock, the 32-event journal and the low battery alert exist only in tests or with the simulator, TLS is prepared and off, and the enclosure and a tamper sensor are not built. The full table, with what each check covered, is in [smartkey-backend/docs/firmware/BOARD_VERIFICATION.md](smartkey-backend/docs/firmware/BOARD_VERIFICATION.md).
+The reader, keypad, OLED, buzzer, sensors, relay and lock, the online and offline code flows, the offline journal, the battery with the final power supply and power monitoring (power lost and restored, running on the battery alone, 15 Dec 2026) were checked by hand on the real board. The backup Wi-Fi network was checked on the board on 16 Dec 2026 with IP addresses: the box followed the laptop from the home network to a phone hotspot and back. The backend clock, the 32-event journal and the low battery alert exist only in tests or with the simulator, TLS is prepared and off, and the enclosure and a tamper sensor are not built. The full table, with what each check covered, is in [smartkey-backend/docs/firmware/BOARD_VERIFICATION.md](smartkey-backend/docs/firmware/BOARD_VERIFICATION.md).
+
+![Code entry on the keypad](smartkey-backend/docs/images/hardware/02_cod_pe_tastatura.jpg)
+*A code being typed on the keypad; the OLED shows only asterisks for the digits.*
+
+![Registered card accepted](smartkey-backend/docs/images/hardware/03_card_acceptat.jpg)
+*A registered card on the reader; the OLED shows `OK` and `DESCHIDE USA` (open the door).*
+
+![Unregistered fob refused](smartkey-backend/docs/images/hardware/04_card_refuzat.jpg)
+*An unregistered fob on the reader; the OLED shows `REFUZAT` and `CARD NEINREGISTRAT` (refused, card not registered).*
 
 ## Software
 
@@ -173,15 +189,15 @@ The model, its limits and how to report a problem privately: [SECURITY.md](SECUR
 
 ## Testing
 
-Numbers counted with the test tools' list commands and from the last full runs, checked on 4 December 2026.
+Numbers from the full runs and the test tools' list commands on 16 December 2026.
 
 | Level | Tools | Tests | Last result |
 |---|---|---|---|
-| Backend unit and integration | JUnit 5, Spring Boot Test, Testcontainers with real PostgreSQL 16 and Mosquitto brokers (including a TLS broker with the production configuration) | 872 in 126 test classes | full run on 4 Dec 2026: 872 passed, 0 failures, 0 skipped (`target/surefire-reports`) |
-| Frontend unit and component | Vitest, React Testing Library | 566 in 53 files | run on 4 Dec 2026: 566 passed |
-| Frontend end to end | Playwright with Chromium against a mock API | 85 in 12 files | listed, not run for this README |
-| Firmware logic on the PC | Unity, `pio test -e native`: state machine, protocol, command guard, offline codes, journal, power monitor, screens | 363 in 23 suites | run on 4 Dec 2026: 363 passed |
-| Real board (hardware in the loop) | pytest, pyserial, paho-mqtt, a TCP proxy that cuts the link | 180: 137 tool tests that need no board, 25 automatic board tests, 18 tests with a person at the box | tool tests are run by default; the 43 board tests are written, not run on the board |
+| Backend unit and integration | JUnit 5, Spring Boot Test, Testcontainers with real PostgreSQL 16 and Mosquitto brokers (including a TLS broker with the production configuration) | 879 in 127 test classes | full run (`mvn test`) on 16 Dec 2026: 879 passed, 0 failures, 0 errors, 0 skipped |
+| Frontend unit and component | Vitest, React Testing Library | 576 in 54 files | run (`npm run test`) on 16 Dec 2026: 576 passed |
+| Frontend end to end | Playwright with Chromium against a mock API | 85 in 12 files | listed on 16 Dec 2026, not run for this README |
+| Firmware logic on the PC | Unity, `pio test -e native`: state machine, protocol, command guard, offline codes, journal, power monitor, Wi-Fi network choice, screens | 410 in 28 suites | run on 16 Dec 2026: 410 passed |
+| Real board (hardware in the loop) | pytest, pyserial, paho-mqtt, a TCP proxy that cuts the link | 186: 143 tool tests that need no board, 25 automatic board tests, 18 tests with a person at the box | listed on 16 Dec 2026; tool tests are run by default; the 43 board tests are written, not run on the board |
 | Load and performance | k6, SQL benchmarks | measurements, not pass/fail | [smartkey-backend/docs/performance-report.md](smartkey-backend/docs/performance-report.md) |
 
 CI: [ci.yml](.github/workflows/ci.yml) runs the backend tests and package, the frontend lint, type check, Vitest, Playwright and production build, then builds both Docker images; [firmware.yml](.github/workflows/firmware.yml) runs the firmware tests on the PC and the ESP32 build. The badges at the top show the latest GitHub Actions result.
@@ -231,14 +247,16 @@ The demo data, the other variables, the key-box simulator and its console comman
 
 | Area | State | Evidence |
 |---|---|---|
-| Backend | implemented, automated tests pass | 872 tests, last full run 4 Dec 2026 |
-| Frontend | implemented, automated tests | 566 Vitest tests passed on 4 Dec 2026, 85 Playwright tests (Playwright uses a mock API) |
-| Firmware logic | implemented, tested on the PC | 363 tests passed on 4 Dec 2026 |
+| Backend | implemented, automated tests pass | 879 tests, last full run 16 Dec 2026 |
+| Frontend | implemented, automated tests | 576 Vitest tests passed on 16 Dec 2026, 85 Playwright tests (Playwright uses a mock API) |
+| Firmware logic | implemented, tested on the PC | 410 tests passed on 16 Dec 2026 |
 | Board: components and flows up to offline mode | checked by hand on the real board | [board verification](smartkey-backend/docs/firmware/BOARD_VERIFICATION.md) |
-| Board: backend clock, 32-event journal, power monitoring, TLS | only in tests on the PC or with the simulator | [board verification](smartkey-backend/docs/firmware/BOARD_VERIFICATION.md) |
+| Board: battery, final power supply and power monitoring | mounted and checked by hand on the real board, 15 Dec 2026 | [board verification](smartkey-backend/docs/firmware/BOARD_VERIFICATION.md) |
+| Board: backup Wi-Fi network (test aid) | checked on the real board with IP addresses, 16 Dec 2026; the hotspot turned off, `net` and `.local` not tested | [board verification](smartkey-backend/docs/firmware/BOARD_VERIFICATION.md) |
+| Board: backend clock, 32-event journal, low battery alert, TLS | only in tests on the PC or with the simulator | [board verification](smartkey-backend/docs/firmware/BOARD_VERIFICATION.md) |
 | Board: pytest suite | written, not run on the board | [tests/hil/README.md](tests/hil/README.md) |
 | Production stack | tried only on a local throwaway stack (lab certificates, no public domain) | [runbook](smartkey-backend/docs/runbook-production.md), [deploy](smartkey-backend/deploy/README.md) |
-| Next steps | battery and final power supply, power monitoring on the board, a full run of the board suite, enclosure, demo | |
+| Next steps | enclosure, a full run of the board suite, demo | |
 
 ## Known limitations
 
@@ -248,8 +266,10 @@ The demo data, the other variables, the key-box simulator and its console comman
 - **Card UIDs can be cloned.** A UID is an identifier, not a secret.
 - **Guest PINs do not work offline.** Only backup codes are loaded on the box; they last 30 days, at most 3 per slot, and are not renewed automatically.
 - **No clock, no offline code.** The board has no battery-backed clock; after a reboot without internet and without the broker it refuses every offline code and stays locked.
-- **No battery yet.** Without it, an adapter outage switches the box off; the backend shows it offline after 90 s instead of reporting a power loss.
+- **Low battery only in tests.** Power lost and restored were checked on the board; the low battery alert (`BATTERY_LOW`) is covered by automated tests only, not tried on the board with a falling voltage.
 - **No tamper sensor.** The backend handles `TAMPER`, but no sensor is mounted.
+- **No enclosure.** The box is a bench prototype; the enclosure is not built.
+- **Backup Wi-Fi is a test aid.** It is not part of the project plan or the feature list. The box stays on the backup network as long as the broker answers there (there is no periodic return to the home network); with the laptop off, it keeps changing network about once a minute and stays `DEGRADED`; both Wi-Fi passwords stay in RAM while it runs. A broker name such as `<laptop>.local` works only if the laptop name has no `_`, and some routers block the mDNS query; an IP address works in both cases. Not tested on the board: the hotspot turned off, the `net` command, `.local` names. Details: [FIRMWARE.md](smartkey-backend/docs/firmware/FIRMWARE.md#backup-wi-fi-network-test-and-development-aid) and [HOTSPOT_SETUP.md](firmware/HOTSPOT_SETUP.md) (Romanian).
 - **`droppedEvents` is not stored.** The box reports how many events a full journal lost; the backend accepts the field but does not keep it.
 - **Unlock outcomes.** An unlock whose outcome is uncertain intentionally keeps the PIN used; the owner must check with the guest and issue new codes.
 - **Dead letters.** Messages the backend cannot process are kept for 90 days (a provisional value) for investigation; there is no admin screen and no automatic replay.
